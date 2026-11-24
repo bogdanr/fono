@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agent to mute it or to bring the voice back. New agents start on Speak only,
   so an agent no longer opens the microphone unless you ask for that.
 - **`fono agent-setup` now supports OpenCode, Goose and Crush.**
+- **Herdr shows which agent is speaking or listening.** Inside Herdr, the
+  agent using the voice gets a 🔊 or 🎤 before its name in the sidebar for as
+  long as it lasts.
 
 ### Changed
 

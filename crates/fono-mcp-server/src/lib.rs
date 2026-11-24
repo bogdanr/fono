@@ -8,6 +8,7 @@
 //!
 //! Start with `fono mcp serve`. `[mcp] enabled = false` blocks every tool call.
 
+mod herdr;
 pub mod protocol;
 pub mod relevance;
 pub mod server;

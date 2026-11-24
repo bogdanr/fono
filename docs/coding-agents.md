@@ -60,6 +60,17 @@ A server started without `--agent <name>` (an entry you wrote by hand, or a
 program that is not a coding agent) is not governed by these settings and keeps
 full two-way voice.
 
+## Herdr shows who is talking
+
+If your agents run inside [Herdr](https://herdr.dev), the agent that has the
+voice is marked in Herdr's sidebar while it lasts: its name becomes `🔊 claude`
+while it speaks and `🎤 claude` while it listens, and goes back to normal when
+it stops. There is nothing to set up, and outside Herdr nothing happens.
+
+Fono also reports a `voice` metadata token with the value `speaking` or
+`listening`. Herdr shows it only if you add `$voice` to your own sidebar
+layout (`ui.sidebar.agents.rows` in Herdr's `config.toml`).
+
 ## Manual setup (one command)
 
 ```sh

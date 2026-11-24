@@ -598,6 +598,7 @@ pub async fn speak_text(
     // up front here (the audio arrives incrementally), so the amber activity flash
     // is taken unconditionally rather than gated on a >= 1 s length.
     if tts.supports_streaming() {
+        let _pane = crate::herdr::PaneMarker::show(McpPhase::Speaking);
         let _activity_guard =
             McpActivityHoldGuard::acquire(McpPhase::Speaking, daemon_ipc_candidates).await;
         let _slot_guard = SpeakSlotGuard::acquire(daemon_ipc_candidates).await;
@@ -644,6 +645,7 @@ pub async fn speak_text(
     // even on abrupt exit, so the daemon always restores the tray.
     let audio_secs =
         if audio.sample_rate > 0 { audio.pcm.len() as f64 / audio.sample_rate as f64 } else { 0.0 };
+    let _pane = crate::herdr::PaneMarker::show(McpPhase::Speaking);
     let _activity_guard = if audio_secs >= 1.0 {
         Some(McpActivityHoldGuard::acquire(McpPhase::Speaking, daemon_ipc_candidates).await)
     } else {
@@ -772,6 +774,7 @@ pub async fn listen_once(
     // the daemon's EOF handler decrements the depth counter. The guard
     // also carries the `cancelled` flag that flips to `true` when the
     // daemon forwards a `Response::McpListenCancelled` (Escape key).
+    let _pane = crate::herdr::PaneMarker::show(McpPhase::Listening);
     let hold_guard =
         McpActivityHoldGuard::acquire(McpPhase::Listening, daemon_ipc_candidates).await;
     let cancelled = Arc::clone(&hold_guard.cancelled);
