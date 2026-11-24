@@ -135,14 +135,22 @@ use it for speech input and audio output. The tools are:
 
 | Tool | Purpose |
 |---|---|
-| `fono.speak { text }` | Synthesise `text` and block until audio finishes. |
+| `fono.speak { text, importance? }` | Synthesise `text` and block until audio finishes. With `importance: "status"` the line is skipped when another agent is talking. |
 | `fono.listen { prompt?, max_seconds? }` | Optionally speak `prompt`, then record until silence; returns transcript. |
 | `fono.confirm { question, choices, timeout_seconds? }` | Speak question + choices, listen for a spoken A/B/C answer; returns matched choice or `timeout`. |
 | `fono.summarize { message_text, sender_name?, chat_name?, silent?, … }` | Summarise an incoming notification (chat message, log, alert) into 1-2 spoken sentences via the configured `[assistant]` backend, then speak the summary (skipped with `silent: true`). Raw content is never read aloud verbatim. Failed requests are retried once on the same backend, then once on the first other backend with a usable key/model (cloud timeouts are short, local timeouts long). Returns the summary. |
 
-The integration is **agent-agnostic**: the same `fono mcp serve` process serves every
-agent. There is no per-agent code in Fono. Adding a new agent means adding a config
+The integration is **agent-agnostic**: every agent session starts its own
+`fono mcp serve` process from the same binary. There is no per-agent code in Fono. Adding a new agent means adding a config
 snippet — no Fono changes needed.
+
+**One agent talks at a time.** While the Fono daemon runs, an agent session that
+speaks or asks a question holds the floor until its call ends, so no other agent
+speaks while the microphone is open for an answer. The session that spoke last can
+speak again at once. Any other session waits until 60 seconds have passed with
+nobody speaking; a `fono.speak` call marked `importance: "status"` is skipped
+instead of waiting and returns `{"spoken": false, "reason": "floor_busy"}`. Without
+the daemon there is no coordination and agents can overlap.
 
 Each connecting agent is identified by its MCP `clientInfo.name`, so Fono can speak
 with a **different voice per program** — the coding agent, a chat notifier, and a coach

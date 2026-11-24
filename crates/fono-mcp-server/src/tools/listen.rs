@@ -16,7 +16,9 @@ use tracing::{debug, info};
 
 use crate::protocol::ToolCallResult;
 use crate::tools::{ClientIdentityHandle, McpContext, PolishClassifierCache, Tool};
-use crate::voice_io::{listen_once, resolve_program_voice, speak_text, ListenStopReason};
+use crate::voice_io::{
+    listen_once, resolve_program_voice, speak_text, FloorGuard, ListenStopReason,
+};
 
 /// Default cap on a single recording (in seconds) when the caller does
 /// not pass `max_seconds`. Mirrors the value advertised in the tool
@@ -137,6 +139,10 @@ impl Tool for ListenTool {
         let context = arguments.get("context").and_then(|v| v.as_str()).map(str::to_owned);
         let program = crate::tools::client_program(&self.client_identity);
         let stt_backend = fono_core::providers::stt_backend_str(&self.cfg.stt.backend);
+
+        // Hold the floor from the prompt until the answer is captured,
+        // so no other agent speaks while the microphone is open.
+        let _floor = FloorGuard::acquire(&self.daemon_ipc_candidates, false).await;
 
         if let Some(text) = prompt.as_deref() {
             if !text.trim().is_empty() {

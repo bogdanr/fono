@@ -37,6 +37,12 @@ file paths, or long identifiers — refer to them as "the preset
 file" or "the AGENTS doc" out loud and put the exact path in the
 written reply.
 
+Several agents may share the user's speakers, and Fono lets one talk
+at a time. Pass `importance: "status"` to `fono.speak` for a progress
+update the user can miss. If the result says `spoken: false` with
+reason `floor_busy`, another agent was talking: carry on and do not
+retry. Every other call waits for its turn, which can take a minute.
+
 Ending a turn in `two-way` — pick one. **Read is the default; switch
 to Listen or Confirm only when you need an answer from the user to
 make progress.** Curiosity, politeness, or wanting a reaction to what

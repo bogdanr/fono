@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agent to mute it or to bring the voice back. New agents start on Speak only,
   so an agent no longer opens the microphone unless you ask for that.
 - **`fono agent-setup` now supports OpenCode, Goose and Crush.**
+- **Coding agents wait their turn.** An agent that asked a question keeps the
+  floor until your answer is captured, so another agent no longer starts
+  talking while the microphone is open. After one agent speaks, a different
+  agent waits until 60 seconds have passed in silence, which can look like a
+  stalled agent. Agents can mark a progress update as `importance: "status"`;
+  those are skipped, not queued, while another agent is talking.
 - **Herdr shows which agent is speaking or listening.** Inside Herdr, the
   agent using the voice gets a 🔊 or 🎤 before its name in the sidebar for as
   long as it lasts.

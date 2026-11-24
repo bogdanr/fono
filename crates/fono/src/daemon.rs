@@ -1583,17 +1583,9 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
     // IPC server
     // ---------------------------------------------------------------
     let listener = fono_ipc::bind_listener(&paths.ipc_socket()).context("bind IPC socket")?;
-    // Cross-process audio-output mutex for `fono.speak`. Each
-    // coding-agent integration spawns its own `fono mcp serve`
-    // process; without this lock two agents calling `fono.speak`
-    // simultaneously would mix overlapping TTS audio on the same
-    // device. Acquire is connection-scoped (see the
-    // `Request::McpSpeakAcquire` doc-comment in `fono-ipc`), so a
-    // crashed MCP server releases the slot via kernel-level socket
-    // cleanup. Using `tokio::sync::Mutex` (rather than `std`) so the
-    // handler can `.await` on lock acquisition without parking the
-    // executor thread.
-    let mcp_speak_slot: Arc<tokio::sync::Mutex<()>> = Arc::new(tokio::sync::Mutex::new(()));
+    // One floor for every `fono mcp serve` process: only one coding
+    // agent session at a time may speak to the user or listen for them.
+    let mcp_floor = Arc::new(crate::mcp_floor::Floor::default());
     let mut sigterm = TerminateSignal::install()?;
     loop {
         tokio::select! {
@@ -1617,7 +1609,7 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                 let registry = discovery_registry.clone();
                 let tray_for_ipc = Arc::clone(&tray);
                 let mcp_activity = Arc::clone(&mcp_activity);
-                let mcp_speak_slot = Arc::clone(&mcp_speak_slot);
+                let mcp_floor = Arc::clone(&mcp_floor);
                 let mcp_cancel_tx = Arc::clone(&mcp_cancel_tx);
                 let cancel_ctrl_for_ipc = cancel_ctrl.clone();
                 let wake_for_ipc = wake.clone();
@@ -1626,7 +1618,7 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                 tokio::spawn(async move {
                     if let Err(e) = handle_client(
                         stream, fsm, action_tx, orch, registry, tray_for_ipc, mcp_activity,
-                        mcp_speak_slot, mcp_cancel_tx, cancel_ctrl_for_ipc, wake_for_ipc,
+                        mcp_floor, mcp_cancel_tx, cancel_ctrl_for_ipc, wake_for_ipc,
                         paths_for_ipc, shutdown_for_ipc,
                     )
                     .await
@@ -1972,7 +1964,7 @@ async fn handle_client(
     discovery_registry: Option<fono_net::discovery::Registry>,
     tray: Arc<Option<Tray>>,
     mcp_activity: Arc<std::sync::Mutex<(u32, TrayState)>>,
-    mcp_speak_slot: Arc<tokio::sync::Mutex<()>>,
+    mcp_floor: Arc<crate::mcp_floor::Floor>,
     mcp_cancel_tx: Arc<tokio::sync::broadcast::Sender<()>>,
     cancel_ctrl: Option<fono_hotkey::HotkeyControlSender>,
     wake: crate::wake::WakeHandle,
@@ -2163,20 +2155,19 @@ async fn handle_client(
             handle_mcp_activity_end(&mcp_activity, tray.as_ref().as_ref(), cancel_ctrl.as_ref());
             return Ok(());
         }
-        Request::McpSpeakAcquire => {
-            // Acquire the global speak-slot mutex (await — concurrent
-            // MCP servers queue up here in FIFO-ish order). Once held,
-            // ack the client with `Response::Ok` and *do not close
-            // the connection*: the lock lifetime is bound to the
-            // socket. The client signals release by dropping its end
-            // of the stream, which produces an EOF on our read.
+        Request::McpSpeakAcquire { session, skippable } => {
+            // The floor is held for as long as the client keeps this
+            // connection open; closing it (or crashing) releases it.
             use tokio::io::AsyncReadExt as _;
-            let _slot_guard = mcp_speak_slot.lock().await;
+            let Some(_hold) = mcp_floor.acquire(&session, skippable).await else {
+                write_frame(&mut stream, &Response::McpFloorBusy).await?;
+                return Ok(());
+            };
             write_frame(&mut stream, &Response::Ok).await?;
             let mut buf = [0u8; 1];
             // Loop because a well-behaved client only closes the
             // socket, but a buggy one might write stray bytes; we
-            // keep holding the mutex until EOF / error either way.
+            // keep holding the floor until EOF / error either way.
             loop {
                 match stream.read(&mut buf).await {
                     Ok(0) | Err(_) => break,

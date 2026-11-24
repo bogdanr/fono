@@ -374,36 +374,30 @@ impl Drop for McpActivityHoldGuard {
     }
 }
 
-/// Cross-process serialisation guard for `fono.speak`. Each coding
-/// agent (Claude Code, Forge, Cursor, …) spawns its own
-/// `fono mcp serve` process, so concurrent `fono.speak` calls would
-/// otherwise mix overlapping TTS audio on the shared output device.
-/// This guard asks the running Fono daemon for the exclusive
-/// "speak slot" mutex via `Request::McpSpeakAcquire` and holds the
-/// IPC connection alive for the duration of playback. Dropping the
-/// guard closes the connection; the daemon sees EOF and releases
-/// the mutex so the next waiter can proceed.
+/// The floor, held by this agent session: the right to use the speakers
+/// and the microphone. Each coding agent session spawns its own
+/// `fono mcp serve` process, and the running Fono daemon lets only one
+/// of them talk to the user at a time (`Request::McpSpeakAcquire`). The
+/// session that spoke last gets the floor back at once; another session
+/// waits until the floor has been free for a while.
 ///
-/// **Best-effort.** If no daemon is reachable the guard is a no-op
-/// — short-circuiting back to "no coordination, possible overlap"
-/// matches the rest of the IPC story (see `McpActivityGuard`). The
-/// user explicitly accepted this fallback when there's no daemon.
-pub(crate) struct SpeakSlotGuard {
-    // `Option` so we can mem-take on Drop without unsafe. While
-    // `Some`, the daemon is holding the global mutex on our behalf;
-    // dropping the inner `Stream` closes the socket which
-    // triggers EOF on the daemon side → mutex released.
+/// The guard keeps its IPC connection open; dropping it closes the
+/// socket and the daemon releases the floor. A session may hold several
+/// guards at once, so `fono.listen` holds one across its prompt and its
+/// capture while [`speak_text`] takes its own.
+///
+/// **Best-effort.** With no daemon reachable the guard is a no-op and
+/// agents may overlap.
+pub struct FloorGuard {
     _stream: Option<fono_ipc::Stream>,
 }
 
-impl SpeakSlotGuard {
-    /// Try to acquire the daemon's speak slot. Awaits until the slot
-    /// is granted (i.e. blocks the calling task while another MCP
-    /// server is currently speaking). Returns a no-op guard when the
-    /// daemon isn't reachable.
-    pub(crate) async fn acquire(candidates: &[std::path::PathBuf]) -> Self {
+impl FloorGuard {
+    /// Take the floor, waiting while another session has it. With
+    /// `skippable` set, return `None` instead of waiting.
+    pub async fn acquire(candidates: &[std::path::PathBuf], skippable: bool) -> Option<Self> {
         if candidates.is_empty() {
-            return Self { _stream: None };
+            return Some(Self { _stream: None });
         }
         let mut stream = match fono_ipc::connect_any(candidates).await {
             Ok(s) => s,
@@ -411,36 +405,40 @@ impl SpeakSlotGuard {
                 debug!(
                     target: "fono_mcp_server::voice_io",
                     error = %e,
-                    "speak-slot acquire skipped: daemon unreachable",
+                    "floor acquire skipped: daemon unreachable",
                 );
-                return Self { _stream: None };
+                return Some(Self { _stream: None });
             }
         };
-        if let Err(e) = fono_ipc::write_frame(&mut stream, &Request::McpSpeakAcquire).await {
+        // One process serves one agent session, so the process id names it.
+        let request =
+            Request::McpSpeakAcquire { session: std::process::id().to_string(), skippable };
+        if let Err(e) = fono_ipc::write_frame(&mut stream, &request).await {
             debug!(
                 target: "fono_mcp_server::voice_io",
                 error = %e,
-                "speak-slot acquire send failed",
+                "floor acquire send failed",
             );
-            return Self { _stream: None };
+            return Some(Self { _stream: None });
         }
         match fono_ipc::read_frame::<Response, _>(&mut stream).await {
-            Ok(Response::Ok) => Self { _stream: Some(stream) },
+            Ok(Response::Ok) => Some(Self { _stream: Some(stream) }),
+            Ok(Response::McpFloorBusy) => None,
             Ok(other) => {
                 debug!(
                     target: "fono_mcp_server::voice_io",
                     ?other,
-                    "speak-slot acquire received unexpected reply",
+                    "floor acquire received unexpected reply",
                 );
-                Self { _stream: None }
+                Some(Self { _stream: None })
             }
             Err(e) => {
                 debug!(
                     target: "fono_mcp_server::voice_io",
                     error = %e,
-                    "speak-slot acquire read failed",
+                    "floor acquire read failed",
                 );
-                Self { _stream: None }
+                Some(Self { _stream: None })
             }
         }
     }
@@ -598,10 +596,12 @@ pub async fn speak_text(
     // up front here (the audio arrives incrementally), so the amber activity flash
     // is taken unconditionally rather than gated on a >= 1 s length.
     if tts.supports_streaming() {
+        // Floor first: the tray should not turn amber while this agent
+        // is still waiting for another one to finish.
+        let _floor = FloorGuard::acquire(daemon_ipc_candidates, false).await;
         let _pane = crate::herdr::PaneMarker::show(McpPhase::Speaking);
         let _activity_guard =
             McpActivityHoldGuard::acquire(McpPhase::Speaking, daemon_ipc_candidates).await;
-        let _slot_guard = SpeakSlotGuard::acquire(daemon_ipc_candidates).await;
         let synth_started = Instant::now();
         let mut sink = fono_audio::LocalPlaybackSink::new(playback.clone());
         let produced =
@@ -645,19 +645,16 @@ pub async fn speak_text(
     // even on abrupt exit, so the daemon always restores the tray.
     let audio_secs =
         if audio.sample_rate > 0 { audio.pcm.len() as f64 / audio.sample_rate as f64 } else { 0.0 };
+    // Wait for the floor before touching the tray or the speakers, so
+    // two agent sessions never play at once. Synthesis above runs
+    // without it: only playback needs the user's attention.
+    let _floor = FloorGuard::acquire(daemon_ipc_candidates, false).await;
     let _pane = crate::herdr::PaneMarker::show(McpPhase::Speaking);
     let _activity_guard = if audio_secs >= 1.0 {
         Some(McpActivityHoldGuard::acquire(McpPhase::Speaking, daemon_ipc_candidates).await)
     } else {
         None
     };
-    // Serialise audio output across concurrent `fono mcp serve`
-    // processes by asking the daemon for the global speak slot. The
-    // guard awaits if another agent is already speaking. Dropped at
-    // function return → daemon releases the mutex. Best-effort: when
-    // the daemon isn't reachable we accept overlapping playback (the
-    // user has signed off on this fallback).
-    let _slot_guard = SpeakSlotGuard::acquire(daemon_ipc_candidates).await;
     let playback_started = Instant::now();
     let had_audio = !audio.pcm.is_empty();
     if had_audio {

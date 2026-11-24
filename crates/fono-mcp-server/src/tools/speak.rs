@@ -7,11 +7,17 @@ use tracing::info;
 
 use crate::protocol::ToolCallResult;
 use crate::tools::{ClientIdentityHandle, McpContext, Tool};
-use crate::voice_io::{resolve_program_voice, speak_text};
+use crate::voice_io::{resolve_program_voice, speak_text, FloorGuard};
+
+/// Result of a `status` line that was not spoken because another agent
+/// session had the floor.
+pub(crate) const SKIPPED: &str = "{\"spoken\": false, \"reason\": \"floor_busy\"}";
 
 /// `fono.speak` tool.
 ///
-/// Accepts `{ "text": string }` and optionally `{ "voice": string }`.
+/// Accepts `{ "text": string }` and optionally `{ "voice": string }` and
+/// `{ "importance": "status" | "important" }`. A `status` line is dropped
+/// when another agent session has the floor; anything else waits its turn.
 /// Synthesises the text through the configured TTS backend and blocks
 /// until the audio finishes draining through the playback queue.
 pub struct SpeakTool {
@@ -55,6 +61,14 @@ impl Tool for SpeakTool {
                 "voice": {
                     "type": "string",
                     "description": "Optional voice override (backend-specific)."
+                },
+                "importance": {
+                    "type": "string",
+                    "enum": ["status", "important"],
+                    "description": "Pass \"status\" for a progress update the user can miss: \
+                                    it is skipped (`spoken: false`) when another agent is \
+                                    talking to the user. Do not retry a skipped line. The \
+                                    default, \"important\", waits for its turn."
                 }
             },
             "required": ["text"]
@@ -70,6 +84,17 @@ impl Tool for SpeakTool {
         let program = crate::tools::client_program(&self.client_identity);
         let resolved = resolve_program_voice(&self.cfg, program.as_deref(), voice.as_deref());
         let tts_backend = fono_core::providers::tts_backend_str(&self.cfg.tts.backend);
+
+        let skippable = arguments.get("importance").and_then(|v| v.as_str()) == Some("status");
+        let Some(_floor) = FloorGuard::acquire(&self.daemon_ipc_candidates, skippable).await else {
+            info!(
+                target: "fono_mcp_server::speak",
+                client = program.as_deref().unwrap_or(""),
+                text_len = text.len(),
+                "fono.speak skipped: another agent has the floor"
+            );
+            return ToolCallResult::success(SKIPPED);
+        };
 
         match speak_text(
             &self.cfg,

@@ -20,7 +20,7 @@ use tracing::{debug, info};
 use crate::protocol::ToolCallResult;
 use crate::tools::{ClientIdentityHandle, McpContext, PolishClassifierCache, Tool};
 use crate::voice_io::{
-    listen_once, match_choice, resolve_program_voice, speak_text, ListenStopReason,
+    listen_once, match_choice, resolve_program_voice, speak_text, FloorGuard, ListenStopReason,
     McpActivityGuard,
 };
 
@@ -147,6 +147,9 @@ impl Tool for ConfirmTool {
         let utterance = compose_utterance(&question, &choices);
         let program = crate::tools::client_program(&self.client_identity);
         let voice = resolve_program_voice(&self.cfg, program.as_deref(), None);
+        // Hold the floor from the question until the answer is captured,
+        // so no other agent speaks while the microphone is open.
+        let _floor = FloorGuard::acquire(&self.daemon_ipc_candidates, false).await;
         let speak_timings = match speak_text(
             &self.cfg,
             &self.secrets,

@@ -1,6 +1,27 @@
 # Fono — Project Status
 Last updated: 2026-11-24
 
+## 2026-11-24 — Coding agents wait their turn
+
+Agents interleaved: the daemon's speak lock covered one playback, so agent B
+spoke while agent A's `fono.listen` had the microphone open, and between A's
+sentences.
+
+- `crates/fono/src/mcp_floor.rs` replaces the daemon's speak mutex. A session
+  (one `fono mcp serve` process, named by its pid) holds the floor while its
+  IPC connection is open. The last holder re-takes it at once; another session
+  waits until the floor has been free for `FLOOR_GAP` (60 s, a constant).
+- `Request::McpSpeakAcquire` carries `session` and `skippable`;
+  `Response::McpFloorBusy` answers a skippable request that would wait.
+- `fono.listen` and `fono.confirm` hold the floor across prompt and capture.
+  `fono.speak` takes `importance: "status"` and returns
+  `{"spoken": false, "reason": "floor_busy"}` when skipped. The voice preset
+  tells agents not to retry a skipped line.
+- Not covered: the daemon's own assistant playback and `fono speak stream` do
+  not take the floor; a hung holder blocks the others (audit finding F-C003);
+  Escape still cancels every open listen.
+- Not tested by hand with two live agent sessions yet.
+
 ## 2026-11-24 — "Start Fono on login" registers with the session
 
 The tray checkbox saved `general.startup_autostart` and nothing read it.

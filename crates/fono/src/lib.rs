@@ -33,6 +33,7 @@ pub mod daemon;
 pub mod doctor;
 pub mod install;
 pub mod key_probe;
+pub mod mcp_floor;
 pub mod models;
 pub mod session;
 pub mod speak_stream;

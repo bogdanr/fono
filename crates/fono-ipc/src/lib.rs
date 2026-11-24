@@ -128,26 +128,27 @@ pub enum Request {
     /// snapshotted tray state is restored (unless another writer has
     /// taken over in the meantime — last-writer-wins).
     McpActivityEnd,
-    /// MCP server asks the daemon for exclusive access to the audio
-    /// output device for the duration of a `fono.speak` playback.
-    /// The daemon serialises these requests through a single
-    /// `tokio::sync::Mutex` so concurrent `fono mcp serve` processes
-    /// (one per coding agent — Claude Code, Forge, Cursor, …) never
-    /// produce overlapping TTS audio on the same speakers.
+    /// MCP server asks the daemon for the floor: the right to use the
+    /// speakers and the microphone for one `fono.speak`, `fono.listen`
+    /// or `fono.confirm` call. Each coding agent session runs its own
+    /// `fono mcp serve` process, and only one of them may talk to the
+    /// user at a time.
     ///
-    /// **Connection-scoped lock.** The daemon writes the matching
-    /// `Response::Ok` *only* after acquiring the mutex, and keeps the
-    /// connection open while the lock is held. The client signals
-    /// release by closing its end of the socket (drop the
-    /// `UnixStream`); the daemon's read loop sees EOF and releases
-    /// the mutex. This makes the lock robust against MCP-server
-    /// crashes — kernel-level socket cleanup always unblocks the
-    /// next waiter.
+    /// `session` names the calling process. The session that spoke last
+    /// gets the floor back at once; any other session waits until the
+    /// floor has been free for a set gap, so two agents never alternate
+    /// sentence by sentence. A session may ask again while it already
+    /// holds the floor.
     ///
-    /// **Best-effort.** Clients fall back to no-coordination
-    /// (potential overlap) when the daemon is unreachable; the
-    /// guarantee is "no overlap *when the daemon is running*".
-    McpSpeakAcquire,
+    /// The daemon answers `Response::Ok` once the floor is granted and
+    /// keeps the connection open while it is held. Closing the socket
+    /// releases it, so a crashed MCP server never blocks the others.
+    /// With `skippable` set, a caller that would have to wait gets
+    /// `Response::McpFloorBusy` at once instead.
+    ///
+    /// Clients fall back to no coordination when the daemon is
+    /// unreachable.
+    McpSpeakAcquire { session: String, skippable: bool },
     /// Connection-scoped MCP activity hold. The daemon increments the
     /// depth counter, flips the tray to amber on the 0→1 transition,
     /// writes `Response::Ok`, and keeps the connection open. While
@@ -227,6 +228,9 @@ pub enum Response {
     /// server should abort its current `listen_once` call as soon as
     /// it observes this response.
     McpListenCancelled,
+    /// Answer to a skippable [`Request::McpSpeakAcquire`] when another
+    /// agent session has the floor: nothing should be spoken.
+    McpFloorBusy,
 }
 
 /// Write a length-prefixed bincode frame to any async writer.
@@ -385,8 +389,11 @@ mod tests {
 
     #[test]
     fn mcp_speak_acquire_roundtrips() {
-        let req = Request::McpSpeakAcquire;
+        let req = Request::McpSpeakAcquire { session: "4242".into(), skippable: true };
         assert_eq!(bincode_roundtrip(&req), req);
+        let bytes = bincode::serialize(&Response::McpFloorBusy).expect("serialize");
+        let back: Response = bincode::deserialize(&bytes).expect("deserialize");
+        assert_eq!(back, Response::McpFloorBusy);
     }
 
     #[test]

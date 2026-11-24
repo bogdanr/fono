@@ -267,7 +267,12 @@ impl ToolRegistry {
         if name == "fono.speak" && !result.is_error {
             // Tell the agent the current setting on every turn, so it
             // notices when the user changes it mid-session.
-            let mut body = serde_json::json!({ "spoken": true, "voice": voice.as_str() });
+            let skipped =
+                result.content.first().is_some_and(|c| c.text.as_deref() == Some(speak::SKIPPED));
+            let mut body = serde_json::json!({ "spoken": !skipped, "voice": voice.as_str() });
+            if skipped {
+                body["reason"] = "floor_busy".into();
+            }
             if voice == AgentVoice::OneWay {
                 body["note"] = ONE_WAY_NOTE.into();
             }
@@ -378,6 +383,38 @@ mod tests {
         let r = run_all(Some("codex"), mcp_with("codex", AgentVoice::TwoWay)).await;
         assert_eq!(ran(&r), [true; 5]);
         assert_eq!(r[0].1, serde_json::json!({"spoken": true, "voice": "two-way"}));
+    }
+
+    /// Stands in for `fono.speak` finding the floor taken.
+    struct Skipped;
+
+    #[async_trait]
+    impl Tool for Skipped {
+        fn name(&self) -> &str {
+            "fono.speak"
+        }
+        fn description(&self) -> &str {
+            ""
+        }
+        fn input_schema(&self) -> serde_json::Value {
+            serde_json::json!({})
+        }
+        async fn call(&self, _: serde_json::Value) -> ToolCallResult {
+            ToolCallResult::success(speak::SKIPPED)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_skipped_status_line_is_reported_as_not_spoken() {
+        let mut reg = ToolRegistry::new();
+        reg.gate = Some((None, McpContext::fixed_mcp(mcp_with("codex", AgentVoice::TwoWay))));
+        reg.register(Skipped);
+        let r = reg.call("fono.speak", serde_json::json!({})).await;
+        let body: serde_json::Value =
+            serde_json::from_str(r.content[0].text.as_deref().unwrap()).unwrap();
+        assert_eq!(body["spoken"], false);
+        assert_eq!(body["reason"], "floor_busy");
+        assert!(body["voice"].is_string());
     }
 
     #[tokio::test]
