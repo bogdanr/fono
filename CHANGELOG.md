@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before, Fono registers itself the next time it starts. A window manager
   with no autostart runner (plain i3, for example) ignores autostart entries:
   start Fono from its own config there.
+- **"Start Fono on login" now starts Fono on login.** The tray checkbox only
+  saved a setting; nothing registered Fono with the session. It now writes an
+  XDG autostart entry on Linux, the Run registry value on Windows and the
+  LaunchAgent on macOS, and removes them when unticked. If you had ticked it
+  before, Fono registers itself the next time it starts. A window manager
+  with no autostart runner (plain i3, for example) ignores autostart entries:
+  start Fono from its own config there.
 - **Codex setup now works.** `fono agent-setup codex` wrote a file Codex never
   reads and reported success. It now adds Fono to Codex's `config.toml`,
   honours `CODEX_HOME`, and keeps your comments and other settings.

@@ -262,6 +262,28 @@ pub fn run_uninstall(dry_run: bool) -> Result<()> {
     Ok(())
 }
 
+/// Whether Windows launches Fono at login: `None` when the Run value
+/// is absent, `Some(true)` when it is present.
+#[must_use]
+pub fn login_autostart() -> Option<bool> {
+    query_run_key().map(|_| true)
+}
+
+/// Turn launching Fono at login on or off for the current user. The
+/// Run value points at the installed copy when there is one, else at
+/// the running binary.
+pub fn set_login_autostart(enabled: bool) -> Result<()> {
+    if !enabled {
+        delete_run_key();
+        return Ok(());
+    }
+    let exe = match installed_binary().ok().filter(|p| p.exists()) {
+        Some(p) => p,
+        None => std::env::current_exe().context("resolve the running binary")?,
+    };
+    set_run_key(&exe)
+}
+
 /// One-line install-state summary for `fono doctor`.
 #[must_use]
 pub fn doctor_state() -> String {

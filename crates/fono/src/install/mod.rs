@@ -25,17 +25,20 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::Session;
 #[cfg(target_os = "linux")]
-pub use linux::{doctor_state, run_install, run_uninstall};
+pub use linux::{doctor_state, login_autostart, run_install, run_uninstall, set_login_autostart};
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::{doctor_state, resign_after_update, run_install, run_uninstall};
+pub use macos::{
+    doctor_state, login_autostart, resign_after_update, run_install, run_uninstall,
+    set_login_autostart,
+};
 
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::{doctor_state, run_install, run_uninstall};
+pub use windows::{doctor_state, login_autostart, run_install, run_uninstall, set_login_autostart};
 
 /// Post-update hook: on macOS, re-seal the app bundle after `fono
 /// update` swapped the binary inside it, so the TCC Accessibility grant
@@ -70,9 +73,20 @@ mod unsupported {
     pub fn doctor_state() -> String {
         "not supported on this platform".into()
     }
+
+    #[must_use]
+    pub fn login_autostart() -> Option<bool> {
+        None
+    }
+
+    pub fn set_login_autostart(_enabled: bool) -> Result<()> {
+        bail!("starting Fono on login is not supported on this platform yet");
+    }
 }
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-pub use unsupported::{doctor_state, run_install, run_uninstall};
+pub use unsupported::{
+    doctor_state, login_autostart, run_install, run_uninstall, set_login_autostart,
+};
 
 /// CLI-level mode selector shared by every platform: `Server` and
 /// `Desktop` are explicit overrides (from `--server` / `--desktop`);

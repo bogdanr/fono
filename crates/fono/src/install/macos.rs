@@ -128,8 +128,7 @@ fn info_plist(version: &str) -> String {
 /// `KeepAlive.SuccessfulExit=false` restarts it after crashes but
 /// honours a deliberate `fono quit` (exit 0). `LimitLoadToSessionType
 /// Aqua` scopes it to real GUI logins — SSH sessions never spawn it.
-fn launch_agent_plist(home: &Path) -> String {
-    let bin = bundle_binary(home);
+fn launch_agent_plist(bin: &Path, home: &Path) -> String {
     let log = log_file(home);
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -566,7 +565,7 @@ pub fn run_install(mode: InstallModeArg, dry_run: bool) -> Result<()> {
     }
 
     // 3. LaunchAgent
-    write_atomic(&plist, launch_agent_plist(&home).as_bytes(), 0o644)?;
+    write_atomic(&plist, launch_agent_plist(&bundle_binary(&home), &home).as_bytes(), 0o644)?;
     eprintln!("  · {}", plist.display());
     let started = bootstrap_agent(&plist);
 
@@ -675,6 +674,38 @@ pub fn run_uninstall(dry_run: bool) -> Result<()> {
     println!("kept. The local signing keychain is kept too, so a future re-install");
     println!("keeps the same identity and your permission grants still match.");
     Ok(())
+}
+
+/// Whether launchd starts Fono at login: `None` when the LaunchAgent
+/// plist is absent, `Some(true)` when it is present.
+#[must_use]
+pub fn login_autostart() -> Option<bool> {
+    agent_plist_path(&home_dir().ok()?).exists().then_some(true)
+}
+
+/// Turn launching Fono at login on or off for the current user by
+/// writing or removing the LaunchAgent plist. The agent is not
+/// bootstrapped or booted out here: the change applies from the next
+/// login and leaves the running daemon alone. The plist points at the
+/// installed app bundle when there is one, else at the running binary.
+pub fn set_login_autostart(enabled: bool) -> Result<()> {
+    let home = home_dir()?;
+    let plist = agent_plist_path(&home);
+    if !enabled {
+        return match std::fs::remove_file(&plist) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(e).with_context(|| format!("remove {}", plist.display()))
+            }
+            _ => Ok(()),
+        };
+    }
+    let bundled = bundle_binary(&home);
+    let bin = if bundled.exists() {
+        bundled
+    } else {
+        std::env::current_exe().context("resolve the running binary")?
+    };
+    write_atomic(&plist, launch_agent_plist(&bin, &home).as_bytes(), 0o644)
 }
 
 /// One-line install-state summary for `fono doctor`.
@@ -825,7 +856,7 @@ mod tests {
     #[test]
     fn launch_agent_plist_points_at_the_bundle_binary() {
         let home = Path::new("/Users/testuser");
-        let p = launch_agent_plist(home);
+        let p = launch_agent_plist(&bundle_binary(home), home);
         assert!(p.contains("<string>org.fono.daemon</string>"));
         assert!(p.contains("/Users/testuser/Applications/Fono.app/Contents/MacOS/fono"));
         assert!(p.contains("RunAtLoad"));
@@ -844,7 +875,10 @@ mod tests {
         if !try_run("plutil", &["-help"]) {
             return;
         }
-        for doc in [info_plist("9.9.9"), launch_agent_plist(Path::new("/Users/t"))] {
+        for doc in [
+            info_plist("9.9.9"),
+            launch_agent_plist(Path::new("/Users/t/fono"), Path::new("/Users/t")),
+        ] {
             let tmp = tempfile::NamedTempFile::new().expect("tmp");
             std::fs::write(tmp.path(), doc).expect("write");
             assert!(try_run("plutil", &["-lint", &tmp.path().to_string_lossy()]));

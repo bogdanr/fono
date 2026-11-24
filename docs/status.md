@@ -1,6 +1,25 @@
 # Fono — Project Status
 Last updated: 2026-11-24
 
+## 2026-11-24 — "Start Fono on login" registers with the session
+
+The tray checkbox saved `general.startup_autostart` and nothing read it.
+
+- `crates/fono/src/install/` gains `login_autostart()` and
+  `set_login_autostart()` per platform: `$XDG_CONFIG_HOME/autostart/fono.desktop`
+  on Linux (a `Hidden=true` copy masks a system-wide entry instead of deleting
+  it), the `HKCU\...\Run` value on Windows, the LaunchAgent plist on macOS
+  (written or removed only, never bootstrapped, so the running daemon is left
+  alone).
+- `TrayAction::SetStartupAutostart` registers first and saves the flag only
+  when that worked. `reconcile_login_autostart` runs once at daemon start: a
+  flag that is on with no entry anywhere gets registered; otherwise an existing
+  entry wins and the flag follows it.
+- Not covered: sessions with no XDG autostart runner (i3 under `startx`). The
+  entry is written and ignored there; start Fono from the WM config.
+- fmt, clippy and `cargo test --workspace --tests --lib` pass. The macOS and
+  Windows halves were not compiled locally; CI is their first check.
+
 ## 2026-11-24 — Fono connects itself to coding agents; voice is set per agent
 
 Setup was manual and the Codex path was wrong: `fono agent-setup codex` wrote

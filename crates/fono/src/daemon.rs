@@ -709,6 +709,8 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
         // to disk and reload the orchestrator — disk is the source of
         // truth that survives every code path.
         let config_path_for_prefs = paths.config_file();
+        let config_path_for_autostart = config_path_for_prefs.clone();
+        tokio::task::spawn_blocking(move || reconcile_login_autostart(&config_path_for_autostart));
 
         // Add Fono to coding agents installed since the last start, so
         // their next session has the voice tools with no setup step.
@@ -1337,13 +1339,35 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                         .await;
                     }
                     TrayAction::SetStartupAutostart(v) => {
-                        apply_pref_via_tray(
-                            &paths,
-                            orch_for_tray.as_ref(),
-                            "startup_autostart",
-                            move |cfg| cfg.general.startup_autostart = v,
-                        )
-                        .await;
+                        // Register with the session first; the saved
+                        // flag only follows a registration that worked.
+                        let set = tokio::task::spawn_blocking(move || {
+                            crate::install::set_login_autostart(v)
+                        })
+                        .await
+                        .map_err(anyhow::Error::from)
+                        .and_then(|r| r);
+                        match set {
+                            Ok(()) => {
+                                apply_pref_via_tray(
+                                    &paths,
+                                    orch_for_tray.as_ref(),
+                                    "startup_autostart",
+                                    move |cfg| cfg.general.startup_autostart = v,
+                                )
+                                .await;
+                            }
+                            Err(e) => {
+                                warn!("tray: startup_autostart update failed: {e:#}");
+                                fono_core::notify::send(
+                                    "Fono — could not change start on login",
+                                    &format!("{e:#}"),
+                                    "dialog-error",
+                                    5_000,
+                                    fono_core::notify::Urgency::Critical,
+                                );
+                            }
+                        }
                     }
                     TrayAction::SetVadEnabled(v) => {
                         // The schema stores VAD as a string (`"energy"`,
@@ -2919,6 +2943,36 @@ async fn switch_input_device_via_tray(
                 fono_core::notify::Urgency::Critical,
             );
         }
+    }
+}
+
+/// Make the saved "Start Fono on login" preference and the session's
+/// actual autostart registration agree, once, at daemon start.
+///
+/// A preference that is on with no registration anywhere gets
+/// registered: the flag was saved by a version that never acted on it.
+/// When a registration exists, it wins and the flag follows it, so an
+/// entry written by `fono install`, or one the user switched off in
+/// their desktop's own settings, is shown as it is and left alone.
+fn reconcile_login_autostart(config_path: &std::path::Path) {
+    if !config_path.exists() {
+        return;
+    }
+    let Ok(mut cfg) = fono_core::Config::load(config_path) else { return };
+    let wanted = cfg.general.startup_autostart;
+    match crate::install::login_autostart() {
+        None if wanted => {
+            if let Err(e) = crate::install::set_login_autostart(true) {
+                warn!("start on login: could not register with the session: {e:#}");
+            }
+        }
+        Some(actual) if actual != wanted => {
+            cfg.general.startup_autostart = actual;
+            if let Err(e) = cfg.save(config_path) {
+                warn!("start on login: could not save the preference: {e:#}");
+            }
+        }
+        _ => {}
     }
 }
 

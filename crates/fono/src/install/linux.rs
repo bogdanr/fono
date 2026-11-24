@@ -2076,12 +2076,176 @@ fn service_state_remaining() -> bool {
 }
 
 // ---------------------------------------------------------------------
+// Per-user login autostart (the tray's "Start Fono on login" toggle)
+// ---------------------------------------------------------------------
+
+/// Location of Fono's entry below any XDG config directory.
+const AUTOSTART_FILE: &str = "autostart/fono.desktop";
+
+/// The caller's own entry, `$XDG_CONFIG_HOME/autostart/fono.desktop`.
+/// A file here overrides a system-wide entry of the same name.
+fn user_autostart_path() -> Result<PathBuf> {
+    let abs = |v: Option<std::ffi::OsString>| v.map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = abs(std::env::var_os("XDG_CONFIG_HOME"))
+        .or_else(|| abs(std::env::var_os("HOME")).map(|h| h.join(".config")))
+        .ok_or_else(|| anyhow!("neither $XDG_CONFIG_HOME nor $HOME is set"))?;
+    Ok(base.join(AUTOSTART_FILE))
+}
+
+/// System-wide entries (`fono install --desktop`, distro packages), in
+/// `$XDG_CONFIG_DIRS` precedence order.
+fn system_autostart_paths() -> Vec<PathBuf> {
+    let dirs = std::env::var("XDG_CONFIG_DIRS").ok().filter(|s| !s.is_empty());
+    dirs.as_deref()
+        .unwrap_or("/etc/xdg")
+        .split(':')
+        .filter(|d| d.starts_with('/'))
+        .map(|d| Path::new(d).join(AUTOSTART_FILE))
+        .collect()
+}
+
+/// `None` when `path` holds no entry; otherwise whether a session would
+/// launch it. `Hidden=true` is the spec's "treat as deleted" marker;
+/// `X-GNOME-Autostart-enabled=false` is what GNOME's own switch writes.
+fn entry_enabled(path: &Path) -> Option<bool> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let off = text.lines().map(str::trim).any(|l| {
+        l.eq_ignore_ascii_case("Hidden=true")
+            || l.eq_ignore_ascii_case("X-GNOME-Autostart-enabled=false")
+    });
+    Some(!off)
+}
+
+fn autostart_state(user: &Path, system: &[PathBuf]) -> Option<bool> {
+    entry_enabled(user).or_else(|| system.iter().find_map(|p| entry_enabled(p)))
+}
+
+/// An `Exec=` value launching `exe`. Paths with anything beyond plain
+/// path characters are double-quoted per the Desktop Entry spec, whose
+/// two escaping layers (quoted argument, then string value) turn a
+/// literal `"` into `\\"` and a literal `\` into four backslashes.
+fn exec_value(exe: &str) -> String {
+    if exe.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c)) {
+        return exe.to_string();
+    }
+    let mut out = String::from("\"");
+    for c in exe.chars() {
+        match c {
+            '"' | '`' | '$' => out.extend(['\\', '\\', c]),
+            '\\' => out.push_str("\\\\\\\\"),
+            '%' => out.push_str("%%"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The packaged desktop entry, launching `exe` and flagged for autostart.
+fn autostart_entry(exe: &str) -> String {
+    let mut out = String::new();
+    for line in DESKTOP.lines() {
+        if line.starts_with("Exec=") {
+            out.push_str("Exec=");
+            out.push_str(&exec_value(exe));
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out.push_str("X-GNOME-Autostart-enabled=true\n");
+    out
+}
+
+fn set_autostart(user: &Path, system: &[PathBuf], exe: &str, enabled: bool) -> Result<()> {
+    let system_on = system.iter().find_map(|p| entry_enabled(p)) == Some(true);
+    let entry = match (enabled, system_on) {
+        // The system-wide entry already matches: no per-user file needed.
+        (true, true) | (false, false) => None,
+        (true, false) => Some(autostart_entry(exe)),
+        // Mask the system-wide entry for this user only.
+        (false, true) => Some(format!("{}Hidden=true\n", autostart_entry(exe))),
+    };
+    if let Some(text) = entry {
+        return write_atomic(user, text.as_bytes(), 0o644);
+    }
+    match std::fs::remove_file(user) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(e).with_context(|| format!("remove {}", user.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether the desktop session launches Fono at login: `None` when no
+/// autostart entry exists at all, otherwise whether the effective one
+/// is enabled.
+#[must_use]
+pub fn login_autostart() -> Option<bool> {
+    autostart_state(&user_autostart_path().ok()?, &system_autostart_paths())
+}
+
+/// Turn launching Fono at login on or off for the current user, through
+/// an XDG autostart entry. Sessions that do not process XDG autostart
+/// (a bare window manager with no autostart runner) ignore the entry.
+pub fn set_login_autostart(enabled: bool) -> Result<()> {
+    // The running binary, so a copy outside `$PATH` still starts. Linux
+    // reports a replaced binary as "… (deleted)"; fall back to `$PATH`.
+    let exe = std::env::current_exe().ok().filter(|p| p.exists());
+    let exe = exe.as_deref().map_or_else(|| "fono".into(), Path::to_string_lossy);
+    set_autostart(&user_autostart_path()?, &system_autostart_paths(), &exe, enabled)
+}
+
+// ---------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_autostart_toggle_writes_and_removes_the_user_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config/autostart/fono.desktop");
+        assert_eq!(autostart_state(&user, &[]), None);
+
+        set_autostart(&user, &[], "/opt/fono/fono", true).unwrap();
+        assert_eq!(autostart_state(&user, &[]), Some(true));
+        let text = std::fs::read_to_string(&user).unwrap();
+        assert!(text.contains("\nExec=/opt/fono/fono\n"), "{text}");
+        assert!(text.starts_with("[Desktop Entry]"));
+
+        set_autostart(&user, &[], "/opt/fono/fono", false).unwrap();
+        assert!(!user.exists());
+        // Turning it off twice is not an error.
+        set_autostart(&user, &[], "/opt/fono/fono", false).unwrap();
+    }
+
+    #[test]
+    fn login_autostart_toggle_masks_a_system_wide_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config/autostart/fono.desktop");
+        let system = vec![dir.path().join("xdg/autostart/fono.desktop")];
+        write_atomic(&system[0], DESKTOP.as_bytes(), 0o644).unwrap();
+        assert_eq!(autostart_state(&user, &system), Some(true));
+
+        set_autostart(&user, &system, "fono", false).unwrap();
+        assert_eq!(autostart_state(&user, &system), Some(false));
+        assert!(std::fs::read_to_string(&user).unwrap().contains("Hidden=true"));
+
+        // Back on: the system-wide entry takes over again, no duplicate.
+        set_autostart(&user, &system, "fono", true).unwrap();
+        assert!(!user.exists());
+        assert_eq!(autostart_state(&user, &system), Some(true));
+    }
+
+    #[test]
+    fn exec_value_quotes_only_when_needed() {
+        assert_eq!(exec_value("/usr/bin/fono"), "/usr/bin/fono");
+        assert_eq!(exec_value("/home/a b/fono"), "\"/home/a b/fono\"");
+        assert_eq!(exec_value("/x/$y/100%"), "\"/x/\\\\$y/100%%\"");
+    }
 
     #[test]
     fn build_desktop_plan_lists_all_targets() {
