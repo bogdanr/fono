@@ -457,21 +457,23 @@ pub enum Cmd {
     /// Run Fono as an MCP (Model Context Protocol) server over stdio.
     ///
     /// Exposes voice tools: `fono.speak`, `fono.listen`, `fono.confirm`,
-    /// and `fono.summarize`. The server is disabled by default; enable it
-    /// with `fono use mcp-server on`. Only stdio transport is available
-    /// in v1; SSE/HTTP transport follows in v2.
+    /// `fono.screen` and `fono.summarize`. The server is enabled by default;
+    /// `fono use mcp-server off` silences every agent, including sessions
+    /// that are already running. Only stdio transport is available.
     Mcp {
         #[command(subcommand)]
         action: McpCmd,
     },
-    /// One-command setup: enable the MCP server, write the agent MCP
-    /// JSON, and inject the shared voice-mode preset — all idempotent.
+    /// One-command setup: enable the MCP server, add Fono to the agent's
+    /// own config file, and inject the shared voice-mode preset — all
+    /// idempotent. The daemon does the first two by itself for every agent
+    /// it finds; use this to redo them or to add the preset to a project.
     ///
     /// Example: `fono agent-setup forge`
     ///
     /// Use `--list` to print all known agents without configuring any.
     AgentSetup {
-        /// Agent name (e.g. `forge`, `claude-code`, `cursor`).
+        /// Agent name (e.g. `forge`, `claude-code`, `codex`).
         /// Omit when using `--list`.
         #[arg(conflicts_with = "list")]
         agent: Option<String>,
@@ -785,9 +787,15 @@ pub enum SpeakCmd {
 pub enum McpCmd {
     /// Start an MCP server over stdio. Exposes `fono.speak`,
     /// `fono.listen`, and `fono.confirm` tools for any MCP-capable
-    /// coding agent. Exits when stdin closes. The server must be
-    /// enabled first with `fono use mcp-server on`.
-    Serve,
+    /// coding agent. Exits when stdin closes.
+    Serve {
+        /// The coding agent this server is started for, as named in
+        /// `fono agent-setup --list`. Selects that agent's voice setting
+        /// (two-way, one-way or muted). Fono writes this flag into the
+        /// agent's config itself.
+        #[arg(long)]
+        agent: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1001,14 +1009,16 @@ pub async fn run(cli: Cli) -> Result<()> {
         }
         Some(Cmd::Voices { action }) => voices_cmd(&paths, action).await,
         Some(Cmd::Mcp { action }) => match action {
-            McpCmd::Serve => {
+            McpCmd::Serve { agent } => {
                 let cfg = fono_core::Config::load(&paths.config_file())?;
-                if !cfg.mcp.enabled {
-                    anyhow::bail!(
-                        "MCP server is disabled in your config (`[mcp] enabled = false`).\n\n\
-                         Re-enable it with:\n\n  fono use mcp-server on"
-                    );
-                }
+                // Re-read `[mcp]` on every tool call, so the tray's voice
+                // settings reach this already-running server. An unreadable
+                // file falls back to what was loaded at startup.
+                let (config_file, startup_mcp) = (paths.config_file(), cfg.mcp.clone());
+                let live_mcp: fono_mcp_server::LiveMcp = std::sync::Arc::new(move || {
+                    fono_core::Config::load(&config_file)
+                        .map_or_else(|_| startup_mcp.clone(), |c| c.mcp)
+                });
                 let secrets = fono_core::Secrets::load(&paths.secrets_file()).unwrap_or_default();
                 let ctx = fono_mcp_server::McpContext {
                     cfg,
@@ -1018,10 +1028,13 @@ pub async fn run(cli: Cli) -> Result<()> {
                     polish_classifier_cache: fono_mcp_server::McpContext::new_classifier_cache(),
                     daemon_ipc_candidates: paths.client_ipc_socket_candidates(),
                     client_identity: fono_mcp_server::McpContext::new_client_identity(),
+                    agent,
+                    live_mcp,
                 };
                 let registry = fono_mcp_server::ToolRegistry::default_with_context(&ctx);
                 let transport = fono_mcp_server::StdioTransport::new();
-                let mut server = fono_mcp_server::McpServer::new(Box::new(transport), registry);
+                let mut server = fono_mcp_server::McpServer::new(Box::new(transport), registry)
+                    .with_instructions(agent_setup::VOICE_PRESET);
                 server.run().await
             }
         },

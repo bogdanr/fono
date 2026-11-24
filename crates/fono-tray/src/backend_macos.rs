@@ -57,7 +57,7 @@ use tokio::sync::mpsc;
 use super::menu::{self, MenuInputs, MenuNode};
 use super::{
     ActiveBackends, ActiveProvider, DiscoveredSttProvider, GpuUpgradeProvider, LlmEnabledProvider,
-    McpEnabledProvider, MicrophonesProvider, PreferencesProvider, PreferencesSnapshot,
+    McpProvider, McpSnapshot, MicrophonesProvider, PreferencesProvider, PreferencesSnapshot,
     RecentProvider, TrayAction, TrayState, UpdateProvider, WyomingEnabledProvider,
 };
 
@@ -450,7 +450,7 @@ struct Snapshot {
     gpu_upgrade_label: Option<String>,
     microphones: (Vec<String>, u8),
     prefs: PreferencesSnapshot,
-    mcp_server_enabled: bool,
+    mcp: McpSnapshot,
     wyoming_server_enabled: bool,
     llm_server_enabled: bool,
 }
@@ -474,7 +474,7 @@ pub fn spawn(
     gpu_upgrade_provider: GpuUpgradeProvider,
     microphones_provider: MicrophonesProvider,
     preferences_provider: PreferencesProvider,
-    mcp_enabled_provider: McpEnabledProvider,
+    mcp_enabled_provider: McpProvider,
     wyoming_enabled_provider: WyomingEnabledProvider,
     llm_enabled_provider: LlmEnabledProvider,
 ) -> bool {
@@ -507,7 +507,7 @@ pub fn spawn(
             gpu_upgrade_label: None,
             microphones: (Vec::new(), u8::MAX),
             prefs: PreferencesSnapshot::default(),
-            mcp_server_enabled: mcp_enabled_provider(),
+            mcp: mcp_enabled_provider(),
             wyoming_server_enabled: wyoming_enabled_provider(),
             llm_server_enabled: llm_enabled_provider(),
         };
@@ -540,7 +540,7 @@ pub fn spawn(
                         gpu_upgrade_label: gpu_upgrade_provider(),
                         microphones: microphones_provider(),
                         prefs: preferences_provider(),
-                        mcp_server_enabled: mcp_enabled_provider(),
+                        mcp: mcp_enabled_provider(),
                         wyoming_server_enabled: wyoming_enabled_provider(),
                         llm_server_enabled: llm_enabled_provider(),
                     };
@@ -579,7 +579,7 @@ fn push_menu(
         gpu_upgrade_label: snap.gpu_upgrade_label.as_deref(),
         microphones: (&snap.microphones.0, snap.microphones.1),
         prefs: &snap.prefs,
-        mcp_server_enabled: snap.mcp_server_enabled,
+        mcp: &snap.mcp,
         wyoming_server_enabled: snap.wyoming_server_enabled,
         llm_server_enabled: snap.llm_server_enabled,
     };

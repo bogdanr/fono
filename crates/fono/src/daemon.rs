@@ -709,6 +709,11 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
         // to disk and reload the orchestrator — disk is the source of
         // truth that survives every code path.
         let config_path_for_prefs = paths.config_file();
+
+        // Add Fono to coding agents installed since the last start, so
+        // their next session has the voice tools with no setup step.
+        let paths_for_agents = paths.clone();
+        tokio::task::spawn_blocking(move || announce_new_agents(&paths_for_agents));
         let preferences_provider: fono_tray::PreferencesProvider =
             Arc::new(move || preferences_snapshot_from_disk(&config_path_for_prefs));
 
@@ -776,18 +781,36 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
             },
             preferences_provider,
             {
-                // MCP-enabled provider: re-read the on-disk config on
-                // every ~2 s tray tick so the unified "Servers"
-                // submenu's MCP checkmark reflects external toggles
-                // (`fono use mcp-server on/off`) and the tray-driven
-                // toggle below picks up the new state without a
-                // daemon restart.
+                // MCP provider: re-read the on-disk config on every ~2 s
+                // tray tick, so the "MCP (local)" checkmark and the
+                // "Coding agents" submenu follow external edits and the
+                // tray-driven changes below without a daemon restart.
                 let config_path_for_mcp = paths.config_file();
+                let agent_labels: std::collections::HashMap<String, String> =
+                    crate::agents::load_all(paths)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|a| (a.name.clone(), a.label().to_string()))
+                        .collect();
                 Arc::new(move || {
-                    fono_core::Config::load(&config_path_for_mcp)
-                        .map(|c| c.mcp.enabled)
-                        .unwrap_or(true)
-                }) as fono_tray::McpEnabledProvider
+                    let Ok(cfg) = fono_core::Config::load(&config_path_for_mcp) else {
+                        return fono_tray::McpSnapshot { enabled: true, agents: Vec::new() };
+                    };
+                    let agents = cfg
+                        .mcp
+                        .agents
+                        .iter()
+                        .map(|(name, agent)| {
+                            let voice = fono_core::config::AgentVoice::ALL
+                                .iter()
+                                .position(|v| *v == agent.voice)
+                                .and_then(|i| u8::try_from(i).ok())
+                                .unwrap_or(u8::MAX);
+                            (agent_labels.get(name).unwrap_or(name).clone(), voice)
+                        })
+                        .collect();
+                    fono_tray::McpSnapshot { enabled: cfg.mcp.enabled, agents }
+                }) as fono_tray::McpProvider
             },
             {
                 // Wyoming-enabled provider: same shape as the MCP
@@ -1480,15 +1503,28 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                                 if let Err(e) = cfg.save(&paths.config_file()) {
                                     warn!("tray ToggleMcpServer: save failed: {e:#}");
                                 } else {
-                                    info!(
-                                        enabled = cfg.mcp.enabled,
-                                        "MCP server toggled via tray; restart `fono mcp serve` \
-                                         to apply"
-                                    );
+                                    info!(enabled = cfg.mcp.enabled, "MCP toggled via tray");
                                 }
                             }
                             Err(e) => warn!("tray ToggleMcpServer: load config failed: {e:#}"),
                         }
+                    }
+                    TrayAction::SetAgentVoice(agent_idx, voice_idx) => {
+                        let Some(voice) =
+                            fono_core::config::AgentVoice::ALL.get(usize::from(voice_idx)).copied()
+                        else {
+                            continue;
+                        };
+                        // No orchestrator reload: only the agents' own MCP
+                        // servers read this, on their next tool call.
+                        Box::pin(apply_pref_via_tray(&paths, None, "agent voice", move |cfg| {
+                            if let Some(agent) =
+                                cfg.mcp.agents.values_mut().nth(usize::from(agent_idx))
+                            {
+                                agent.voice = voice;
+                            }
+                        }))
+                        .await;
                     }
                     TrayAction::ToggleWyomingServer => {
                         // Box the future so its (Config-holding) stack
@@ -2971,6 +3007,29 @@ fn waveform_style_from_idx(idx: u8) -> Option<fono_core::config::WaveformStyle> 
 /// caller can `warn!` instead of silently no-oping.
 fn language_code_from_idx(idx: u8) -> Option<&'static str> {
     fono_tray::LANGUAGE_SHORTLIST.get(idx as usize).map(|(code, _)| *code)
+}
+
+/// Add Fono to newly found coding agents and tell the user once which.
+fn announce_new_agents(paths: &fono_core::Paths) {
+    let agents = match crate::agent_connect::connect_new_agents(paths) {
+        Ok(agents) if !agents.is_empty() => agents,
+        Ok(_) => return,
+        Err(e) => return warn!("connecting coding agents failed: {e:#}"),
+    };
+    info!(agents = ?agents, "added Fono to coding agents");
+    let list = match agents.as_slice() {
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => return,
+    };
+    fono_core::notify::send(
+        &format!("Fono is now available in {list}"),
+        "New sessions get a short spoken summary; questions stay on screen. Change this per \
+         agent in the tray under Coding agents.",
+        "audio-input-microphone",
+        10_000,
+        fono_core::notify::Urgency::Normal,
+    );
 }
 
 /// Shared load → mutate → save → reload path for tray Preferences

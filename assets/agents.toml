@@ -12,8 +12,16 @@
 #                     Fono does not spawn the agent for you — after
 #                     `fono agent-setup` finishes you launch it the normal way)
 #   args            — extra CLI arguments (preset injection, etc.)
-#   mcp_config_path — where to paste the Fono MCP server snippet
-#                     (documentation only; Fono does not write this file)
+#   label           — name shown to the user; defaults to `name`
+#   mcp_config_path — the agent's own config file, where Fono adds its `fono`
+#                     MCP server entry. A leading `~` and a leading
+#                     `${VAR:-default}` are expanded.
+#   mcp_format      — shape of that file:
+#                      "json-mcp-servers" JSON, `mcpServers.fono` (default)
+#                      "crush-json"       JSON, `mcp.fono` with type "stdio"
+#                      "opencode-json"    JSON, `mcp.fono` with type "local"
+#                      "codex-toml"       TOML, `[mcp_servers.fono]`
+#                      "goose-yaml"       YAML, `extensions.fono`
 #   preset_injection — how the voice preset reaches the agent:
 #                      "agents-md"   inject into AGENTS.md (Forge)
 #                      "claude-md"   inject into CLAUDE.md (Claude Code)
@@ -36,6 +44,7 @@
 
 [[agent]]
 name = "forge"
+label = "Forge"
 command = ["forge"]
 args = []
 mcp_config_path = "~/.forge/.mcp.json"
@@ -44,9 +53,10 @@ install_command = "curl -fsSL https://forgecode.dev/cli | sh"
 
 [[agent]]
 name = "claude-code"
+label = "Claude Code"
 command = ["claude"]
 args = []
-mcp_config_path = "~/.claude.json"
+mcp_config_path = "${CLAUDE_CONFIG_DIR:-~}/.claude.json"
 preset_injection = "claude-md"
 # Official native installer from Anthropic (no Node.js required).
 install_command = "curl -fsSL https://claude.ai/install.sh | sh"
@@ -56,6 +66,7 @@ permissions_allow = ["mcp__fono"]
 
 [[agent]]
 name = "cursor"
+label = "Cursor"
 command = ["cursor"]
 args = []
 mcp_config_path = "~/.cursor/mcp.json"
@@ -64,15 +75,18 @@ preset_injection = "none"
 
 [[agent]]
 name = "codex"
+label = "Codex"
 command = ["codex"]
 args = []
-mcp_config_path = "~/.codex/mcp.json"
-preset_injection = "none"
+mcp_config_path = "${CODEX_HOME:-~/.codex}/config.toml"
+mcp_format = "codex-toml"
+preset_injection = "agents-md"
 # Official native installer from OpenAI (no Node.js required).
 install_command = "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
 
 [[agent]]
 name = "gemini"
+label = "Gemini CLI"
 command = ["gemini"]
 args = []
 mcp_config_path = "~/.gemini/settings.json"
@@ -81,3 +95,30 @@ preset_injection = "none"
 # upstream options are npm or Homebrew. Both pull in toolchains we
 # don't want to assume, so leave install_command empty and let the
 # user pick. See https://github.com/google-gemini/gemini-cli.
+
+[[agent]]
+name = "opencode"
+label = "OpenCode"
+command = ["opencode"]
+args = []
+mcp_config_path = "${XDG_CONFIG_HOME:-~/.config}/opencode/opencode.json"
+mcp_format = "opencode-json"
+preset_injection = "agents-md"
+
+[[agent]]
+name = "goose"
+label = "Goose"
+command = ["goose"]
+args = []
+mcp_config_path = "${XDG_CONFIG_HOME:-~/.config}/goose/config.yaml"
+mcp_format = "goose-yaml"
+preset_injection = "agents-md"
+
+[[agent]]
+name = "crush"
+label = "Crush"
+command = ["crush"]
+args = []
+mcp_config_path = "${XDG_CONFIG_HOME:-~/.config}/crush/crush.json"
+mcp_format = "crush-json"
+preset_injection = "agents-md"

@@ -104,6 +104,10 @@ pub struct InitializeResult {
     pub protocol_version: String,
     pub capabilities: Capabilities,
     pub server_info: ServerInfo,
+    /// How to use the server's tools; clients add it to the agent's
+    /// system prompt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
 }
 
 /// Server capabilities advertised during `initialize`.
@@ -275,6 +279,7 @@ mod tests {
             protocol_version: "2024-11-05".into(),
             capabilities: Capabilities::default(),
             server_info: ServerInfo { name: "fono".into(), version: "0.1.0".into() },
+            instructions: None,
         };
         let json = serde_json::to_string(&result).unwrap();
         assert!(json.contains("protocolVersion"), "camelCase required: {json}");

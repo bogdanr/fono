@@ -6,9 +6,9 @@
 //!
 //! 1. **MCP server** — sets `[mcp] enabled = true` in
 //!    `~/.config/fono/config.toml` (idempotent; no-op if already on).
-//! 2. **Agent MCP JSON** — merges `"mcpServers": { "fono": { … } }` into the
-//!    agent's own MCP config file (e.g. `~/.forge/mcp.json`). Other entries
-//!    in the file are untouched.
+//! 2. **Agent config** — adds the `fono` MCP server to the agent's own config
+//!    file, in that agent's format (see `agent_connect`). Other entries in the
+//!    file are untouched.
 //! 3. **Voice preset** — appends the shared voice-mode system prompt
 //!    (`assets/agent-presets/voice.md`) to `AGENTS.md` / `CLAUDE.md` (or
 //!    similar) in the project directory, guarded by a sentinel comment so
@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use fono_core::{Config, Paths};
 
+use crate::agent_connect;
 use crate::agents::{self, AgentEntry};
 
 /// Embedded voice-mode system prompt shipped with the binary.
@@ -45,7 +46,7 @@ pub enum StepResult {
     Written,
     /// No file injection for this agent; manual instructions printed.
     Manual,
-    /// Step skipped because of an earlier error (not currently used).
+    /// The file was left untouched; the reason is printed under the step.
     Skipped,
 }
 
@@ -94,31 +95,41 @@ pub async fn run(
 
     // ── Step 1: MCP server ────────────────────────────────────────────────────
     let r1 = step_enable_mcp(paths, dry_run).context("step 1: enable MCP server")?;
-    print_step(1, total, "MCP server    ", "fono use mcp-server on", paths.config_file(), r1);
+    print_step(1, total, "MCP server    ", "fono use mcp-server on", r1);
 
-    // ── Step 2: Agent MCP JSON ────────────────────────────────────────────────
-    let mcp_path = expand_tilde(&entry.mcp_config_path);
-    let r2 = step_merge_mcp_json(&mcp_path, dry_run).context("step 2: merge agent MCP JSON")?;
-    print_step(2, total, "Agent MCP JSON", &entry.mcp_config_path, &mcp_path, r2);
+    // ── Step 2: Agent config ──────────────────────────────────────────────────
+    let mcp_path = agent_connect::resolve_config_path(&entry.mcp_config_path);
+    let launch = agent_connect::Launch::for_agent(&entry.name);
+    let outcome = agent_connect::ensure(&entry, &launch, dry_run)
+        .context("step 2: add Fono to the agent's config")?;
+    let (r2, skip_reason) = match outcome {
+        agent_connect::Outcome::Changed => (StepResult::Written, None),
+        agent_connect::Outcome::AlreadyOk | agent_connect::Outcome::LeftAlone => {
+            (StepResult::AlreadyDone, None)
+        }
+        agent_connect::Outcome::Skipped(why) => (StepResult::Skipped, Some(why)),
+    };
+    print_step(2, total, "Agent config  ", mcp_path.display(), r2);
+    if let Some(why) = &skip_reason {
+        println!("        {why}");
+    }
 
     // ── Step 3: Voice preset ──────────────────────────────────────────────────
     let r3 =
         step_inject_preset(&entry, project_dir, dry_run).context("step 3: inject voice preset")?;
     let preset_label = entry.preset_target_file().unwrap_or("(manual)");
-    let preset_path = project_dir.join(preset_label);
-    if r3 == StepResult::Manual {
-        print_step(3, total, "Voice preset  ", preset_label, &preset_path, StepResult::Manual);
+    let manual = r3 == StepResult::Manual;
+    print_step(3, total, "Voice preset  ", preset_label, r3);
+    if manual {
         print_manual_preset_instructions(&entry, project_dir);
-    } else {
-        print_step(3, total, "Voice preset  ", preset_label, &preset_path, r3);
     }
 
     // ── Step 4: Tool permissions ──────────────────────────────────────────────
     if allow_tools {
-        let settings_path = expand_tilde(&entry.permissions_path);
+        let settings_path = agent_connect::resolve_config_path(&entry.permissions_path);
         let r4 = step_allow_tools(&settings_path, &entry.permissions_allow, dry_run)
             .context("step 4: allow Fono tools")?;
-        print_step(4, total, "Permissions   ", &entry.permissions_path, &settings_path, r4);
+        print_step(4, total, "Permissions   ", settings_path.display(), r4);
     }
 
     println!();
@@ -128,15 +139,13 @@ pub async fn run(
         return Ok(());
     }
 
-    // ── Preflight: the MCP entry we just wrote spawns `fono mcp serve`.
-    // If `fono` is not on PATH, the agent will silently fail to load the
-    // voice tools at runtime. Surface this loudly here rather than letting
-    // the user discover it the hard way in a live voice session.
-    if let Some(diag) = preflight_fono_on_path() {
-        print_path_diagnostic(&diag);
+    if skip_reason.is_some() {
         anyhow::bail!(
-            "setup incomplete: `fono` is not reachable as written in the agent's mcp.json. \
-             Fix the issue above and re-run `fono agent-setup {name}`."
+            "setup incomplete: Fono could not add itself to {}. Add this command as an MCP \
+             server named `fono` by hand: {} {}",
+            mcp_path.display(),
+            launch.command,
+            launch.args.join(" ")
         );
     }
 
@@ -157,64 +166,6 @@ pub fn step_enable_mcp(paths: &Paths, dry_run: bool) -> Result<StepResult> {
     cfg.mcp.enabled = true;
     if !dry_run {
         cfg.save(&path).with_context(|| format!("saving config to {}", path.display()))?;
-    }
-    Ok(StepResult::Written)
-}
-
-/// Step 2: merge `{ "mcpServers": { "fono": { "command": "fono",
-///   "args": ["mcp", "serve"] } } }` into the agent's MCP JSON file.
-///
-/// Creates the file (and parent directories) if it doesn't exist.
-/// All other keys in the file are preserved.
-pub fn step_merge_mcp_json(mcp_path: &Path, dry_run: bool) -> Result<StepResult> {
-    // Load existing JSON or start fresh.
-    let mut root: serde_json::Value = if mcp_path.exists() {
-        let raw = std::fs::read_to_string(mcp_path)
-            .with_context(|| format!("reading {}", mcp_path.display()))?;
-        serde_json::from_str(&raw)
-            .with_context(|| format!("parsing JSON in {}", mcp_path.display()))?
-    } else {
-        serde_json::json!({})
-    };
-
-    // Ensure root is an object.
-    if !root.is_object() {
-        anyhow::bail!(
-            "{} is not a JSON object — cannot safely merge the Fono MCP entry. \
-             Please merge manually:\n{}",
-            mcp_path.display(),
-            fono_mcp_snippet()
-        );
-    }
-
-    // Check if already configured (exact match).
-    let desired = fono_mcp_entry();
-    let current = root
-        .get("mcpServers")
-        .and_then(|m| m.get("fono"))
-        .cloned()
-        .unwrap_or(serde_json::Value::Null);
-    if current == desired {
-        return Ok(StepResult::AlreadyDone);
-    }
-
-    // Merge: set `mcpServers.fono = desired`.
-    root.as_object_mut()
-        .expect("just checked")
-        .entry("mcpServers")
-        .or_insert_with(|| serde_json::json!({}))
-        .as_object_mut()
-        .ok_or_else(|| anyhow::anyhow!("`mcpServers` in {} is not an object", mcp_path.display()))?
-        .insert("fono".to_string(), desired);
-
-    if !dry_run {
-        if let Some(parent) = mcp_path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating directory {}", parent.display()))?;
-        }
-        let pretty = serde_json::to_string_pretty(&root)?;
-        std::fs::write(mcp_path, pretty + "\n")
-            .with_context(|| format!("writing {}", mcp_path.display()))?;
     }
     Ok(StepResult::Written)
 }
@@ -314,44 +265,6 @@ pub fn step_allow_tools(
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/// The JSON value for `mcpServers.fono`.
-fn fono_mcp_entry() -> serde_json::Value {
-    serde_json::json!({
-        "command": "fono",
-        "args": ["mcp", "serve"]
-    })
-}
-
-/// Human-readable snippet for manual instructions.
-fn fono_mcp_snippet() -> String {
-    r#"  {
-    "mcpServers": {
-      "fono": {
-        "command": "fono",
-        "args": ["mcp", "serve"]
-      }
-    }
-  }"#
-    .to_string()
-}
-
-/// Expand a leading `~` to `$HOME`.
-pub fn expand_tilde(p: &str) -> PathBuf {
-    p.strip_prefix("~/").map_or_else(
-        || {
-            if p == "~" {
-                PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            } else {
-                PathBuf::from(p)
-            }
-        },
-        |rest| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            PathBuf::from(home).join(rest)
-        },
-    )
-}
 
 // ─── Agent install / presence check ───────────────────────────────────────────
 
@@ -478,19 +391,12 @@ fn run_install_command(cmd: &str) -> Result<()> {
     Ok(())
 }
 
-fn print_step(
-    n: u8,
-    total: u8,
-    label: &str,
-    display: impl std::fmt::Display,
-    _path: impl AsRef<Path>,
-    result: StepResult,
-) {
+fn print_step(n: u8, total: u8, label: &str, display: impl std::fmt::Display, result: StepResult) {
     let mark = match result {
         StepResult::AlreadyDone => "✓ already configured",
         StepResult::Written => "✓ written",
         StepResult::Manual => "→ manual (see below)",
-        StepResult::Skipped => "- skipped",
+        StepResult::Skipped => "✗ not written",
     };
     println!("  [{n}/{total}] {label:<15} {display:<32} {mark}");
 }
@@ -526,8 +432,8 @@ pub enum PathDiagnostic {
     Mismatch { on_path: PathBuf, current_exe: PathBuf },
 }
 
-/// Returns `Some(diagnostic)` if the agent will not be able to spawn the
-/// `fono` MCP server the way step 2 just wrote it, otherwise `None`.
+/// Returns `Some(diagnostic)` if an agent that runs the bare command `fono`
+/// would not start this binary, otherwise `None`.
 pub fn preflight_fono_on_path() -> Option<PathDiagnostic> {
     let current = std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(&p).ok());
     match find_fono_on_path() {
@@ -553,46 +459,6 @@ fn find_fono_on_path() -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn print_path_diagnostic(diag: &PathDiagnostic) {
-    println!("WARNING — Fono is not on your $PATH the way the agent will look for it.");
-    println!();
-    match diag {
-        PathDiagnostic::NotOnPath { current_exe } => {
-            println!("  The agent's mcp.json now contains `\"command\": \"fono\"`, but no `fono`");
-            println!("  executable was found on your $PATH. When the agent starts, the MCP");
-            println!("  spawn will fail and the `fono.speak` / `fono.listen` tools will be");
-            println!("  missing from the session — silently.");
-            println!();
-            println!("  Pick one of the following fixes, then re-run agent-setup:");
-            println!();
-            if let Some(exe) = current_exe {
-                println!("    1) Symlink the current binary onto your PATH (quickest):");
-                println!("         ln -sf {} ~/.local/bin/fono", exe.display());
-                println!();
-                println!("    2) Install via cargo (per-user, picks up future rebuilds):");
-                println!("         cargo install --path crates/fono");
-                println!();
-                println!("    3) Edit the agent's mcp.json by hand and replace `\"fono\"` with");
-                println!("       the absolute path: {}", exe.display());
-            } else {
-                println!("    - Install `fono` so that `which fono` resolves it, then re-run.");
-            }
-        }
-        PathDiagnostic::Mismatch { on_path, current_exe } => {
-            println!("  The `fono` on your PATH is NOT the binary you just ran.");
-            println!("    on PATH:  {}", on_path.display());
-            println!("    this run: {}", current_exe.display());
-            println!();
-            println!("  The agent will spawn the PATH copy at runtime. If that copy is older");
-            println!("  than this one, MCP features added since then will be missing.");
-            println!();
-            println!("  Fix by replacing the PATH copy, e.g.:");
-            println!("    ln -sf {} {}", current_exe.display(), on_path.display());
-        }
-    }
-    println!();
 }
 
 fn print_agent_list(paths: &Paths) -> Result<()> {
@@ -628,59 +494,14 @@ mod tests {
             command: vec!["test-agent".into()],
             args: vec![],
             mcp_config_path: mcp_path.into(),
+            mcp_format: String::new(),
+            label: String::new(),
             preset_injection: injection.into(),
             preset_file: String::new(),
             install_command: String::new(),
             permissions_path: String::new(),
             permissions_allow: vec![],
         }
-    }
-
-    // ── step_merge_mcp_json ───────────────────────────────────────────────────
-
-    #[test]
-    fn merge_creates_file_when_absent() {
-        let dir = TempDir::new().unwrap();
-        let p = dir.path().join("mcp.json");
-        assert!(!p.exists());
-        let r = step_merge_mcp_json(&p, false).unwrap();
-        assert_eq!(r, StepResult::Written);
-        assert!(p.exists());
-        let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
-        assert_eq!(v["mcpServers"]["fono"]["command"], "fono");
-        assert_eq!(v["mcpServers"]["fono"]["args"][0], "mcp");
-        assert_eq!(v["mcpServers"]["fono"]["args"][1], "serve");
-    }
-
-    #[test]
-    fn merge_idempotent() {
-        let dir = TempDir::new().unwrap();
-        let p = dir.path().join("mcp.json");
-        step_merge_mcp_json(&p, false).unwrap();
-        let r = step_merge_mcp_json(&p, false).unwrap();
-        assert_eq!(r, StepResult::AlreadyDone);
-    }
-
-    #[test]
-    fn merge_preserves_other_servers() {
-        let dir = TempDir::new().unwrap();
-        let p = dir.path().join("mcp.json");
-        fs::write(&p, r#"{"mcpServers":{"other":{"command":"other","args":[]}}}"#).unwrap();
-        step_merge_mcp_json(&p, false).unwrap();
-        let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
-        // Original entry preserved.
-        assert_eq!(v["mcpServers"]["other"]["command"], "other");
-        // Fono entry added.
-        assert_eq!(v["mcpServers"]["fono"]["command"], "fono");
-    }
-
-    #[test]
-    fn merge_dry_run_writes_nothing() {
-        let dir = TempDir::new().unwrap();
-        let p = dir.path().join("sub").join("mcp.json");
-        let r = step_merge_mcp_json(&p, true).unwrap();
-        assert_eq!(r, StepResult::Written); // would write
-        assert!(!p.exists()); // nothing actually written
     }
 
     // ── step_allow_tools ──────────────────────────────────────────────────────
@@ -825,23 +646,6 @@ mod tests {
         }
     }
 
-    // ── expand_tilde ──────────────────────────────────────────────────────────
-
-    #[test]
-    fn expand_tilde_replaces_home() {
-        // Mirror expand_tilde's own fallback so the two sides agree on every
-        // platform (the Windows CI runner leaves HOME unset).
-        let home = std::env::var("HOME").unwrap_or_default();
-        let p = expand_tilde("~/.forge/mcp.json");
-        assert_eq!(p, PathBuf::from(home).join(".forge/mcp.json"));
-    }
-
-    #[test]
-    fn expand_tilde_no_op_for_absolute() {
-        let p = expand_tilde("/absolute/path");
-        assert_eq!(p, PathBuf::from("/absolute/path"));
-    }
-
     // ── find_command_on_path / ensure_agent_installed ─────────────────────────
 
     #[test]
@@ -863,6 +667,8 @@ mod tests {
                 command: vec!["sh".into()],
                 args: vec![],
                 mcp_config_path: String::new(),
+                mcp_format: String::new(),
+                label: String::new(),
                 preset_injection: "none".into(),
                 preset_file: String::new(),
                 install_command: String::new(),
@@ -880,6 +686,8 @@ mod tests {
             command: vec!["fono-definitely-not-a-real-binary-xyz".into()],
             args: vec![],
             mcp_config_path: String::new(),
+            mcp_format: String::new(),
+            label: String::new(),
             preset_injection: "none".into(),
             preset_file: String::new(),
             install_command: String::new(),
@@ -898,6 +706,8 @@ mod tests {
             command: vec!["fono-definitely-not-a-real-binary-xyz".into()],
             args: vec![],
             mcp_config_path: String::new(),
+            mcp_format: String::new(),
+            label: String::new(),
             preset_injection: "none".into(),
             preset_file: String::new(),
             // Anything that would obviously fail if executed; in

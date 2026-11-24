@@ -6,7 +6,7 @@
 //! - `fono.listen` — record voice until silence; return transcript.
 //! - `fono.confirm` — ask A/B/C question by voice; return matched choice.
 //!
-//! Start with `fono mcp serve` (requires `fono use mcp-server on` first).
+//! Start with `fono mcp serve`. `[mcp] enabled = false` blocks every tool call.
 
 pub mod protocol;
 pub mod relevance;
@@ -18,5 +18,5 @@ pub mod voice_io;
 
 pub use protocol::{ContentBlock, ToolCallResult};
 pub use server::McpServer;
-pub use tools::{McpContext, PolishClassifierCache, ToolRegistry};
+pub use tools::{LiveMcp, McpContext, PolishClassifierCache, ToolRegistry};
 pub use transport::{ServerTransport, StdioTransport};

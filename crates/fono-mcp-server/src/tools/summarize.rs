@@ -257,6 +257,8 @@ mod tests {
             polish_classifier_cache: McpContext::new_classifier_cache(),
             daemon_ipc_candidates: Vec::new(),
             client_identity: McpContext::new_client_identity(),
+            agent: None,
+            live_mcp: McpContext::fixed_mcp(fono_core::config::McpServer::default()),
         }
     }
 

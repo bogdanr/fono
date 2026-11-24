@@ -147,6 +147,41 @@ abstraction.
   listenable audio, but the user experience degrades. Documented as a known
   limitation; the user's responsibility to keep the prompt current.
 
+## Amendment (2026-11-24): Fono connects itself, and voice is set per agent
+
+Setup used to be a command the user had to know about, plus a preset pasted
+into each project. Three decisions replace that.
+
+**Fono edits the agents' config files itself, once per agent.** At daemon
+start it adds its MCP server to every installed agent it has not handled
+before, and records the agent under `[mcp.agents]`. Once, not on every start:
+a user who removes Fono from an agent must not see it return. Each agent's
+file format is data in `agents.toml` (`mcp_format`); the writers live in
+`agent_connect.rs`. They touch only the `fono` entry and refuse a file they
+cannot rewrite without loss (`.jsonc`, invalid input). Goose's YAML is edited
+as text because a YAML parser would be a new dependency in the binary.
+
+**The server sends its own instructions.** The voice preset travels in the
+MCP `initialize` result, so it applies in every project without a file edit.
+
+**Voice is a per-agent setting checked on every tool call.** `two-way`,
+`one-way` or `muted`, read from disk by the agent's own `fono mcp serve`
+process on each call. That is what lets a change reach a session that is
+already running, in both directions. A call the setting does not allow returns
+a success with a note for the agent, before any audio device is opened; an
+error would make agents retry or apologise. Every `fono.speak` result carries
+the current setting, so an agent that speaks each turn learns of a change each
+turn. Hiding tools with `tools/list_changed` was rejected: not every client
+honours it, and a hidden tool cannot tell the agent why it is gone or that it
+is back.
+
+`one-way` is the default. It is useful with no setup, and it never opens a
+microphone the user did not expect. A server started without `--agent` keeps
+`two-way`, so programs that are not coding agents behave as before.
+
+`[mcp] enabled = false` no longer stops the server from starting. It blocks
+every tool on each call instead, which makes it a live switch for all agents.
+
 ## Relationship to other ADRs
 
 - **ADR 0029** (voice actions, Fono-as-MCP-client) — inverse direction;

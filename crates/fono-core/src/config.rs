@@ -2082,8 +2082,10 @@ pub struct Network {
 #[serde(default)]
 pub struct McpServer {
     /// Master toggle. Defaults `true` (stdio only — no network socket is
-    /// opened). Set to `false` to block `fono mcp serve` entirely, e.g.
-    /// on shared or kiosk machines. Toggle with `fono use mcp-server on|off`.
+    /// opened). While `false`, every tool call returns at once without
+    /// speaking, listening or capturing the screen. Read on each call, so
+    /// it also silences and resumes agent sessions that are already
+    /// running. Toggle with `fono use mcp-server on|off`.
     pub enabled: bool,
     /// Whether to mirror spoken text to stdout during `fono.speak`
     /// calls. Off by default; useful when tuning the agent preset.
@@ -2142,6 +2144,47 @@ pub struct McpServer {
     /// voice.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub auto_assign_voices: bool,
+    /// Coding agents Fono has added itself to, keyed by their
+    /// `agents.toml` name, with how much voice each one gets. A row
+    /// also records that the agent was connected once, so Fono does not
+    /// add itself again if the user later removes it from that agent.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub agents: std::collections::BTreeMap<String, McpAgent>,
+}
+
+/// Per-agent settings under `[mcp.agents.<name>]`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct McpAgent {
+    pub voice: AgentVoice,
+}
+
+/// How much voice one coding agent gets. Read on every tool call, so a
+/// change applies to agent sessions that are already running.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentVoice {
+    /// The agent speaks and may open the microphone to ask.
+    TwoWay,
+    /// The agent speaks; questions stay on screen.
+    #[default]
+    OneWay,
+    /// Nothing is spoken and the microphone stays closed.
+    Muted,
+}
+
+impl AgentVoice {
+    pub const ALL: [Self; 3] = [Self::TwoWay, Self::OneWay, Self::Muted];
+
+    /// The value as written in `config.toml` and reported to agents.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TwoWay => "two-way",
+            Self::OneWay => "one-way",
+            Self::Muted => "muted",
+        }
+    }
 }
 
 /// Default provider for `auto_assign_voices` (and any other bool that
@@ -2170,6 +2213,7 @@ impl Default for McpServer {
             voices: std::collections::BTreeMap::new(),
             voice_gender: String::new(),
             auto_assign_voices: true,
+            agents: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -2178,6 +2222,18 @@ impl McpServer {
     #[must_use]
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// The voice setting for the agent a server was started for.
+    ///
+    /// A server started without an agent name (a hand-written config
+    /// entry, or a program that is not a coding agent) keeps full
+    /// two-way voice. A named agent with no row yet gets the default.
+    #[must_use]
+    pub fn voice_for(&self, agent: Option<&str>) -> AgentVoice {
+        agent.map_or(AgentVoice::TwoWay, |name| {
+            self.agents.get(name).map(|a| a.voice).unwrap_or_default()
+        })
     }
 }
 

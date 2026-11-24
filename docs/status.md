@@ -1,6 +1,43 @@
 # Fono — Project Status
 Last updated: 2026-11-24
 
+## 2026-11-24 — Fono connects itself to coding agents; voice is set per agent
+
+Setup was manual and the Codex path was wrong: `fono agent-setup codex` wrote
+`~/.codex/mcp.json`, which Codex never reads. OpenCode, Goose and Crush were
+not in the registry. A running agent session could not be quieted.
+
+- `crates/fono/src/agent_connect.rs` holds one writer per config format,
+  selected by the new `mcp_format` field in `assets/agents.toml`:
+  `json-mcp-servers`, `crush-json`, `opencode-json`, `codex-toml`
+  (`toml_edit`, keeps comments), `goose-yaml` (text edit, no YAML crate).
+  Paths accept `${VAR:-default}`, so `CODEX_HOME`, `XDG_CONFIG_HOME` and
+  `CLAUDE_CONFIG_DIR` are honoured. `fono agent-setup` uses the same writers.
+- The entry written is `fono mcp serve --agent <name>`. The plain
+  `fono mcp serve` entry older versions wrote gains the flag; any other
+  hand-written entry is left alone.
+- At daemon start `connect_new_agents` adds Fono to each installed agent with
+  no `[mcp.agents.<name>]` row, writes the row, and sends one notification.
+- `[mcp.agents.<name>] voice = two-way | one-way | muted`, default `one-way`.
+  `ToolRegistry::call` reads `[mcp]` from disk on every call and returns a
+  success-with-note for a call the setting does not allow. `fono.speak`
+  results carry `voice`. `[mcp] enabled = false` now blocks every tool live
+  instead of refusing to start the server.
+- The voice preset (`assets/agent-presets/voice.md`, rewritten to describe the
+  three settings) is sent as MCP `instructions`.
+- Tray: **Coding agents** submenu, `TrayAction::SetAgentVoice`; the MCP
+  provider now returns `McpSnapshot` (enabled flag + agents).
+- ADR 0030 has an amendment recording these decisions.
+- `toml_edit` 0.20 is a new direct dependency of the `fono` crate; it was
+  already in the binary through `toml`, so the binary does not grow.
+
+Not verified: that each agent shows MCP `instructions` to its model. Claude
+Code does. Codex, OpenCode, Goose, Forge and Crush still need a live check;
+`fono agent-setup <agent>` in a project remains the fallback. The macOS and
+Windows tray backends were changed by the same mechanical edit as Linux but
+were not compiled here. Auto-connect does not add Claude Code's permission
+rule, so Claude Code asks once before the first Fono tool call.
+
 ## 2026-11-24 — Claude Code no longer asks before each Fono tool call
 
 Claude Code prompts before every MCP tool call unless a permission rule allows

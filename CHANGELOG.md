@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Fono connects itself to your coding agents.** When the daemon starts it
+  adds its voice tools to every coding agent it finds (Claude Code, Codex,
+  OpenCode, Goose, Forge, Crush, Cursor, Gemini CLI) and shows one
+  notification naming them. No command to run and no file to paste into each
+  project. Each agent is connected once: remove Fono from an agent and it
+  stays removed.
+- **Choose how much each agent talks, from the tray.** The new **Coding
+  agents** submenu sets each agent to Conversation (speaks and listens), Speak
+  only (speaks, questions stay on screen) or Muted. A change reaches sessions
+  that are already running on the agent's next turn; you do not restart the
+  agent to mute it or to bring the voice back. New agents start on Speak only,
+  so an agent no longer opens the microphone unless you ask for that.
+- **`fono agent-setup` now supports OpenCode, Goose and Crush.**
+
+### Changed
+
+- **Switching MCP off silences agents at once.** `fono use mcp-server off` (or
+  the tray checkbox) used to apply only to agent sessions started afterwards.
+  It now stops speech, listening and screen capture in sessions that are
+  already running, and switching it back on resumes them.
+
+### Fixed
+
+- **"Start Fono on login" now starts Fono on login.** The tray checkbox only
+  saved a setting; nothing registered Fono with the session. It now writes an
+  XDG autostart entry on Linux, the Run registry value on Windows and the
+  LaunchAgent on macOS, and removes them when unticked. If you had ticked it
+  before, Fono registers itself the next time it starts. A window manager
+  with no autostart runner (plain i3, for example) ignores autostart entries:
+  start Fono from its own config there.
+- **Codex setup now works.** `fono agent-setup codex` wrote a file Codex never
+  reads and reported success. It now adds Fono to Codex's `config.toml`,
+  honours `CODEX_HOME`, and keeps your comments and other settings.
+
 ## [0.20.1] — 2026-11-07
 
 ### Fixed

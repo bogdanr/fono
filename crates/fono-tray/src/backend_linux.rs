@@ -9,7 +9,7 @@
 use super::menu::{self, MenuInputs, MenuNode};
 use super::{
     ActiveBackends, ActiveProvider, DiscoveredSttProvider, GpuUpgradeProvider, LlmEnabledProvider,
-    McpEnabledProvider, MicrophonesProvider, PreferencesProvider, PreferencesSnapshot,
+    McpProvider, McpSnapshot, MicrophonesProvider, PreferencesProvider, PreferencesSnapshot,
     RecentProvider, TrayAction, TrayState, UpdateProvider, WyomingEnabledProvider,
 };
 use fono_core::notify::{self, Urgency};
@@ -62,7 +62,7 @@ struct KsniTray {
     /// Whether `[mcp.server].enabled = true` in the user config.
     /// Reflected as a checkmark on the "MCP (stdio)" row of the
     /// unified "Servers" submenu.
-    mcp_server_enabled: bool,
+    mcp: McpSnapshot,
     /// Whether `[server.wyoming].enabled = true` in the user
     /// config. Reflected as a checkmark on the "Wyoming server"
     /// row of the unified "Servers" submenu.
@@ -120,7 +120,7 @@ impl ksni::Tray for KsniTray {
             gpu_upgrade_label: self.gpu_upgrade_label.as_deref(),
             microphones: (&self.microphones.0, self.microphones.1),
             prefs: &self.prefs,
-            mcp_server_enabled: self.mcp_server_enabled,
+            mcp: &self.mcp,
             wyoming_server_enabled: self.wyoming_server_enabled,
             llm_server_enabled: self.llm_server_enabled,
         };
@@ -149,7 +149,7 @@ pub fn spawn(
     gpu_upgrade_provider: GpuUpgradeProvider,
     microphones_provider: MicrophonesProvider,
     preferences_provider: PreferencesProvider,
-    mcp_enabled_provider: McpEnabledProvider,
+    mcp_enabled_provider: McpProvider,
     wyoming_enabled_provider: WyomingEnabledProvider,
     llm_enabled_provider: LlmEnabledProvider,
 ) -> bool {
@@ -407,7 +407,7 @@ async fn run(
     gpu_upgrade_provider: GpuUpgradeProvider,
     microphones_provider: MicrophonesProvider,
     preferences_provider: PreferencesProvider,
-    mcp_enabled_provider: McpEnabledProvider,
+    mcp_enabled_provider: McpProvider,
     wyoming_enabled_provider: WyomingEnabledProvider,
     llm_enabled_provider: LlmEnabledProvider,
 ) -> anyhow::Result<()> {
@@ -441,7 +441,7 @@ async fn run(
         gpu_upgrade_label: None,
         microphones: (Vec::new(), u8::MAX),
         prefs: PreferencesSnapshot::default(),
-        mcp_server_enabled: initial_mcp_enabled,
+        mcp: initial_mcp_enabled.clone(),
         wyoming_server_enabled: initial_wyoming_enabled,
         llm_server_enabled: initial_llm_enabled,
         actions,
@@ -477,7 +477,7 @@ async fn run(
     let mut last_gpu_upd: Option<String> = None;
     let mut last_mics: (Vec<String>, u8) = (Vec::new(), u8::MAX);
     let mut last_prefs: PreferencesSnapshot = PreferencesSnapshot::default();
-    let mut last_mcp_enabled: bool = initial_mcp_enabled;
+    let mut last_mcp_enabled = initial_mcp_enabled;
     let mut last_wyoming_enabled: bool = initial_wyoming_enabled;
     let mut last_llm_enabled: bool = initial_llm_enabled;
 
@@ -518,7 +518,7 @@ async fn run(
                 last_gpu_upd.clone_from(&gpu_upd);
                 last_mics.clone_from(&mics);
                 last_prefs.clone_from(&prefs);
-                last_mcp_enabled = mcp_enabled;
+                last_mcp_enabled.clone_from(&mcp_enabled);
                 last_wyoming_enabled = wyoming_enabled;
                 last_llm_enabled = llm_enabled;
 
@@ -530,7 +530,7 @@ async fn run(
                     t.gpu_upgrade_label = gpu_upd;
                     t.microphones = mics;
                     t.prefs = prefs;
-                    t.mcp_server_enabled = mcp_enabled;
+                    t.mcp = mcp_enabled;
                     t.wyoming_server_enabled = wyoming_enabled;
                     t.llm_server_enabled = llm_enabled;
                 }).await;

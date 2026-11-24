@@ -137,14 +137,21 @@ pub type MicrophonesProvider = Arc<dyn Fn() -> (Vec<String>, u8) + Send + Sync>;
 /// a related field).
 pub type PreferencesProvider = Arc<dyn Fn() -> PreferencesSnapshot + Send + Sync>;
 
-/// Provider returning whether `[mcp] enabled = true` in the user
-/// config. Polled on the same ~2 s cadence as the other providers so
-/// the unified "Servers" submenu reflects on-disk changes (e.g. an
-/// external `fono use mcp-server on/off` or a hand-edit of
-/// `config.toml`) without a daemon restart. The submenu is always
-/// visible — the checkmark next to "MCP (stdio)" just flips depending
-/// on the current value.
-pub type McpEnabledProvider = Arc<dyn Fn() -> bool + Send + Sync>;
+/// What the tray shows about coding agents, read from the user config.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct McpSnapshot {
+    /// `[mcp] enabled`: the "MCP (local)" checkmark under Servers.
+    pub enabled: bool,
+    /// One `(display name, voice)` pair per agent Fono has added itself
+    /// to, in `[mcp.agents]` order. `voice` indexes [`menu::AGENT_VOICES`].
+    pub agents: Vec<(String, u8)>,
+}
+
+/// Provider returning the [`McpSnapshot`]. Polled on the same ~2 s
+/// cadence as the other providers, so the menu follows on-disk changes
+/// (`fono use mcp-server on/off`, a hand-edit of `config.toml`) without
+/// a daemon restart.
+pub type McpProvider = Arc<dyn Fn() -> McpSnapshot + Send + Sync>;
 
 /// Provider returning whether `[server.wyoming].enabled = true` in the
 /// user config. Polled on the same ~2 s cadence so the "Servers ▸
@@ -337,11 +344,15 @@ pub enum TrayAction {
     UseAssistant(u8),
     /// Switch the active TTS backend. Index into `tts_labels`.
     UseTts(u8),
-    /// Toggle `[mcp.server].enabled` from the tray. The daemon writes
-    /// the change to `config.toml` and the setting takes effect on the
-    /// next `fono mcp serve` invocation (a full daemon restart is not
-    /// required).
+    /// Toggle `[mcp] enabled` from the tray. The daemon writes the
+    /// change to `config.toml`; running MCP servers read it on their
+    /// next tool call.
     ToggleMcpServer,
+    /// Set how much voice one coding agent gets. The first `u8` indexes
+    /// [`McpSnapshot::agents`] at the time of the click, the second
+    /// indexes [`menu::AGENT_VOICES`]. Running agent sessions follow on
+    /// their next tool call.
+    SetAgentVoice(u8, u8),
     /// Toggle `[server.wyoming].enabled` from the tray. The daemon
     /// writes the change to `config.toml` and hot-reloads the LAN
     /// listener in place — no restart required. The one switch governs
@@ -445,7 +456,7 @@ pub fn spawn(
     gpu_upgrade_provider: GpuUpgradeProvider,
     microphones_provider: MicrophonesProvider,
     preferences_provider: PreferencesProvider,
-    mcp_enabled_provider: McpEnabledProvider,
+    mcp_enabled_provider: McpProvider,
     wyoming_enabled_provider: WyomingEnabledProvider,
     llm_enabled_provider: LlmEnabledProvider,
 ) -> (Tray, mpsc::UnboundedReceiver<TrayAction>) {

@@ -184,6 +184,9 @@ console = { workspace = true }
 dialoguer = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
+# Edits Codex's config.toml without disturbing the user's comments. Already
+# in the binary graph via `toml`, so it adds nothing to the shipped artefact.
+toml_edit = "0.20"
 reqwest = { workspace = true }
 crossbeam-channel = { workspace = true }
 tempfile = { workspace = true }

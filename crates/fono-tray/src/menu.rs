@@ -14,7 +14,7 @@
 //! platform, which is also what pins cross-OS menu parity in CI.
 
 use crate::{
-    ActiveBackends, PreferencesSnapshot, TrayAction, TrayState, AUTO_STOP_PRESETS_MS,
+    ActiveBackends, McpSnapshot, PreferencesSnapshot, TrayAction, TrayState, AUTO_STOP_PRESETS_MS,
     DISABLED_SENTINEL, LANGUAGE_SHORTLIST, RECENT_SLOTS, WAVEFORM_STYLES,
 };
 
@@ -22,6 +22,15 @@ use crate::{
 /// common case (laptop builtin + USB headset + dock + a second USB
 /// device); the shared builder truncates longer device lists.
 pub const MIC_SLOTS: usize = 8;
+
+/// Voice settings offered per coding agent, in the order
+/// `TrayAction::SetAgentVoice` indexes them: a short name for the submenu
+/// title and the full row text.
+pub const AGENT_VOICES: [(&str, &str); 3] = [
+    ("conversation", "Conversation — speaks and listens"),
+    ("speak only", "Speak only — questions stay on screen"),
+    ("muted", "Muted"),
+];
 
 /// One node of the platform-neutral menu tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +93,7 @@ pub struct MenuInputs<'a> {
     /// `(devices, active_idx)`; `u8::MAX` active_idx = "Auto".
     pub microphones: (&'a [String], u8),
     pub prefs: &'a PreferencesSnapshot,
-    pub mcp_server_enabled: bool,
+    pub mcp: &'a McpSnapshot,
     pub wyoming_server_enabled: bool,
     pub llm_server_enabled: bool,
 }
@@ -249,6 +258,30 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
         ),
     ));
 
+    // Coding agents submenu — one voice picker per agent Fono has added
+    // itself to. Hidden until there is at least one.
+    if !t.mcp.agents.is_empty() {
+        let mut agent_items: Vec<MenuNode> = Vec::new();
+        if !t.mcp.enabled {
+            agent_items.push(MenuNode::info("All agents are off — turn on MCP under Servers"));
+            agent_items.push(MenuNode::Separator);
+        }
+        for (i, (label, voice)) in t.mcp.agents.iter().enumerate() {
+            let Ok(i) = u8::try_from(i) else { break };
+            let state = AGENT_VOICES.get(usize::from(*voice)).map_or("?", |v| v.0);
+            let rows = (0u8..)
+                .zip(AGENT_VOICES)
+                .map(|(m, (_, text))| {
+                    let prefix = if m == *voice { "● " } else { "  " };
+                    MenuNode::item(format!("{prefix}{text}"), TrayAction::SetAgentVoice(i, m))
+                })
+                .collect();
+            agent_items
+                .push(MenuNode::menu(format!("{} — {state}", truncate_label(label, 40)), rows));
+        }
+        items.push(MenuNode::menu("Coding agents", agent_items));
+    }
+
     // Microphone submenu — only when the daemon supplied at least one
     // input device.
     if !t.microphones.0.is_empty() {
@@ -286,7 +319,7 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
     let server_items = vec![
         MenuNode::check(
             "MCP (local) — lets apps use Fono",
-            t.mcp_server_enabled,
+            t.mcp.enabled,
             TrayAction::ToggleMcpServer,
         ),
         MenuNode::info("  MCP (network) — coming soon"),
@@ -542,6 +575,9 @@ fn truncate_label(s: &str, max_chars: usize) -> String {
 mod tests {
     use super::*;
 
+    static MCP_ON: McpSnapshot = McpSnapshot { enabled: true, agents: Vec::new() };
+    static MCP_OFF: McpSnapshot = McpSnapshot { enabled: false, agents: Vec::new() };
+
     fn full_inputs<'a>(
         recent: &'a [String],
         labels: &'a [String],
@@ -561,7 +597,7 @@ mod tests {
             gpu_upgrade_label: None,
             microphones: (mics, u8::MAX),
             prefs,
-            mcp_server_enabled: true,
+            mcp: &MCP_ON,
             wyoming_server_enabled: false,
             llm_server_enabled: false,
         }
@@ -640,6 +676,46 @@ mod tests {
     }
 
     #[test]
+    fn coding_agents_submenu_lists_each_agent_with_its_voice() {
+        let (empty, prefs) = (Vec::new(), PreferencesSnapshot::default());
+        let mcp = McpSnapshot {
+            enabled: true,
+            agents: vec![("Claude Code".into(), 1), ("Codex".into(), 2)],
+        };
+        let mut inputs = full_inputs(&empty, &empty, &empty, &prefs);
+        assert!(!build(&inputs)
+            .iter()
+            .any(|n| matches!(n, MenuNode::Menu { label, .. } if label == "Coding agents")));
+
+        inputs.mcp = &mcp;
+        let tree = build(&inputs);
+        let Some(MenuNode::Menu { children, .. }) = tree
+            .iter()
+            .find(|n| matches!(n, MenuNode::Menu { label, .. } if label == "Coding agents"))
+        else {
+            panic!("no Coding agents submenu");
+        };
+        let MenuNode::Menu { label, children: rows } = &children[0] else { panic!() };
+        assert_eq!(label, "Claude Code — speak only");
+        assert_eq!(
+            rows[1],
+            MenuNode::Item {
+                label: "● Speak only — questions stay on screen".into(),
+                action: Some(TrayAction::SetAgentVoice(0, 1)),
+            }
+        );
+        assert_eq!(
+            rows[0],
+            MenuNode::Item {
+                label: "  Conversation — speaks and listens".into(),
+                action: Some(TrayAction::SetAgentVoice(0, 0)),
+            }
+        );
+        let MenuNode::Menu { label, .. } = &children[1] else { panic!() };
+        assert_eq!(label, "Codex — muted");
+    }
+
+    #[test]
     fn snapshot_full_tree_renders() {
         let recent = vec!["hello world".to_string()];
         let labels = vec!["Local (whisper)".to_string(), "Groq".to_string()];
@@ -692,7 +768,7 @@ mod tests {
             gpu_upgrade_label: None,
             microphones: (&empty, u8::MAX),
             prefs: &prefs,
-            mcp_server_enabled: false,
+            mcp: &MCP_OFF,
             wyoming_server_enabled: false,
             llm_server_enabled: false,
         };

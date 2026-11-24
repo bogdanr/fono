@@ -18,12 +18,20 @@ use crate::transport::ServerTransport;
 pub struct McpServer {
     transport: Box<dyn ServerTransport>,
     registry: ToolRegistry,
+    instructions: Option<String>,
 }
 
 impl McpServer {
     /// Construct a new server from a transport and a tool registry.
     pub fn new(transport: Box<dyn ServerTransport>, registry: ToolRegistry) -> Self {
-        Self { transport, registry }
+        Self { transport, registry, instructions: None }
+    }
+
+    /// Send `text` to the client as the server's usage instructions.
+    #[must_use]
+    pub fn with_instructions(mut self, text: impl Into<String>) -> Self {
+        self.instructions = Some(text.into());
+        self
     }
 
     /// Run the server until stdin closes (EOF) or a fatal I/O error.
@@ -94,6 +102,7 @@ impl McpServer {
                         name: "fono".into(),
                         version: env!("CARGO_PKG_VERSION").into(),
                     },
+                    instructions: self.instructions.clone(),
                 };
                 let resp = ServerResponse::ok(id, serde_json::to_value(&result)?);
                 let json = serde_json::to_string(&resp)?;
@@ -311,6 +320,8 @@ mod tests {
             polish_classifier_cache: McpContext::new_classifier_cache(),
             daemon_ipc_candidates: Vec::new(),
             client_identity: McpContext::new_client_identity(),
+            agent: None,
+            live_mcp: McpContext::fixed_mcp(fono_core::config::McpServer::default()),
         };
         // MCP server is enabled by default (stdio only, no network exposure).
         assert!(ctx.cfg.mcp.enabled);

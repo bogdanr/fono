@@ -16,7 +16,7 @@ use serde::Deserialize;
 pub const BUNDLED_AGENTS_TOML: &str = include_str!("../../../assets/agents.toml");
 
 /// A single `[[agent]]` entry from the registry.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct AgentEntry {
     /// Unique key; used with `fono agent-setup <agent>`.
     pub name: String,
@@ -27,11 +27,19 @@ pub struct AgentEntry {
     /// Extra CLI args (documentation only; not invoked by Fono).
     #[serde(default)]
     pub args: Vec<String>,
-    /// Path to the agent's MCP config file. `fono agent-setup` writes
-    /// the `mcpServers.fono` snippet here.
-    /// Supports `~` for `$HOME`.
+    /// Name shown to the user (tray, notifications), e.g. `Claude Code`.
+    /// Empty means "use `name`"; read it through [`AgentEntry::label`].
+    #[serde(default)]
+    pub label: String,
+    /// Path to the agent's MCP config file, where Fono adds its `fono`
+    /// server entry. Supports a leading `~` and a leading
+    /// `${VAR:-default}` (see `agent_connect::resolve_config_path`).
     #[serde(default)]
     pub mcp_config_path: String,
+    /// Shape of that file; one of the formats `agent_connect` knows.
+    /// Empty means `json-mcp-servers`.
+    #[serde(default)]
+    pub mcp_format: String,
     /// How the voice preset reaches the agent:
     /// `"agents-md"` — append to `AGENTS.md` in the project directory.
     /// `"claude-md"` — append to `CLAUDE.md` in the project directory.
@@ -67,6 +75,15 @@ pub struct AgentEntry {
 }
 
 impl AgentEntry {
+    /// The name to show the user.
+    pub fn label(&self) -> &str {
+        if self.label.is_empty() {
+            &self.name
+        } else {
+            &self.label
+        }
+    }
+
     /// Return the file (relative to the project directory) that should
     /// receive the injected voice preset, or `None` when no file injection
     /// is needed for this entry's `preset_injection` mechanism.
@@ -171,8 +188,25 @@ mod tests {
     fn bundled_has_required_entries() {
         let f: AgentsFile = toml::from_str(BUNDLED_AGENTS_TOML).unwrap();
         let names: Vec<_> = f.agents.iter().map(|a| a.name.as_str()).collect();
-        for required in ["forge", "claude-code", "cursor"] {
+        for required in ["forge", "claude-code", "cursor", "codex", "opencode", "goose", "crush"] {
             assert!(names.contains(&required), "missing bundled entry: {required}");
+        }
+    }
+
+    #[test]
+    fn bundled_entries_use_known_formats() {
+        let f: AgentsFile = toml::from_str(BUNDLED_AGENTS_TOML).unwrap();
+        let dir = tempfile::TempDir::new().unwrap();
+        for a in &f.agents {
+            let launch = crate::agent_connect::Launch::new("fono", &a.name);
+            let p = dir.path().join(&a.name);
+            let out = crate::agent_connect::ensure_at(&a.mcp_format, &p, &launch, true).unwrap();
+            // Goose is skipped only because its config file does not exist.
+            let known = match out {
+                crate::agent_connect::Outcome::Skipped(why) => !why.contains("unknown mcp_format"),
+                _ => true,
+            };
+            assert!(known, "{}: unknown mcp_format `{}`", a.name, a.mcp_format);
         }
     }
 
@@ -183,6 +217,8 @@ mod tests {
             command: vec!["test".into()],
             args: vec![],
             mcp_config_path: String::new(),
+            mcp_format: String::new(),
+            label: String::new(),
             preset_injection: "agents-md".into(),
             preset_file: String::new(),
             install_command: String::new(),
@@ -206,6 +242,8 @@ mod tests {
             command: vec!["claude".into()],
             args: vec![],
             mcp_config_path: String::new(),
+            mcp_format: String::new(),
+            label: String::new(),
             preset_injection: "claude-md".into(),
             preset_file: String::new(),
             install_command: String::new(),
