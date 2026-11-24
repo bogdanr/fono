@@ -288,6 +288,22 @@ merges in the `mcpServers.fono` entry without touching anything else):
 `CLAUDE.md` (or append it). Claude Code reads `CLAUDE.md` at the start of each session.
 `fono agent-setup claude-code` does this for you.
 
+**Stop the permission prompts:** Claude Code asks before every MCP tool call
+unless a rule allows it, which interrupts each spoken turn. `fono agent-setup
+claude-code` adds one rule to `~/.claude/settings.json` that allows every tool
+of the Fono server, in all projects:
+
+```json
+{
+  "permissions": {
+    "allow": ["mcp__fono"]
+  }
+}
+```
+
+Existing rules and settings are kept. Delete the `mcp__fono` line to get the
+prompts back.
+
 ---
 
 ## Cursor
@@ -400,6 +416,10 @@ command = ["my-agent-cli"]
 args    = []
 mcp_config_path = "~/.config/my-agent/mcp.json"
 preset_injection = "manual"   # cli-flag | config-file | agents-md | claude-md | manual
+# Optional, for agents that ask before every tool call: a JSON settings file
+# and the rules to add to its `permissions.allow` list.
+# permissions_path  = "~/.config/my-agent/settings.json"
+# permissions_allow = ["mcp__fono"]
 ```
 
 PRs adding first-party entries for new agents are welcome — see `CONTRIBUTING.md`.

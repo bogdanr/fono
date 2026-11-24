@@ -2,7 +2,7 @@
 //! `fono agent-setup <agent>` — one-command setup that wires a coding agent
 //! to Fono's MCP server and injects the shared voice-mode system prompt.
 //!
-//! Three idempotent steps are executed in order:
+//! Up to four idempotent steps are executed in order:
 //!
 //! 1. **MCP server** — sets `[mcp] enabled = true` in
 //!    `~/.config/fono/config.toml` (idempotent; no-op if already on).
@@ -14,6 +14,11 @@
 //!    similar) in the project directory, guarded by a sentinel comment so
 //!    re-running the command never double-injects. Agents that use `"none"` /
 //!    `"manual"` preset injection get printed instructions instead.
+//! 4. **Tool permissions** — for agents that ask before every MCP tool call
+//!    (Claude Code), adds the entry's `permissions_allow` rules to
+//!    `permissions.allow` in its user-level settings file, so a voice turn is
+//!    not interrupted by an approval prompt. Skipped for agents that declare
+//!    no `permissions_path`.
 //!
 //! All steps respect `--dry-run` (print what would happen, write nothing) and
 //! `--project-dir` (default: current directory).
@@ -84,14 +89,17 @@ pub async fn run(
 
     println!("Setting up Fono voice integration for {name}…\n");
 
+    let allow_tools = !entry.permissions_path.is_empty() && !entry.permissions_allow.is_empty();
+    let total = if allow_tools { 4 } else { 3 };
+
     // ── Step 1: MCP server ────────────────────────────────────────────────────
     let r1 = step_enable_mcp(paths, dry_run).context("step 1: enable MCP server")?;
-    print_step(1, 3, "MCP server    ", "fono use mcp-server on", paths.config_file(), r1);
+    print_step(1, total, "MCP server    ", "fono use mcp-server on", paths.config_file(), r1);
 
     // ── Step 2: Agent MCP JSON ────────────────────────────────────────────────
     let mcp_path = expand_tilde(&entry.mcp_config_path);
     let r2 = step_merge_mcp_json(&mcp_path, dry_run).context("step 2: merge agent MCP JSON")?;
-    print_step(2, 3, "Agent MCP JSON", &entry.mcp_config_path, &mcp_path, r2);
+    print_step(2, total, "Agent MCP JSON", &entry.mcp_config_path, &mcp_path, r2);
 
     // ── Step 3: Voice preset ──────────────────────────────────────────────────
     let r3 =
@@ -99,10 +107,18 @@ pub async fn run(
     let preset_label = entry.preset_target_file().unwrap_or("(manual)");
     let preset_path = project_dir.join(preset_label);
     if r3 == StepResult::Manual {
-        print_step(3, 3, "Voice preset  ", preset_label, &preset_path, StepResult::Manual);
+        print_step(3, total, "Voice preset  ", preset_label, &preset_path, StepResult::Manual);
         print_manual_preset_instructions(&entry, project_dir);
     } else {
-        print_step(3, 3, "Voice preset  ", preset_label, &preset_path, r3);
+        print_step(3, total, "Voice preset  ", preset_label, &preset_path, r3);
+    }
+
+    // ── Step 4: Tool permissions ──────────────────────────────────────────────
+    if allow_tools {
+        let settings_path = expand_tilde(&entry.permissions_path);
+        let r4 = step_allow_tools(&settings_path, &entry.permissions_allow, dry_run)
+            .context("step 4: allow Fono tools")?;
+        print_step(4, total, "Permissions   ", &entry.permissions_path, &settings_path, r4);
     }
 
     println!();
@@ -234,6 +250,65 @@ pub fn step_inject_preset(
             .with_context(|| format!("opening {} for append", target.display()))?;
         file.write_all(block.as_bytes())
             .with_context(|| format!("appending to {}", target.display()))?;
+    }
+    Ok(StepResult::Written)
+}
+
+/// Step 4: add `rules` to `permissions.allow` in the agent's JSON settings
+/// file, so it stops asking before every Fono tool call.
+///
+/// Creates the file (and parent directories) if it doesn't exist. Rules
+/// already present are left alone, as is every other key in the file.
+pub fn step_allow_tools(
+    settings_path: &Path,
+    rules: &[String],
+    dry_run: bool,
+) -> Result<StepResult> {
+    let mut root: serde_json::Value = if settings_path.exists() {
+        let raw = std::fs::read_to_string(settings_path)
+            .with_context(|| format!("reading {}", settings_path.display()))?;
+        serde_json::from_str(&raw)
+            .with_context(|| format!("parsing JSON in {}", settings_path.display()))?
+    } else {
+        serde_json::json!({})
+    };
+
+    let manual = || {
+        anyhow::anyhow!(
+            "{} does not have the expected shape — cannot safely add the Fono tool \
+             permissions. Add these rules to `permissions.allow` by hand: {}",
+            settings_path.display(),
+            rules.join(", ")
+        )
+    };
+
+    let allow = root
+        .as_object_mut()
+        .ok_or_else(manual)?
+        .entry("permissions")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or_else(manual)?
+        .entry("allow")
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()
+        .ok_or_else(manual)?;
+
+    let missing: Vec<&String> =
+        rules.iter().filter(|r| !allow.iter().any(|a| a.as_str() == Some(r.as_str()))).collect();
+    if missing.is_empty() {
+        return Ok(StepResult::AlreadyDone);
+    }
+    allow.extend(missing.into_iter().map(|r| serde_json::Value::String(r.clone())));
+
+    if !dry_run {
+        if let Some(parent) = settings_path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("creating directory {}", parent.display()))?;
+        }
+        let pretty = serde_json::to_string_pretty(&root)?;
+        std::fs::write(settings_path, pretty + "\n")
+            .with_context(|| format!("writing {}", settings_path.display()))?;
     }
     Ok(StepResult::Written)
 }
@@ -556,6 +631,8 @@ mod tests {
             preset_injection: injection.into(),
             preset_file: String::new(),
             install_command: String::new(),
+            permissions_path: String::new(),
+            permissions_allow: vec![],
         }
     }
 
@@ -604,6 +681,63 @@ mod tests {
         let r = step_merge_mcp_json(&p, true).unwrap();
         assert_eq!(r, StepResult::Written); // would write
         assert!(!p.exists()); // nothing actually written
+    }
+
+    // ── step_allow_tools ──────────────────────────────────────────────────────
+
+    fn fono_rule() -> Vec<String> {
+        vec!["mcp__fono".to_string()]
+    }
+
+    #[test]
+    fn allow_creates_file_when_absent() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("sub").join("settings.json");
+        let r = step_allow_tools(&p, &fono_rule(), false).unwrap();
+        assert_eq!(r, StepResult::Written);
+        let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(v["permissions"]["allow"], serde_json::json!(["mcp__fono"]));
+    }
+
+    #[test]
+    fn allow_idempotent() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("settings.json");
+        step_allow_tools(&p, &fono_rule(), false).unwrap();
+        let r = step_allow_tools(&p, &fono_rule(), false).unwrap();
+        assert_eq!(r, StepResult::AlreadyDone);
+    }
+
+    #[test]
+    fn allow_preserves_other_rules_and_keys() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("settings.json");
+        fs::write(&p, r#"{"theme":"auto","permissions":{"allow":["Bash(ls *)"],"deny":["Read"]}}"#)
+            .unwrap();
+        step_allow_tools(&p, &fono_rule(), false).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(v["theme"], "auto");
+        assert_eq!(v["permissions"]["deny"], serde_json::json!(["Read"]));
+        assert_eq!(v["permissions"]["allow"], serde_json::json!(["Bash(ls *)", "mcp__fono"]));
+    }
+
+    #[test]
+    fn allow_dry_run_writes_nothing() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("settings.json");
+        let r = step_allow_tools(&p, &fono_rule(), true).unwrap();
+        assert_eq!(r, StepResult::Written); // would write
+        assert!(!p.exists());
+    }
+
+    #[test]
+    fn allow_rejects_unexpected_shape() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("settings.json");
+        let original = r#"{"permissions":{"allow":"everything"}}"#;
+        fs::write(&p, original).unwrap();
+        assert!(step_allow_tools(&p, &fono_rule(), false).is_err());
+        assert_eq!(fs::read_to_string(&p).unwrap(), original);
     }
 
     // ── step_inject_preset ────────────────────────────────────────────────────
@@ -732,6 +866,8 @@ mod tests {
                 preset_injection: "none".into(),
                 preset_file: String::new(),
                 install_command: String::new(),
+                permissions_path: String::new(),
+                permissions_allow: vec![],
             };
             ensure_agent_installed(&entry, false).expect("sh must resolve on $PATH");
         }
@@ -747,6 +883,8 @@ mod tests {
             preset_injection: "none".into(),
             preset_file: String::new(),
             install_command: String::new(),
+            permissions_path: String::new(),
+            permissions_allow: vec![],
         };
         let err = ensure_agent_installed(&entry, false).expect_err("missing binary must error");
         let msg = format!("{err}");
@@ -765,6 +903,8 @@ mod tests {
             // Anything that would obviously fail if executed; in
             // dry-run we must return Ok without running it.
             install_command: "exit 1".into(),
+            permissions_path: String::new(),
+            permissions_allow: vec![],
         };
         ensure_agent_installed(&entry, true).expect("dry-run must short-circuit");
     }

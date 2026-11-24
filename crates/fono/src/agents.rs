@@ -54,6 +54,16 @@ pub struct AgentEntry {
     /// installed" message and bail.
     #[serde(default)]
     pub install_command: String,
+    /// The agent's user-level JSON settings file that holds its tool
+    /// permission rules (e.g. `~/.claude/settings.json`). Supports `~`.
+    /// Empty when the agent has no such file or never prompts.
+    #[serde(default)]
+    pub permissions_path: String,
+    /// Rules `fono agent-setup` adds to `permissions.allow` in
+    /// `permissions_path`, so the agent stops asking before every Fono
+    /// tool call.
+    #[serde(default)]
+    pub permissions_allow: Vec<String>,
 }
 
 impl AgentEntry {
@@ -176,6 +186,8 @@ mod tests {
             preset_injection: "agents-md".into(),
             preset_file: String::new(),
             install_command: String::new(),
+            permissions_path: String::new(),
+            permissions_allow: vec![],
         };
         assert_eq!(e.preset_target_file(), Some("AGENTS.md"));
         e.preset_injection = "claude-md".into();
@@ -197,6 +209,8 @@ mod tests {
             preset_injection: "claude-md".into(),
             preset_file: String::new(),
             install_command: String::new(),
+            permissions_path: String::new(),
+            permissions_allow: vec![],
         };
         assert!(entry_matches(&e, "claude-code"));
         assert!(entry_matches(&e, "claude"));

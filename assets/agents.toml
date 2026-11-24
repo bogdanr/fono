@@ -27,6 +27,12 @@
 #                     with no canonical install path (GUI editors
 #                     etc.) — the setup will then bail with a clear
 #                     manual-install message.
+#   permissions_path — optional; the agent's user-level JSON settings file
+#                     that holds its tool permission rules. Set it for
+#                     agents that ask before every MCP tool call.
+#   permissions_allow — rules `fono agent-setup` adds to `permissions.allow`
+#                     in that file, so the agent runs Fono's tools without
+#                     asking. Existing rules are kept.
 
 [[agent]]
 name = "forge"
@@ -44,6 +50,9 @@ mcp_config_path = "~/.claude.json"
 preset_injection = "claude-md"
 # Official native installer from Anthropic (no Node.js required).
 install_command = "curl -fsSL https://claude.ai/install.sh | sh"
+# `mcp__fono` matches every tool of the `fono` MCP server.
+permissions_path = "~/.claude/settings.json"
+permissions_allow = ["mcp__fono"]
 
 [[agent]]
 name = "cursor"

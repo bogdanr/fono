@@ -1,5 +1,22 @@
 # Fono — Project Status
-Last updated: 2026-10-06
+Last updated: 2026-11-24
+
+## 2026-11-24 — Claude Code no longer asks before each Fono tool call
+
+Claude Code prompts before every MCP tool call unless a permission rule allows
+it, and `fono agent-setup claude-code` wrote none, so each `fono.speak` /
+`fono.listen` / `fono.confirm` stopped for approval. Clicking "always allow"
+only covered one tool in one project.
+
+- `fono agent-setup` has a fourth step for agents that declare
+  `permissions_path` and `permissions_allow` in `agents.toml`: it adds those
+  rules to `permissions.allow` in the agent's user-level settings file, keeping
+  every existing rule and key. Other agents still get three steps.
+- The bundled `claude-code` entry adds `mcp__fono` to
+  `~/.claude/settings.json`. That rule covers every tool of the Fono server
+  (`speak`, `listen`, `confirm`, `screen`, `summarize`) in all projects.
+- Existing installs get it by re-running `fono agent-setup claude-code`.
+- No new dependencies.
 
 ## 2026-10-06 — First-run setup offers the free cloud services
 
