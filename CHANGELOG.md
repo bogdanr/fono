@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`fono speak stream` no longer voices non-English text with the English
+  front end.** It sent no language hint, so Supertonic phonemised Chinese as
+  English and produced wrong-sounding audio with no error. It now identifies
+  each sentence's language from the configured languages (falling back to the
+  primary one) and passes it to the backend, so a backend that cannot speak
+  that language reports the failure instead of guessing.
+
 - **Dictation now works on Ubuntu 24.04's PipeWire.** Fono passed the
   `--raw` flag to `pw-cat` when capturing audio, but the `pw-cat` build
   shipped in Ubuntu 24.04 (`pipewire-bin 1.0.5`) rejects that flag and

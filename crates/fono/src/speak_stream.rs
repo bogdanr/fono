@@ -71,11 +71,14 @@ pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> 
     // Reader task: stdin → markdown sanitiser → sentence splitter → channel.
     // Shared by both the playback and file-output paths.
     let (tx, mut rx) = mpsc::channel::<String>(MAX_PENDING);
+    let languages = cfg.general.languages.clone();
     let reader = spawn_stdin_reader(tx);
 
     // File-output mode: synthesise to WAV(s) instead of playing.
     if let Some(out_path) = out {
-        let res = synth_to_file(tts_arc.as_ref(), voice_id.as_deref(), &out_path, &mut rx).await;
+        let res =
+            synth_to_file(tts_arc.as_ref(), voice_id.as_deref(), &out_path, &mut rx, &languages)
+                .await;
         let _ = reader.await;
         return res;
     }
@@ -98,12 +101,13 @@ pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> 
             sentence = &sentence[..sentence.len().min(60)],
             "synthesising"
         );
+        let lang = speak_lang(&sentence, &languages);
         if streaming {
             match fono_tts::stream_utterance(
                 tts_arc.as_ref(),
                 &sentence,
                 voice_id.as_deref(),
-                None,
+                lang.as_deref(),
                 &mut sink,
                 || {},
             )
@@ -115,7 +119,7 @@ pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> 
                 }
             }
         } else {
-            match tts_arc.synthesize(&sentence, voice_id.as_deref(), None).await {
+            match tts_arc.synthesize(&sentence, voice_id.as_deref(), lang.as_deref()).await {
                 Ok(audio) if !audio.pcm.is_empty() => {
                     if let Err(e) = playback.enqueue(audio.pcm, audio.sample_rate) {
                         warn!(target: "fono::speak_stream", error = %e, "playback enqueue failed");
@@ -200,11 +204,32 @@ fn wants_dir_output(out: &Path) -> bool {
 /// concatenates every sentence into one WAV. Uses the batch
 /// [`TextToSpeech::synthesize`] path (full PCM per utterance) regardless
 /// of whether the backend supports streaming.
+/// Language hint for one sentence of piped text.
+///
+/// `fono speak stream` receives arbitrary text, not an utterance the STT
+/// engine already tagged, so the hint is identified from the text itself,
+/// constrained to `general.languages`. Backends that pick a phoneme front-end
+/// from the language (Supertonic) otherwise default to English and speak
+/// Chinese with English phonemes — silently, with no error to notice.
+#[cfg(feature = "tts-local")]
+fn speak_lang(text: &str, langs: &[String]) -> Option<String> {
+    fono_tts::local_router::detect_base_lang(text, langs).or_else(|| langs.first().cloned())
+}
+
+/// Without the local engines there is no detector to consult (and no backend
+/// that phonemises by language), so the primary configured language is the
+/// hint, matching what the local path falls back to.
+#[cfg(not(feature = "tts-local"))]
+fn speak_lang(_text: &str, langs: &[String]) -> Option<String> {
+    langs.first().cloned()
+}
+
 async fn synth_to_file(
     tts: &dyn fono_tts::TextToSpeech,
     voice: Option<&str>,
     out: &Path,
     rx: &mut mpsc::Receiver<String>,
+    langs: &[String],
 ) -> Result<()> {
     let dir_mode = wants_dir_output(out);
     if dir_mode {
@@ -231,8 +256,9 @@ async fn synth_to_file(
             sentence = &sentence[..sentence.len().min(60)],
             "synthesising to file"
         );
+        let lang = speak_lang(&sentence, langs);
         let audio = tts
-            .synthesize(&sentence, voice, None)
+            .synthesize(&sentence, voice, lang.as_deref())
             .await
             .with_context(|| format!("synthesising {sentence:?}"))?;
         if audio.pcm.is_empty() {
@@ -404,6 +430,22 @@ pub fn hard_cap_sentence(sentence: &str, max_chars: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speak_lang_hints_the_sentence_language_and_falls_back_to_primary() {
+        let zh_en = vec!["zh".to_string(), "en".to_string()];
+        assert_eq!(speak_lang("你好，这是一句中文测试。", &zh_en).as_deref(), Some("zh"));
+        assert_eq!(
+            speak_lang("The art of war is governed by five constant factors.", &zh_en).as_deref(),
+            Some("en")
+        );
+        // A single configured language cannot be detected against: the primary
+        // is the only sensible hint, and it is what Supertonic needs to stop
+        // phonemising every reply as English.
+        let zh_only = vec!["zh".to_string()];
+        assert_eq!(speak_lang("你好世界", &zh_only).as_deref(), Some("zh"));
+        assert_eq!(speak_lang("hello", &[]).as_deref(), None);
+    }
 
     // ── Markdown sanitiser ──────────────────────────────────────────
 
