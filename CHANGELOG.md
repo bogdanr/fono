@@ -5,7 +5,7 @@ All notable changes to Fono are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.21.0] — 2026-12-01
 
 ### Added
 
@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OpenCode, Goose, Forge, Crush, Cursor, Gemini CLI) and shows one
   notification naming them. No command to run and no file to paste into each
   project. Each agent is connected once: remove Fono from an agent and it
-  stays removed.
+  stays removed. Claude Code is also set to stop asking before each Fono tool
+  call.
 - **Choose how much each agent talks, from the tray.** The new **Coding
   agents** submenu sets each agent to Conversation (speaks and listens), Speak
   only (speaks, questions stay on screen) or Muted. A change reaches sessions
@@ -51,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the tray checkbox) used to apply only to agent sessions started afterwards.
   It now stops speech, listening and screen capture in sessions that are
   already running, and switching it back on resumes them.
+- **Building from source needs Rust 1.88 or newer.** The stated minimum was
+  1.82, but Fono already failed to build below 1.88. Release binaries are now
+  built with Rust 1.100.
 
 ### Fixed
 
@@ -64,7 +68,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Codex setup now works.** `fono agent-setup codex` wrote a file Codex never
   reads and reported success. It now adds Fono to Codex's `config.toml`,
   honours `CODEX_HOME`, and keeps your comments and other settings.
-
 - **A cloud outage no longer loses a dictation or silences a reply.** When a
   cloud speech-to-text or text-to-speech request fails (rate limit, server
   error, network, timeout, rejected key), Fono redoes it with a local model

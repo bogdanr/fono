@@ -1,6 +1,13 @@
 # Fono — Project Status
 Last updated: 2026-12-01
 
+## 2026-12-01 — 0.21.0 prepared, not tagged
+
+Version, `CHANGELOG.md` and `ROADMAP.md` are set for 0.21.0. Not done: the
+tag and the push. Not tested by hand: the wizard prompt and the welcome
+screen with several keys, and the cloud-to-local fallback against a live
+provider outage.
+
 ## 2026-12-01 — Rust pin moves to 1.100; startup grants agent tool permissions
 
 - `rust-toolchain.toml` pins 1.100 (was 1.88). `rust-version` moves from 1.82

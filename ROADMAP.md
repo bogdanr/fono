@@ -322,6 +322,13 @@ assistant provider.
 
 Newest first.
 
+- ![v0.21.0](https://img.shields.io/badge/v0.21.0-2026--12--01-blue?style=flat-square)
+  **Coding agents connect themselves and take turns.** Fono adds its voice
+  tools to every coding agent it finds, and the tray sets how much each one
+  talks. Agents no longer talk over each other. A failed cloud speech request
+  is redone by a local model that is already downloaded, and setup uses every
+  saved API key, not only the first.
+
 - ![v0.20.1](https://img.shields.io/badge/v0.20.1-2026--11--07-blue?style=flat-square)
   **A fresh install answers within a second.** Models download in the
   background instead of before Fono starts listening, and a CPU without AVX2
