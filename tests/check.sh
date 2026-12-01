@@ -81,16 +81,24 @@ step "cargo fmt --check"
 run cargo fmt --all -- --check
 
 # ── Step 2: default release tree must not pull ALSA/cpal ──────────────
+# `cargo tree` exits 0 when the package exists but no path to it is found
+# (it prints `warning: nothing to print`), so the exit status cannot answer
+# "is this dependency in the tree". An inverted tree for a package that IS
+# reachable starts with that package's name — judge by that.
+present_in_tree() {
+    cargo tree -p fono -i "$1" 2>/dev/null | grep -q "^$1 "
+}
+
 step "dependency tree (no cpal/ALSA in default Linux build)"
-if cargo tree -p fono -i cpal >/dev/null 2>&1; then
+if present_in_tree cpal; then
     red "FAIL: default fono dependency tree still includes cpal (and therefore ALSA/libasound)"
     exit 5
 fi
-if cargo tree -p fono -i alsa >/dev/null 2>&1; then
+if present_in_tree alsa; then
     red "FAIL: default fono dependency tree still includes alsa/libasound"
     exit 5
 fi
-if cargo tree -p fono -i alsa-sys >/dev/null 2>&1; then
+if present_in_tree alsa-sys; then
     red "FAIL: default fono dependency tree still includes alsa-sys/libasound"
     exit 5
 fi
