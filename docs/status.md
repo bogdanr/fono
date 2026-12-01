@@ -1,5 +1,5 @@
 # Fono — Project Status
-Last updated: 2026-11-24
+Last updated: 2026-12-01
 
 ## 2026-11-24 — Coding agents wait their turn
 
@@ -77,6 +77,34 @@ Code does. Codex, OpenCode, Goose, Forge and Crush still need a live check;
 Windows tray backends were changed by the same mechanical edit as Linux but
 were not compiled here. Auto-connect does not add Claude Code's permission
 rule, so Claude Code asks once before the first Fono tool call.
+
+## 2026-11-24 — Cloud speech-to-text and text-to-speech fall back to local models
+
+A failed cloud call had no second chance: batch dictation dropped the recording
+when cloud STT failed, and a failed TTS sentence was skipped (or failed the
+whole `fono.speak` call).
+
+- `fono_stt::local_fallback::LocalFallbackStt` wraps every cloud STT backend
+  when a whisper model is on disk: the configured `[stt.local]` model, else the
+  largest multilingual registry model found in the models directory. On any
+  cloud error the same audio is transcribed locally.
+- `fono_tts::failover::FailoverTts` wraps every cloud TTS backend and speaks a
+  failed sentence with the first catalogue voice for its language whose files
+  are on disk. A stream fails over only when it errors before its first chunk.
+- Both are added in the factories (`build_stt`, `build_tts`), so the daemon,
+  the MCP voice tools and the CLI are all covered. Neither downloads anything.
+- After a rate limit or a network failure the cloud is skipped for 60 s
+  (`fono_core::cloud_fallback::Cooldown`). One notification per stage every
+  10 minutes says the local model was used and why.
+- Not covered: live (streaming) dictation, which drops audio after decoding and
+  swallows per-segment errors; cleanup and the assistant LLM. History still
+  records the cloud backend's name for a dictation the local model transcribed.
+- The setup wizard's "Your saved Groq key works. Use it?" question stays.
+- This implements section B of
+  `plans/2026-06-16-tts-error-failover-and-notify-v1.md` with two changes (any
+  error fails over; no download). Sections A (quota error class) and C (MCP
+  notifications) are still open.
+- No new dependencies.
 
 ## 2026-11-24 — Claude Code no longer asks before each Fono tool call
 

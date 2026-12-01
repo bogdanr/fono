@@ -41,6 +41,10 @@ Every pipeline stage defaults to a local backend that sends nothing.
 Each row below fires when you have explicitly pointed that stage at a cloud
 or LAN backend.
 
+When a cloud speech-to-text or text-to-speech request fails, Fono may redo it
+with a local model that is already downloaded. That only moves work from the
+cloud to this computer, never the other way.
+
 | Scenario                               | Data sent                          | To                           |
 |----------------------------------------|------------------------------------|------------------------------|
 | `stt.backend` = local                  | nothing                            | —                            |

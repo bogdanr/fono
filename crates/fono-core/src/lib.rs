@@ -2,6 +2,7 @@
 //! Shared types, config loader, XDG path resolver, and SQLite schema for Fono.
 
 pub mod api_keys;
+pub mod cloud_fallback;
 pub mod config;
 pub mod conversations;
 pub mod correction;

@@ -107,13 +107,13 @@ not cover this case. Three concrete gaps, ranked by impact:
 
 ### B. TTS error-driven failover wrapper
 
-- [ ] Task B1. Introduce a `FailoverTts` wrapper in `fono-tts` (new module,
+- [x] Task B1. Introduce a `FailoverTts` wrapper in `fono-tts` (new module,
   mirroring `english_only_fallback.rs`'s structure) that holds the primary
   cloud backend plus a lazily-built local engine, and implements
   `TextToSpeech`. Rationale: reuse the proven lazy-load + cache + warn-once
   pattern; keep the failover concern isolated from each backend client.
 
-- [ ] Task B2. In `FailoverTts::synthesize`, call the primary; on `Err`,
+- [x] Task B2. In `FailoverTts::synthesize`, call the primary; on `Err`,
   classify the error with `fono_core::critical_notify::classify`. For the
   recoverable classes (`QuotaExceeded`, `Auth`, `RateLimit`, `Network`,
   `PaymentRequired`), lazily build/cache the local engine for the utterance's
@@ -121,7 +121,7 @@ not cover this case. Three concrete gaps, ranked by impact:
   Rationale: these are exactly the cases where a local voice keeps the user
   unblocked; genuine `Other`/parse errors should still surface as failures.
 
-- [ ] Task B3. On the failover path, invoke `critical_notify::notify` with
+- [x] Task B3. On the failover path, invoke `critical_notify::notify` with
   `Stage::Tts`, the primary's `name()`, the classified class, and the error
   text — at most once per session via the existing dedup. Rationale: the user
   must learn the cloud backend is degraded even though audio still played.
@@ -132,7 +132,7 @@ not cover this case. Three concrete gaps, ranked by impact:
   Provide a `#[cfg(not(feature = "tts-local"))]` no-op constructor mirroring
   `maybe_wrap_english_only` (`crates/fono-tts/src/factory.rs:88`).
 
-- [ ] Task B5. Wire the wrapper into `build_tts`
+- [x] Task B5. Wire the wrapper into `build_tts`
   (`crates/fono-tts/src/factory.rs:46-65`): wrap the primary (after the
   existing English-only wrap) only when the backend is a **cloud** backend
   and `tts-local` is available. Compose cleanly so an English-only cloud voice
@@ -146,7 +146,7 @@ not cover this case. Three concrete gaps, ranked by impact:
   `crates/fono-tts/src/english_only_fallback.rs:131` semantics). Rationale:
   avoid two copies of the download/load/warn logic drifting apart.
 
-- [ ] Task B7. Unit tests for `FailoverTts`: a fake primary that returns a
+- [x] Task B7. Unit tests for `FailoverTts`: a fake primary that returns a
   quota error must trigger the local path (assert local engine consulted); a
   fake primary returning `Other` must propagate the error; the warn/notify
   must fire at most once. Use the unreachable-mirror trick from

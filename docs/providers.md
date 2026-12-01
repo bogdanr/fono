@@ -128,6 +128,33 @@ fono keys list                   # masked listing
 fono keys check                  # reachability probe per key
 ```
 
+## Automatic local fallback when a cloud request fails
+
+With a cloud speech-to-text or text-to-speech provider configured, Fono keeps
+a local model as a spare when one is already downloaded:
+
+- **Speech-to-text (batch dictation, `fono.listen`, `fono record`).** If the
+  cloud request fails, the same recording is transcribed by local whisper: the
+  model named in `[stt.local]`, or else the largest multilingual model in the
+  models directory.
+- **Text-to-speech.** If a sentence fails, it is spoken by a local voice for
+  its language. A streamed sentence fails over only if the error arrives
+  before any audio.
+
+Any error triggers it: rate limit (429), server error, network failure,
+timeout, rejected key, exhausted quota. After a rate limit or a network
+failure Fono skips the cloud provider for 60 seconds. A notification says
+which provider failed and why, at most once every 10 minutes per stage.
+
+Fono does not download a model for this. To have a spare, install one:
+`fono models install <name>` for whisper; local voices are downloaded the
+first time `tts.backend = "local"` is used. Without a local model the cloud
+error is reported as before.
+
+Not covered yet: live (streaming) dictation, cleanup, and the assistant.
+History shows the cloud provider's name even for a dictation the local model
+transcribed.
+
 ## Debugging slow or stalled cloud requests
 
 Every cloud-backed pipeline (STT, polish, voice-assistant chat,

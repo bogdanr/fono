@@ -64,7 +64,35 @@ pub fn build_tts(
         TtsBackend::Gemini => build_gemini(cfg, secrets)?,
         TtsBackend::Local => build_local(cfg, languages, voices_dir)?,
     };
-    Ok(Some(maybe_wrap_english_only(primary, cfg, languages, voices_dir)))
+    let routed = maybe_wrap_english_only(primary, cfg, languages, voices_dir);
+    Ok(Some(maybe_wrap_failover(routed, cfg, languages, voices_dir)))
+}
+
+/// Wrap a cloud backend so a failed request is spoken by a local voice that
+/// is already on disk (see [`crate::failover`]). Outermost, so it also covers
+/// the cloud leg of the English-only wrapper. Local and Wyoming backends are
+/// returned as they are, as is every backend in a build without `tts-local`.
+#[cfg(feature = "tts-local")]
+fn maybe_wrap_failover(
+    backend: Arc<dyn TextToSpeech>,
+    cfg: &Tts,
+    languages: &[String],
+    voices_dir: &Path,
+) -> Arc<dyn TextToSpeech> {
+    if matches!(cfg.backend, TtsBackend::None | TtsBackend::Local | TtsBackend::Wyoming) {
+        return backend;
+    }
+    Arc::new(crate::failover::FailoverTts::new(backend, voices_dir, languages))
+}
+
+#[cfg(not(feature = "tts-local"))]
+fn maybe_wrap_failover(
+    backend: Arc<dyn TextToSpeech>,
+    _cfg: &Tts,
+    _languages: &[String],
+    _voices_dir: &Path,
+) -> Arc<dyn TextToSpeech> {
+    backend
 }
 
 /// Wrap an English-only cloud backend so non-English utterances are routed to

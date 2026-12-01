@@ -56,6 +56,8 @@ pub mod english_only_fallback;
 #[cfg(feature = "tts-local")]
 pub mod espeak;
 #[cfg(feature = "tts-local")]
+pub mod failover;
+#[cfg(feature = "tts-local")]
 pub mod kokoro;
 #[cfg(feature = "tts-local")]
 pub mod local;

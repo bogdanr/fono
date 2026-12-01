@@ -58,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Codex setup now works.** `fono agent-setup codex` wrote a file Codex never
   reads and reported success. It now adds Fono to Codex's `config.toml`,
   honours `CODEX_HOME`, and keeps your comments and other settings.
+- **A cloud outage no longer loses a dictation or silences a reply.** When a
+  cloud speech-to-text or text-to-speech request fails (rate limit, server
+  error, network, timeout, rejected key), Fono redoes it with a local model
+  that is already downloaded and shows one notification. After a rate limit
+  or a network failure it stays local for 60 seconds. Nothing is downloaded
+  for this: with no local model on disk, the error is reported as before.
+  Live (streaming) dictation, cleanup and the assistant are not covered yet.
 
 ## [0.20.1] — 2026-11-07
 

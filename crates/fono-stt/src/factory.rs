@@ -94,6 +94,82 @@ pub fn build_stt(
     secrets: &Secrets,
     whisper_models_dir: &Path,
 ) -> Result<Arc<dyn SpeechToText>> {
+    let primary = build_configured(cfg, general, secrets, whisper_models_dir)?;
+    Ok(with_local_fallback(primary, cfg, general, whisper_models_dir))
+}
+
+/// Add the local fallback to a cloud backend when a local whisper model is
+/// already on disk (see [`crate::local_fallback`]). Local and Wyoming
+/// backends, a build without local whisper, a CPU that can't run it, and a
+/// machine with no model downloaded all get the backend back unchanged.
+#[cfg(feature = "whisper-local")]
+fn with_local_fallback(
+    primary: Arc<dyn SpeechToText>,
+    cfg: &Stt,
+    general: &General,
+    whisper_models_dir: &Path,
+) -> Arc<dyn SpeechToText> {
+    if matches!(cfg.backend, SttBackend::Local | SttBackend::Wyoming)
+        || fono_core::hwcheck::local_models_unsupported().is_some()
+    {
+        return primary;
+    }
+    let Some(local_cfg) = installed_local_model(cfg, whisper_models_dir) else {
+        return primary;
+    };
+    let languages = effective_languages(cfg, general);
+    match build_local(&local_cfg, whisper_models_dir, languages, cfg.prompts.clone()) {
+        Ok(local) => {
+            tracing::info!(
+                model = %local_cfg.local.model,
+                "cloud speech-to-text will fall back to the local model on errors",
+            );
+            Arc::new(crate::local_fallback::LocalFallbackStt::new(primary, local))
+        }
+        Err(_) => primary,
+    }
+}
+
+#[cfg(not(feature = "whisper-local"))]
+fn with_local_fallback(
+    primary: Arc<dyn SpeechToText>,
+    _cfg: &Stt,
+    _general: &General,
+    _whisper_models_dir: &Path,
+) -> Arc<dyn SpeechToText> {
+    primary
+}
+
+/// The config to build the fallback model from: the configured
+/// `[stt.local]` model when its file is present, otherwise the largest
+/// multilingual registry model found in `dir`. `None` when nothing usable is
+/// downloaded.
+#[cfg(feature = "whisper-local")]
+fn installed_local_model(cfg: &Stt, dir: &Path) -> Option<Stt> {
+    use crate::registry::ModelRegistry;
+    if resolve_local_model_path(dir, &cfg.local.model, &cfg.local.quantization).is_ok() {
+        return Some(cfg.clone());
+    }
+    ModelRegistry::all().iter().rev().filter(|m| m.multilingual).find_map(|m| {
+        let quant = m
+            .quantizations
+            .iter()
+            .map(|v| v.quantization)
+            .find(|q| dir.join(ModelRegistry::filename(m.name, *q)).exists())?;
+        let mut found = cfg.clone();
+        found.local.model = m.name.to_string();
+        found.local.quantization = quant.as_str().to_string();
+        Some(found)
+    })
+}
+
+/// Build exactly the backend `cfg` names, with no fallback.
+fn build_configured(
+    cfg: &Stt,
+    general: &General,
+    secrets: &Secrets,
+    whisper_models_dir: &Path,
+) -> Result<Arc<dyn SpeechToText>> {
     let languages = effective_languages(cfg, general);
     let prompts = cfg.prompts.clone();
     let cloud_rerun = general.cloud_rerun_on_language_mismatch;

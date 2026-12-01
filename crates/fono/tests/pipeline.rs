@@ -722,3 +722,51 @@ async fn pipeline_speaker_verification_never_leaks_audio_or_embedding_to_stt() {
     assert_eq!(rows[0].raw, "verify me but do not leak my voice");
     assert!(rows[0].speaker.is_none(), "no speaker enrolled ⇒ no tag, got: {:?}", rows[0].speaker);
 }
+
+/// A cloud STT that is always rate-limited.
+struct RateLimitedStt;
+
+#[async_trait]
+impl SpeechToText for RateLimitedStt {
+    async fn transcribe(
+        &self,
+        _pcm: &[f32],
+        _sr: u32,
+        _lang: Option<&str>,
+    ) -> Result<Transcription> {
+        anyhow::bail!("groq STT 429 Too Many Requests: rate limit reached")
+    }
+    fn name(&self) -> &'static str {
+        "rate-limited-cloud"
+    }
+}
+
+#[tokio::test]
+async fn pipeline_keeps_the_dictation_when_cloud_stt_fails_and_a_local_model_exists() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("history.sqlite");
+
+    let local: Arc<dyn SpeechToText> =
+        Arc::new(FakeStt { text: "hello from this computer".into(), lang: Some("en".into()) });
+    let stt: Arc<dyn SpeechToText> = Arc::new(
+        fono_stt::local_fallback::LocalFallbackStt::new(Arc::new(RateLimitedStt), local).quiet(),
+    );
+    let injected = Arc::new(Mutex::new(Vec::<String>::new()));
+    let injector = Arc::new(CapturingInjector(Arc::clone(&injected)));
+
+    let (orch, _action_rx) = orchestrator_for_test(
+        stt,
+        None,
+        &db_path,
+        Arc::new(Config::default()),
+        injector,
+        Arc::new(StubFocus),
+    );
+
+    let outcome = orch.run_oneshot(vec![0.0_f32; 16_000], 1000).await;
+    match outcome {
+        PipelineOutcome::Completed { raw, .. } => assert_eq!(raw, "hello from this computer"),
+        other => panic!("expected Completed, got {other:?}"),
+    }
+    assert_eq!(injected.lock().unwrap().clone(), vec!["hello from this computer".to_string()]);
+}
