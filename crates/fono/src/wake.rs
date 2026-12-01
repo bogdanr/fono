@@ -284,7 +284,8 @@ impl WakeState {
         if self.cfg.enabled {
             self.maybe_fetch_models();
         }
-        if self.should_run() {
+        let run = self.should_run() && detector_ready(&self.cfg, &self.paths);
+        if run {
             if self.runtime.is_none() {
                 match WakeRuntime::start(
                     &self.cfg,
@@ -304,11 +305,13 @@ impl WakeState {
         }
     }
 
-    /// Download any configured phrase models whose `.ort` files are not yet
-    /// cached, on a background task. Fires at most once per enable/reload
-    /// cycle (see [`WakeState::fetch_attempted`]); on completion it sends
-    /// [`WakeCmd::Rebuild`] so the detector is rebuilt against the new files.
-    /// Unknown ids and already-present models are skipped silently.
+    /// Download the shared graphs and any configured phrase classifiers whose
+    /// `.ort` files are not yet cached, on a background task. Fires at most
+    /// once per enable/reload cycle (see [`WakeState::fetch_attempted`]); on
+    /// completion it sends [`WakeCmd::Rebuild`] so the detector is rebuilt
+    /// against the new files. Registry ids are fetched in full; an unregistered
+    /// (custom) id has no download source, but the shared graphs it rides are
+    /// still fetched so a user-supplied `<id>.ort` can load.
     #[cfg(feature = "wakeword-onnx")]
     fn maybe_fetch_models(&mut self) {
         use fono_audio::wake_registry;
@@ -317,22 +320,30 @@ impl WakeState {
             return;
         }
         let cache_dir = self.paths.cache_dir.clone();
+        let (melspec, embedding) = wake_registry::shared_graph_paths(&cache_dir);
+        let graphs_missing = !(melspec.exists() && embedding.exists());
         let missing: Vec<String> = self
             .cfg
             .phrases
             .iter()
             .map(|p| p.model.clone())
             .filter(|id| match wake_registry::resolved_paths(id, &cache_dir) {
-                Some(r) => !(r.melspec.exists() && r.embedding.exists() && r.classifier.exists()),
-                None => false, // unknown id: nothing to fetch
+                Some(r) => !r.classifier.exists(),
+                None => false, // custom id: no fetch source; only the graphs apply
             })
             .collect();
-        if missing.is_empty() {
+        if missing.is_empty() && !graphs_missing {
             return;
         }
         self.fetch_attempted = true;
         let tx = self.self_tx.clone();
         tokio::spawn(async move {
+            if graphs_missing {
+                match wake_registry::fetch_shared_graphs(&cache_dir, None).await {
+                    Ok(_) => debug!("wake: fetched shared melspec + embedding graphs"),
+                    Err(e) => warn!("wake: fetch shared wake graphs failed: {e:#}"),
+                }
+            }
             for id in missing {
                 match wake_registry::fetch_model(&id, &cache_dir, None).await {
                     Ok(_) => debug!("wake: fetched model '{id}'"),
@@ -537,6 +548,27 @@ pub(crate) fn effective_wake_config(cfg: &WakeWordCfg) -> WakeWordCfg {
     WakeWordCfg { phrases: effective_wake_phrases(cfg), ..cfg.clone() }
 }
 
+/// Whether a real detector can be built from what is on disk: the
+/// `wakeword-onnx` feature is compiled in, the shared melspectrogram +
+/// embedding graphs are cached, and every configured phrase's classifier
+/// exists. The energy stub never fires, so opening the idle mic for it would
+/// only cost privacy and battery — the listener stays closed until a fetch or
+/// a user-supplied `<id>.ort` makes detection possible.
+#[cfg(feature = "wakeword-onnx")]
+fn detector_ready(cfg: &WakeWordCfg, paths: &Paths) -> bool {
+    use fono_audio::wake_registry;
+    let (melspec, embedding) = wake_registry::shared_graph_paths(&paths.cache_dir);
+    if !(melspec.exists() && embedding.exists()) {
+        return false;
+    }
+    cfg.phrases.iter().all(|p| wake_registry::classifier_path(&p.model, &paths.cache_dir).exists())
+}
+
+#[cfg(not(feature = "wakeword-onnx"))]
+fn detector_ready(_cfg: &WakeWordCfg, _paths: &Paths) -> bool {
+    false
+}
+
 /// Build the active detector. Uses [`EnergyWakeStub`] by default; only when the
 /// `wakeword-onnx` feature is compiled in **and** the model files resolve does
 /// it build the real [`fono_audio::wakeword::OnnxWakeWord`], otherwise falls
@@ -623,6 +655,32 @@ mod tests {
     /// `should_listen` is true for `Idle` and false for every other state.
     /// Enumerated exhaustively so a new active state can't silently start
     /// contending for the mic.
+    /// The idle mic must stay closed until detection is actually possible:
+    /// the energy stub never fires, so opening it for a missing model only
+    /// costs privacy and battery. Both shared graphs and *every* configured
+    /// classifier are required — a partially fetched set is still unusable.
+    #[cfg(feature = "wakeword-onnx")]
+    #[test]
+    fn detector_ready_needs_the_graphs_and_every_classifier() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths::rooted_at(tmp.path());
+        let cfg = WakeWordCfg {
+            enabled: true,
+            phrases: vec![WakePhrase { model: "hey_lucy".into(), ..WakePhrase::default() }],
+            ..WakeWordCfg::default()
+        };
+        assert!(!detector_ready(&cfg, &paths), "empty cache is not ready");
+
+        let dir = paths.cache_dir.join("models").join("wakeword");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("melspectrogram.ort"), b"x").unwrap();
+        assert!(!detector_ready(&cfg, &paths), "missing embedding is not ready");
+        std::fs::write(dir.join("embedding.ort"), b"x").unwrap();
+        assert!(!detector_ready(&cfg, &paths), "missing classifier is not ready");
+        std::fs::write(dir.join("hey_lucy.ort"), b"x").unwrap();
+        assert!(detector_ready(&cfg, &paths), "graphs + classifier are ready");
+    }
+
     #[test]
     fn should_listen_only_in_idle() {
         use fono_hotkey::fsm::ToolKind;

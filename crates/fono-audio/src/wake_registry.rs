@@ -289,13 +289,42 @@ pub struct ResolvedWakeModel {
 /// matching `fono::wake::try_load_onnx`.
 #[must_use]
 pub fn resolved_paths(id: &str, cache_dir: &Path) -> Option<ResolvedWakeModel> {
-    let entry = get(id)?;
+    get(id)?;
+    let (melspec, embedding) = shared_graph_paths(cache_dir);
+    Some(ResolvedWakeModel { melspec, embedding, classifier: classifier_path(id, cache_dir) })
+}
+
+/// On-disk paths for the shared melspectrogram + embedding graphs every
+/// classifier rides. A custom phrase id (one absent from [`WAKE_MODELS`],
+/// whose classifier the user supplies as `<id>.ort`) still needs these two
+/// files, so they are resolved independently of the registry.
+#[must_use]
+pub fn shared_graph_paths(cache_dir: &Path) -> (PathBuf, PathBuf) {
     let dir = wakeword_dir(cache_dir);
-    Some(ResolvedWakeModel {
-        melspec: dir.join(MELSPEC.file),
-        embedding: dir.join(EMBEDDING.file),
-        classifier: dir.join(entry.classifier.file),
-    })
+    (dir.join(MELSPEC.file), dir.join(EMBEDDING.file))
+}
+
+/// On-disk path for one classifier: `<id>.ort` under the wake-word cache dir.
+/// Works for registry ids and custom (unregistered) ids alike, matching the
+/// loader contract in `fono::wake::try_load_onnx`.
+#[must_use]
+pub fn classifier_path(id: &str, cache_dir: &Path) -> PathBuf {
+    wakeword_dir(cache_dir).join(format!("{id}.ort"))
+}
+
+/// Fetch and verify the two shared graphs (melspectrogram + embedding) into
+/// the wake-word cache dir, reusing cached copies whose hashes match. Every
+/// classifier — registry or custom — needs them, so this is the common
+/// prerequisite the model fetch shares.
+pub async fn fetch_shared_graphs(
+    cache_dir: &Path,
+    base_url: Option<&str>,
+) -> Result<(PathBuf, PathBuf)> {
+    let base = base_url.unwrap_or(DEFAULT_BASE_URL);
+    let dir = wakeword_dir(cache_dir);
+    let melspec = Box::pin(fetch_asset(&MELSPEC, base, &dir)).await?;
+    let embedding = Box::pin(fetch_asset(&EMBEDDING, base, &dir)).await?;
+    Ok((melspec, embedding))
 }
 
 /// Human-readable license notice for an entry, suitable for a CLI prompt,
@@ -355,8 +384,7 @@ pub async fn fetch_model(
 
     let base = base_url.unwrap_or(DEFAULT_BASE_URL);
     let dir = wakeword_dir(cache_dir);
-    let melspec = Box::pin(fetch_asset(&MELSPEC, base, &dir)).await?;
-    let embedding = Box::pin(fetch_asset(&EMBEDDING, base, &dir)).await?;
+    let (melspec, embedding) = fetch_shared_graphs(cache_dir, base_url).await?;
     let classifier = Box::pin(fetch_asset(&entry.classifier, base, &dir)).await?;
     Ok(ResolvedWakeModel { melspec, embedding, classifier })
 }
@@ -496,6 +524,19 @@ mod tests {
         assert_eq!(r.embedding, dir.join("embedding.ort"));
         assert_eq!(r.classifier, dir.join("hey_jarvis.ort"));
         assert!(resolved_paths("nope", tmp.path()).is_none());
+    }
+
+    #[test]
+    fn shared_graphs_and_custom_classifier_paths_are_id_independent() {
+        // A custom phrase id (not in the registry) still rides the shared
+        // graphs and loads from `<id>.ort`; the paths must not require a
+        // registry entry, or the fetch path can never prime a custom model.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = wakeword_dir(tmp.path());
+        let (melspec, embedding) = shared_graph_paths(tmp.path());
+        assert_eq!(melspec, dir.join("melspectrogram.ort"));
+        assert_eq!(embedding, dir.join("embedding.ort"));
+        assert_eq!(classifier_path("hey_lucy", tmp.path()), dir.join("hey_lucy.ort"));
     }
 
     #[test]

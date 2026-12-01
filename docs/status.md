@@ -1,6 +1,44 @@
 # Fono — Project Status
 Last updated: 2026-12-01
 
+## 2026-12-01 — A custom wake phrase can finally find its model
+
+The wake word has been inert on this machine: `[wakeword]` is enabled and
+points at a custom phrase (`hey_lucy`), and `fono doctor` reports the
+energy stub because no wake model is cached. Two defects kept it that
+way.
+
+- **Custom ids never fetched the shared graphs.** `maybe_fetch_models`
+  treated an id absent from `WAKE_MODELS` as "nothing to fetch" and
+  returned when the id list was empty, so the melspectrogram and
+  embedding graphs a custom classifier rides were never downloaded. With
+  only a custom phrase configured, detection could never start even after
+  dropping `<id>.ort` into the cache. The shared graphs are now their own
+  fetch step (`wake_registry::fetch_shared_graphs`), and a custom id no
+  longer short-circuits the download.
+- **The idle mic opened with no usable detector.** The controller started
+  the capture stream whenever the feature was enabled and the FSM was
+  idle, even when the backend was the never-firing energy stub. The
+  listener now starts only when a real detector can be built — shared
+  graphs present and every configured classifier on disk — so an
+  enabled-but-unprimed wake word costs no idle microphone. Once a fetch
+  or a hand-placed classifier completes, the existing rebuild path opens
+  the mic.
+
+Docs: `providers.md` now says the shared graphs are fetched for custom
+ids too and that the listener stays closed until the files exist.
+
+### Next
+
+1. Train `hey_lucy` (local Supertonic positives, ~10 speakers) and drop
+   the `.ort` into the model cache, then measure real fires.
+2. Chinese wake phrases: an openWakeWord classifier needs no detector
+   change (the mel/embedding front end is language-agnostic), but there
+   is no local Mandarin TTS to synthesize clean positives. See the
+   session notes before choosing a route.
+3. `hey_fono` remains untrained/unpinned; `hey_jarvis` is still the
+   runtime default.
+
 ## 2026-12-01 — Ubuntu 24.04's PipeWire, and Chinese end to end
 
 A fresh Ubuntu 24.04 install made dictation look dead: F7/F8 fired, `fono

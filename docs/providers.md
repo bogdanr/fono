@@ -1017,11 +1017,15 @@ a NonCommercial community model. Both default and community models are
 SHA-256-verified on download.
 
 **Custom phrases.** To train your own clean-licence phrase, generate
-positive samples with [Piper](https://github.com/rhasspy/piper) synthetic
-text-to-speech and mix in openly-licensed negative audio; the training
-pipeline that produces a `.ort` classifier is provided separately. Drop
-the resulting `<id>.ort` into the wake-word model cache and reference it
-by id in `[[wakeword.phrases]]`. For a **private, non-shippable** custom
+positive samples with Fono's own local TTS (`scripts/train-wakeword-model.sh`
+drives it) and mix in openly-licensed negative audio; the training pipeline
+that produces a `.ort` classifier lives in `scripts/`. Drop the resulting
+`<id>.ort` into the wake-word model cache and reference it by id in
+`[[wakeword.phrases]]` — the shared melspectrogram and embedding graphs are
+fetched automatically for a custom id too, so the classifier is the only file
+you place by hand. Until the graphs and every configured classifier are
+present, the always-on listener does not open the mic. For a **private,
+non-shippable** custom
 phrase you can additionally synthesize positives across the cloud TTS
 providers you already have keys for (`CLOUD_TTS_PROVIDERS=openai,elevenlabs,
 groq,openrouter`), which greatly widens voice diversity. This is gated
