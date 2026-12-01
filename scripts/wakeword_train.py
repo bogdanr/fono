@@ -142,6 +142,26 @@ def _augment(pcm16, np, rng):
     return np.clip(out, -32768, 32767).astype("<i2")
 
 
+def _place(pcm16, np, rng):
+    """Place a clip at a random offset inside the fixed classifier window.
+
+    The runtime detector scores a *sliding* 2 s window, so the phrase can sit
+    anywhere from the start to the very end of it, and it is usually followed
+    by the spoken command rather than silence. Training every positive at the
+    centre teaches the classifier to require silence on both sides: a centred
+    "hey lucy" scored 1.0 while the same clip aligned at the window start
+    scored 0.008. Randomising the offset (zero-filling the rest) makes the
+    score depend on the phrase, not on where it happens to land.
+    """
+    if len(pcm16) >= WINDOW_SAMPLES:
+        start = int(rng.integers(0, len(pcm16) - WINDOW_SAMPLES + 1))
+        return pcm16[start : start + WINDOW_SAMPLES]
+    out = np.zeros(WINDOW_SAMPLES, dtype="<i2")
+    off = int(rng.integers(0, WINDOW_SAMPLES - len(pcm16) + 1))
+    out[off : off + len(pcm16)] = pcm16
+    return out
+
+
 def _embed_clips(af, clips, np):
     """Return [N, 16, 96] embedding features for a list of int16 window arrays."""
     if not clips:
@@ -187,11 +207,11 @@ def _positive_windows(positives_dir: Path, n_target: int, np) -> list:
         fail(f"every positive clip under {positives_dir} failed to decode")
 
     print(f"[wakeword_train] {len(base)} base positive voice clip(s); augmenting -> {n_target}")
-    clips = [_fixed_window(b, np) for b in base]  # the originals first
     rng = np.random.default_rng(0)
+    clips = [_place(b, np, rng) for b in base]
     i = 0
     while len(clips) < n_target:
-        clips.append(_fixed_window(_augment(base[i % len(base)], np, rng), np))
+        clips.append(_place(_augment(base[i % len(base)], np, rng), np, rng))
         i += 1
         if len(clips) % 500 == 0:
             print(f"[wakeword_train]   augmented {len(clips)}/{n_target}")
@@ -199,11 +219,18 @@ def _positive_windows(positives_dir: Path, n_target: int, np) -> list:
 
 
 def _negative_windows(neg_audio: str, np) -> list:
-    """Load negative WAVs into up to 8 windows each."""
+    """Load negative WAVs into up to 8 windows each, at random offsets.
+
+    Offsets are randomised exactly like the positives: if negatives were
+    always centred while positives were not, the head learns the energy
+    envelope (where the sound sits in the 2 s window) instead of the words,
+    and then fires on arbitrary speech placed at a offset it never saw.
+    """
     neg_wavs = sorted(Path(neg_audio).rglob("*.wav"))
     if not neg_wavs:
         fail(f"--negative-audio-dir has no .wav files: {neg_audio}")
     print(f"[wakeword_train] reading {len(neg_wavs)} negative file(s)")
+    rng = np.random.default_rng(1)
     clips = []
     for idx, p in enumerate(neg_wavs, 1):
         try:
@@ -211,7 +238,11 @@ def _negative_windows(neg_audio: str, np) -> list:
         except Exception as exc:  # noqa: BLE001 - skip a bad file, keep going
             print(f"[wakeword_train] skip {p}: {exc}", file=sys.stderr)
             continue
-        clips.extend(_windows_from_clip(pcm, np, 8))
+        if len(pcm) >= WINDOW_SAMPLES:
+            for w in _windows_from_clip(pcm, np, 8):
+                clips.append(_place(w, np, rng))
+        else:
+            clips.append(_place(pcm, np, rng))
         if len(neg_wavs) >= 500 and (idx % 500 == 0 or idx == len(neg_wavs)):
             print(f"[wakeword_train]   read {idx}/{len(neg_wavs)} clip(s)")
     return clips
@@ -301,14 +332,14 @@ def main() -> int:
     # AudioFeatures wraps the SAME melspectrogram + embedding ONNX graphs the
     # runtime detector loads, so the embeddings we train on match what
     # OnnxWakeWord computes at inference (crates/fono-audio/src/wakeword.rs).
+    # Passed positionally: openWakeWord 0.5.x names these
+    # `melspec_onnx_model_path` / `embedding_onnx_model_path`, 0.6.x renamed
+    # them `melspec_model_path` / `embedding_model_path`, and the order is the
+    # same in both.
     import numpy as np
     from openwakeword.utils import AudioFeatures
 
-    af = AudioFeatures(
-        melspec_onnx_model_path=str(args.melspec),
-        embedding_onnx_model_path=str(args.embedding),
-        ncpu=1,
-    )
+    af = AudioFeatures(str(args.melspec), str(args.embedding), ncpu=1)
 
     pos_clips = _positive_windows(args.positives_dir, max(1, args.n_positive), np)
     print(f"[wakeword_train] computing features for {len(pos_clips)} positive window(s)")

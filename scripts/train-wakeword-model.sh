@@ -152,6 +152,15 @@ else
 fi
 NEGATIVE_AUDIO_DIR="${NEGATIVE_AUDIO_DIR:-}"
 NEGATIVE_FEATURES_DIR="${NEGATIVE_FEATURES_DIR:-}"
+# The `.onnx` -> `.ort` conversion MUST run on the python onnxruntime ABI the
+# shipped runtime links (ADR 0032; currently 1.24.2), which is not necessarily
+# the training venv's version. Point ORT_PYTHON at that venv; default to the
+# repo's `tmp/venv` when present, else fall back to the training interpreter.
+if [ -z "${ORT_PYTHON:-}" ] && [ -x "${REPO_ROOT}/tmp/venv/bin/python" ]; then
+    ORT_PYTHON="${REPO_ROOT}/tmp/venv/bin/python"
+else
+    ORT_PYTHON="${ORT_PYTHON:-$PYTHON}"
+fi
 # Negative-corpus auto-download (TESTING ONLY — license NOT verified). For
 # PRIVATE models, when no negatives are supplied the driver downloads this
 # corpus into calibration/wakeword/negatives so a detector can be trained
@@ -453,7 +462,7 @@ cp "$EMBED_ONNX" "$ORT_STAGE/embedding.onnx"   # registry expects embedding.ort
 cp "$CLS_ONNX" "$ORT_STAGE/${MODEL_ID}.onnx"
 
 say "converting graphs to .ort via scripts/gen-ort-models.sh (ALLOW_PARTIAL=1)"
-PYTHON="$PYTHON" ALLOW_PARTIAL=1 MODELS_DIR="$ORT_STAGE" OUT_DIR="$OUT_DIR/ort" \
+PYTHON="$ORT_PYTHON" ALLOW_PARTIAL=1 MODELS_DIR="$ORT_STAGE" OUT_DIR="$OUT_DIR/ort" \
     sh "$REPO_ROOT/scripts/gen-ort-models.sh"
 
 say "----"

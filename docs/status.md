@@ -25,19 +25,52 @@ way.
   or a hand-placed classifier completes, the existing rebuild path opens
   the mic.
 
-Docs: `providers.md` now says the shared graphs are fetched for custom
-ids too and that the listener stays closed until the files exist.
+### Trained `hey_lucy`, and fixed what the first run exposed
+
+The classifier was trained end to end with `scripts/train-wakeword-model.sh`
+on 10 Supertonic voices, 2,000 augmented positives, 4,890 Speech Commands
+negatives and 104 synthesized near-miss clips ("hey loosey", "hello lucy",
+…). Two training defects showed up only when the result was scored:
+
+- **Positives were always centred in the classifier window.** The runtime
+  detector scores a sliding window, so a phrase that just finished sits at
+  the window end; the centred-only model scored 1.000 for a centred clip
+  and 0.008 for the same clip at the window start. Positives are now
+  placed at random offsets (and cropped randomly when longer than the
+  window), which made the score position-independent: all 26 offsets of
+  a test clip score ≥0.99.
+- **Negatives were still centred**, so the head learned the energy
+  envelope instead of the words and fired on arbitrary speech at offsets
+  it had never seen (110 of 400 negative clips above 0.5). Negatives are
+  now placed at random offsets too.
+
+Measured with the real detector (`cargo run -p fono-audio
+--features wakeword-onnx --example wake_probe`, a new host-only example),
+at the configured sensitivity 0.5: all 10 positive clips fire with two or
+three threshold crossings; 0 of 400 Speech Commands clips score above
+0.5; 4 of 44 holdout-voice near-miss clips still fire (the "hey loosey" /
+"hey susie" family). The classifier `.ort` adds its existing ops only
+(Conv, MaxPool, MatMul, FusedGemm, …), all already in the shipped union,
+so no minimal-runtime rebuild is needed. `hey_lucy` is a personal custom
+id, so it stays out of the registry and is not hosted.
+
+The trainer also gained `ORT_PYTHON`: the `.onnx`→`.ort` step must run on
+the runtime's onnxruntime ABI (1.24.2), which is not necessarily the
+training venv's version, and the `AudioFeatures` constructor is now called
+positionally so both openWakeWord 0.5.x and 0.6.x work.
 
 ### Next
 
-1. Train `hey_lucy` (local Supertonic positives, ~10 speakers) and drop
-   the `.ort` into the model cache, then measure real fires.
-2. Chinese wake phrases: an openWakeWord classifier needs no detector
-   change (the mel/embedding front end is language-agnostic), but there
-   is no local Mandarin TTS to synthesize clean positives. See the
-   session notes before choosing a route.
+1. Validate `hey_lucy` with the real microphone and the user's own voice;
+   raise `sensitivity` toward 0.9 if near-miss phrases trigger, lower it
+   if the phrase is missed.
+2. Broaden the positive voices (Kokoro's Chinese/English voices, more
+   Supertonic speakers) if real-speech recall falls short.
 3. `hey_fono` remains untrained/unpinned; `hey_jarvis` is still the
    runtime default.
+4. Chinese wake phrases: an openWakeWord classifier needs no detector
+   change (the mel/embedding front end is language-agnostic), but there
+   is no local Mandarin TTS to synthesize clean positives yet.
 
 ## 2026-12-01 — Ubuntu 24.04's PipeWire, and Chinese end to end
 

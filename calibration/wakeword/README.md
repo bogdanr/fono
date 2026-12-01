@@ -125,6 +125,11 @@ you create it the next run just works with no activation.
 python3 -m venv .venv-wakeword
 .venv-wakeword/bin/pip install openwakeword torch onnx onnxruntime==1.24.2
 
+# The `.onnx` -> `.ort` conversion must run on the onnxruntime ABI the
+# shipped binary links (currently 1.24.2), which need not be the training
+# interpreter. Point ORT_PYTHON at such a venv; the driver auto-detects the
+# repo's `tmp/venv` when present, otherwise it converts with PYTHON.
+
 # 1. Build a fono with on-device voices and point it at local TTS:
 cargo build --release --features tts-local
 fono use tts local
