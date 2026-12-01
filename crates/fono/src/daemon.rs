@@ -1365,6 +1365,7 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                                         model: "hey_jarvis".into(),
                                         sensitivity: 0.5,
                                         target: fono_core::config::WakeTarget::Assistant,
+                                        ..fono_core::config::WakePhrase::default()
                                     });
                                 }
                             },

@@ -331,13 +331,25 @@ pub struct WakePhrase {
     pub model: String,
     /// Per-phrase score threshold (0..=1). Higher = fewer false accepts.
     pub sensitivity: f32,
+    /// Threshold crossings the phrase needs inside [`crate::config::WakeWord`]'s
+    /// activation window before it fires. Default `2`: a lone single-hop spike
+    /// — the confident false positive plain thresholding lets through — cannot
+    /// fire a phrase. A short custom phrase whose confident score lasts a
+    /// single hop can set `1`; keep `2` (or raise it) for ambient-noise-heavy
+    /// rooms.
+    pub trigger_level: usize,
     /// Which `HotkeyAction` this phrase synthesizes on detection.
     pub target: WakeTarget,
 }
 
 impl Default for WakePhrase {
     fn default() -> Self {
-        Self { model: "hey_fono".into(), sensitivity: 0.5, target: WakeTarget::default() }
+        Self {
+            model: "hey_fono".into(),
+            sensitivity: 0.5,
+            trigger_level: 2,
+            target: WakeTarget::default(),
+        }
     }
 }
 
@@ -2593,11 +2605,13 @@ mod tests {
         w.phrases.push(WakePhrase {
             model: "hey_fono".into(),
             sensitivity: 0.6,
+            trigger_level: 2,
             target: WakeTarget::Dictation,
         });
         w.phrases.push(WakePhrase {
             model: "hey_jarvis".into(),
             sensitivity: 0.7,
+            trigger_level: 2,
             target: WakeTarget::Assistant,
         });
         w.wyoming = Some(WakeWyoming { enabled: true, uri: Some("tcp://hass:10400".into()) });
@@ -2609,6 +2623,7 @@ mod tests {
         assert_eq!(back.phrases[0].model, "hey_fono");
         assert_eq!(back.phrases[0].target, WakeTarget::Dictation);
         assert_eq!(back.phrases[1].target, WakeTarget::Assistant);
+        assert_eq!(back.phrases[0].trigger_level, 2, "trigger level round-trips");
         assert!((back.phrases[1].sensitivity - 0.7).abs() < f32::EPSILON);
         let wy = back.wyoming.expect("wyoming sub-block round-trips");
         assert!(wy.enabled);
@@ -2681,6 +2696,17 @@ mod tests {
 
         let missing: ServerWyoming = toml::from_str("enabled = true").unwrap();
         assert_eq!(missing.services, WyomingService::all());
+    }
+
+    #[test]
+    fn wakephrase_without_trigger_level_loads_two() {
+        let cfg: Config = toml::from_str(
+            "version = 2\n[wakeword]\nenabled = true\n\n[[wakeword.phrases]]\n\
+             model = \"hey_fono\"\nsensitivity = 0.6\ntarget = \"dictation\"\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.wakeword.phrases.len(), 1);
+        assert_eq!(cfg.wakeword.phrases[0].trigger_level, 2, "missing trigger_level ⇒ 2");
     }
 
     #[test]

@@ -23,21 +23,24 @@ utterances were rejected even though the score was high.
 - **`wake_probe` trace mode.** `WAKE_TRACE=1` prints every hop score above
   0.2, which is what made the single-crossing failure visible.
 
-Held-out results (five new utterances of the same voice, never trained) with
-the real detector: 4/5 fire at sensitivity 0.8, TTS positives 10/10, and
-unrelated Speech Commands 0/80. The first version with only synthetic
-negatives also fired on ordinary Chinese speech from the same speaker (8 of
-31 non-phrase segments, including a full Chinese sentence). Those segments —
-everything in the two recordings that was not the wake phrase — were added
-as real negatives and replicated 20× in the training set; that removed every
-arbitrary-speech false fire. What remains is the genuinely close family: "Hi
-Lucy." (the same name) and isolated words like "Reduce". `hey_lucy` stays a personal custom id: not
-registered, not hosted.
+Live testing was still unusable: almost any speech fired. The cause was the
+negative distribution — isolated clips padded with silence do not look like
+the sliding window the runtime scores over continuous conversation. Replaying
+a 4-minute recording through the real detector produced 167 fires. Cutting
+2 s negative windows from that recording every 0.25 s (phrase intervals
+excluded) and weighting them into training brought that to **2 fires per
+4 minutes** outside the phrase spots, with unrelated isolated speech at 0/80.
+Held-out utterances of the same voice fire 3 of 5 at sensitivity 0.7: the
+short ones produce a single confident hop, and the default two-crossing gate
+rejects them. `[wakeword.phrases].trigger_level` now makes that gate
+configurable (default 2) so a short custom phrase can fire on one confident
+hop; it needs a rebuilt binary to take effect. `hey_lucy` stays a personal
+custom id: not registered, not hosted.
 
 ### Next
 
-1. Live-test at sensitivity 0.8; if near-miss phrases still trigger, add
-   recorded near-miss utterances to the negative corpus for the next run.
+1. Rebuild + install so `trigger_level = 1` is available, then re-tune
+   sensitivity against the continuous recordings.
 2. If false wakes remain unacceptable, a second-stage check that transcribes
    the last two seconds and requires the phrase before firing would remove
    them at ~0.3 s of latency; one speaker's data cannot fully separate

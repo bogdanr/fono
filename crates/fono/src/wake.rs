@@ -533,8 +533,7 @@ pub(crate) fn effective_wake_phrases(cfg: &WakeWordCfg) -> Vec<WakePhrase> {
     if cfg.phrases.is_empty() {
         vec![WakePhrase {
             model: fono_audio::wake_registry::DEFAULT_WAKE_MODEL.to_string(),
-            sensitivity: WakePhrase::default().sensitivity,
-            target: WakeTarget::default(),
+            ..WakePhrase::default()
         }]
     } else {
         cfg.phrases.clone()
@@ -642,7 +641,12 @@ fn try_load_onnx(
         if !model.exists() {
             return Err(format!("missing classifier {}.ort", p.model));
         }
-        phrases.push(PhraseModelSpec { phrase: p.model.clone(), model, threshold: p.sensitivity });
+        phrases.push(PhraseModelSpec {
+            phrase: p.model.clone(),
+            model,
+            threshold: p.sensitivity,
+            trigger_level: p.trigger_level.max(1),
+        });
     }
     let model_paths = WakeModelPaths { melspec, embedding, phrases };
     OnnxWakeWord::load(&model_paths).map_err(|e| format!("ONNX load failed: {e:#}"))

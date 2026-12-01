@@ -5,7 +5,7 @@
 //!      ~/.cache/fono/models/wakeword /path/to/clip.wav hey_lucy 0.5`
 //!
 //! Args: model dir, WAV path, phrase id (default `hey_lucy`), sensitivity
-//! (default `0.5`). The WAV may be any sample rate / channel count; it is
+//! (default `0.5`), trigger level (default `2`). The WAV may be any sample rate / channel count; it is
 //! folded to mono and linearly resampled to 16 kHz, then fed in 10 ms frames
 //! so the detector's 1280-sample hops line up. Prints every fire, the peak
 //! score, and how many hops crossed the threshold — the count the activation
@@ -23,6 +23,7 @@ fn main() -> Result<()> {
     let wav = args.next().context("usage: wake_probe <model-dir> <wav> [phrase] [sensitivity]")?;
     let phrase = args.next().unwrap_or_else(|| "hey_lucy".to_string());
     let sensitivity = args.next().map_or(Ok(0.5), |s| s.parse::<f32>())?;
+    let trigger_level = args.next().map_or(Ok(2usize), |s| s.parse::<usize>())?;
 
     let paths = WakeModelPaths {
         melspec: dir.join("melspectrogram.ort"),
@@ -31,12 +32,13 @@ fn main() -> Result<()> {
             phrase: phrase.clone(),
             model: dir.join(format!("{phrase}.ort")),
             threshold: sensitivity,
+            trigger_level,
         }],
     };
     let mut detector = OnnxWakeWord::load(&paths)?;
     let pcm = read_wav_16k_mono(Path::new(&wav))?;
     println!(
-        "loaded '{phrase}' from {} · {} samples ({:.2}s @16k) · sens {sensitivity}",
+        "loaded '{phrase}' from {} · {} samples ({:.2}s @16k) · sens {sensitivity} · trigger {trigger_level}",
         dir.display(),
         pcm.len(),
         pcm.len() as f32 / 16_000.0

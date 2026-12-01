@@ -29,8 +29,9 @@ use anyhow::Result;
 /// natural windowing granularity for the streaming detector.
 pub const HOP_SAMPLES: usize = 1280;
 
-/// Threshold crossings required within the trailing [`WAKE_WINDOW_HOPS`] window
-/// before a phrase fires (see [`ActivationWindow`]). Mirrors openWakeWord's
+/// Default threshold crossings required within the trailing [`WAKE_WINDOW_HOPS`]
+/// window before a phrase fires (see [`ActivationWindow`]); a phrase can
+/// override it (`[wakeword.phrases].trigger_level`). Mirrors openWakeWord's
 /// `trigger_level`: needing two crossings (not one) means a lone single-hop
 /// spike — the confident false positive plain thresholding lets through —
 /// cannot fire, while the raw score is still compared at *full value* per hop
@@ -361,7 +362,7 @@ mod onnx {
 
     use super::{
         peak, ActivationWindow, EnergyGate, HopBuffer, WakeDecision, WakeWord, HOP_SAMPLES,
-        WAKE_ENERGY_MARGIN, WAKE_ENERGY_WINDOW_HOPS, WAKE_TRIGGER_LEVEL, WAKE_WINDOW_HOPS,
+        WAKE_ENERGY_MARGIN, WAKE_ENERGY_WINDOW_HOPS, WAKE_WINDOW_HOPS,
     };
 
     /// Mel bins emitted per melspectrogram frame (openWakeWord uses 32).
@@ -392,6 +393,10 @@ mod onnx {
         pub model: PathBuf,
         /// Score (0..=1) at or above which this phrase fires.
         pub threshold: f32,
+        /// Threshold crossings required in the trailing window before this
+        /// phrase fires (see [`ActivationWindow`]). `2` rejects single-hop
+        /// spikes; a short custom phrase may set `1`.
+        pub trigger_level: usize,
     }
 
     /// Paths to the three-stage openWakeWord graphs plus the active phrases.
@@ -481,7 +486,7 @@ mod onnx {
                     input,
                     output,
                     threshold: spec.threshold,
-                    gate: ActivationWindow::new(WAKE_WINDOW_HOPS, WAKE_TRIGGER_LEVEL),
+                    gate: ActivationWindow::new(WAKE_WINDOW_HOPS, spec.trigger_level.max(1)),
                 });
             }
             let mut detector = Self {
