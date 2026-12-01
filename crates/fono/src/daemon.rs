@@ -5374,9 +5374,15 @@ fn tts_local_meta() -> serde_json::Value {
     let supertonic_voices: Vec<serde_json::Value> = (0..10)
         .map(|i| serde_json::json!({ "id": i.to_string(), "language": "multi", "gender": "neutral" }))
         .collect();
+    // `auto` is a policy rather than an engine, so its card offers every
+    // voice the policy can route to: Kokoro for English, Piper for the rest.
+    let mut auto_voices = voices_for("kokoro");
+    auto_voices.extend(voices_for("piper"));
     serde_json::json!({
         "engines": [
             { "id": "supertonic", "label": "Supertonic (recommended)", "voices": supertonic_voices },
+            { "id": "auto", "label": "Auto (Kokoro for English, Piper for other languages)",
+              "voices": auto_voices },
             { "id": "piper", "label": "Piper", "voices": voices_for("piper") },
             { "id": "kokoro", "label": "Kokoro", "voices": voices_for("kokoro") },
         ]

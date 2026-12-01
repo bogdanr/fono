@@ -173,7 +173,11 @@ fn resolve_local_voice(
 ) -> Result<(crate::voices::Voice, bool)> {
     if !cfg.local.voice.is_empty() {
         match crate::voices::by_name(&cfg.local.voice)? {
-            Some(v) if engine_filter.is_none_or(|e| v.engine == e) => return Ok((v, true)),
+            // `auto` accepts a pin of either engine: the pin then fixes the
+            // voice while the engine policy still applies to other languages.
+            Some(v) if engine_filter.is_none_or(|e| e == "auto" || v.engine == e) => {
+                return Ok((v, true))
+            }
             Some(_) => {} // engine pin wins over a cross-engine voice → fall through
             None if engine_filter.is_none() => {
                 return Err(anyhow!(
@@ -185,12 +189,14 @@ fn resolve_local_voice(
         }
     }
     let lang = languages.first().map_or("en", String::as_str);
-    let voice = match engine_filter {
-        Some(e) => match crate::voices::for_language_engine(lang, e)? {
-            Some(v) => Some(v),
-            None => crate::voices::for_engine(e)?.into_iter().next(),
+    let voice = match crate::voices::for_language_filtered(lang, engine_filter)? {
+        Some(v) => Some(v),
+        // Engine pinned but the language has no voice in it (Kokoro is
+        // English-only): fall back to that engine's first catalog voice.
+        None => match engine_filter {
+            Some(e) => crate::voices::for_engine(e)?.into_iter().next(),
+            None => None,
         },
-        None => crate::voices::for_language(lang)?,
     };
     let voice = voice.ok_or_else(|| {
         engine_filter.map_or_else(

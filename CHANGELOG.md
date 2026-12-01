@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`[tts.local].engine = "auto"` now speaks English with Kokoro and every
+  other language with Piper.** The docs already listed `auto`, but the config
+  parser rejected it, so a Chinese-and-English user had to pin one engine:
+  Piper for everything (losing Kokoro's English voices) or Supertonic, which
+  has no Chinese voice and dropped replies with "unsupported Supertonic
+  language 'zh'". With `auto`, each reply uses the voice for its own language.
+
 ### Fixed
 
 - **Dictation now works on Ubuntu 24.04's PipeWire.** Fono passed the

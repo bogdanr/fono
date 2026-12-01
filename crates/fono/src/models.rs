@@ -486,7 +486,9 @@ fn resolve_local_tts_voices(
     // we download *that* engine's assets (mirrors `fono_tts::factory`).
     if !local.voice.is_empty() {
         match fono_tts::voices::by_name(&local.voice)? {
-            Some(v) if engine_filter.is_none_or(|e| v.engine == e) => return Ok(vec![v]),
+            Some(v) if engine_filter.is_none_or(|e| e == "auto" || v.engine == e) => {
+                return Ok(vec![v])
+            }
             Some(_) => {} // engine pin wins → fall through
             None if engine_filter.is_none() => {
                 return Err(anyhow::anyhow!(
@@ -503,10 +505,7 @@ fn resolve_local_tts_voices(
     }
     let mut chosen: Vec<fono_tts::voices::Voice> = Vec::new();
     for lang in langs {
-        let found = match engine_filter {
-            Some(e) => fono_tts::voices::for_language_engine(lang, e)?,
-            None => fono_tts::voices::for_language(lang)?,
-        };
+        let found = fono_tts::voices::for_language_filtered(lang, engine_filter)?;
         match found {
             Some(v) if !chosen.iter().any(|c| c.name == v.name) => chosen.push(v),
             Some(_) => {} // a different language already mapped to this voice

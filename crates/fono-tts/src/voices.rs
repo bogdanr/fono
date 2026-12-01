@@ -179,6 +179,30 @@ pub fn for_language_engine(language: &str, engine: &str) -> Result<Option<Voice>
     Ok(catalog()?.into_iter().find(|v| v.language == language && v.engine == engine))
 }
 
+/// Voice for `language` under the `auto` engine policy: Kokoro speaks
+/// English (its voices are the highest-quality English ones in the catalog),
+/// Piper covers every other language. Falls back to Piper when the catalog
+/// has no Kokoro voice for the language, so a Kokoro-only language list never
+/// leaves an utterance voiceless.
+pub fn for_language_auto(language: &str) -> Result<Option<Voice>> {
+    let voices = catalog()?;
+    if let Some(v) = voices.iter().find(|v| v.language == language && v.engine == "kokoro") {
+        return Ok(Some(v.clone()));
+    }
+    Ok(voices.into_iter().find(|v| v.language == language && v.engine == "piper"))
+}
+
+/// Resolve a voice for `language` under an engine filter, where the literal
+/// filter `"auto"` selects the Kokoro-for-English / Piper-for-the-rest policy
+/// ([`for_language_auto`]) instead of a single pinned engine.
+pub fn for_language_filtered(language: &str, filter: Option<&str>) -> Result<Option<Voice>> {
+    match filter {
+        Some("auto") => for_language_auto(language),
+        Some(engine) => for_language_engine(language, engine),
+        None => for_language(language),
+    }
+}
+
 /// Every catalog voice using `engine` (`"piper"` / `"kokoro"`), in catalog
 /// order. Powers the settings UI's per-engine voice dropdowns.
 pub fn for_engine(engine: &str) -> Result<Vec<Voice>> {
@@ -530,6 +554,18 @@ mod tests {
             .await
             .expect("cache hit must succeed without network");
         assert_eq!(got, dir.path().join("probe.bin"));
+    }
+
+    /// The `auto` engine policy: English prefers Kokoro (the highest-quality
+    /// English voices), everything else uses Piper so non-English languages
+    /// that Kokoro cannot speak still get a real voice.
+    #[test]
+    fn auto_engine_prefers_kokoro_for_english_and_piper_elsewhere() {
+        let en = for_language_auto("en").unwrap().expect("an English voice");
+        assert_eq!(en.engine, "kokoro", "auto must route English to Kokoro");
+        let zh = for_language_auto("zh").unwrap().expect("a Chinese voice");
+        assert_eq!(zh.engine, "piper", "auto must route Chinese to Piper");
+        assert_eq!(zh.name, "zh_CN-chaowen-medium");
     }
 
     /// A malformed catalog SHA-256 is rejected before any network attempt.

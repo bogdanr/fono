@@ -51,8 +51,10 @@ pub struct LocalRouter {
     /// `"kokoro"`). Always set when the router is in use: per-language
     /// routing and explicit per-call voice overrides are constrained to this
     /// engine's catalog entries, so a Kokoro-pinned user never gets routed to
-    /// a Piper voice (and vice versa). Supertonic (the default) does not use
-    /// the router at all — it is built directly by the factory.
+    /// a Piper voice (and vice versa). The literal `"auto"` is a policy rather
+    /// than an engine: English prefers Kokoro, every other language uses
+    /// Piper. Supertonic (the default) does not use the router at all — it is
+    /// built directly by the factory.
     engine_filter: Option<String>,
     /// The user's configured `general.languages` as base codes (deduped,
     /// e.g. `["en", "ro"]`). When a caller supplies no `lang` hint, text is
@@ -288,8 +290,10 @@ pub fn resolve_voice_for_lang(default_voice: &Voice, pinned: bool, lang: Option<
 /// Engine-aware variant of [`resolve_voice_for_lang`]: when `engine` is
 /// `Some("piper"/"kokoro")`, the per-language lookup is constrained to that
 /// engine's catalog entries (falling back to the default voice when the
-/// engine has no voice for the language). `None` is a raw cross-catalog
-/// fallback (used only in tests; production always pins an engine).
+/// engine has no voice for the language). `Some("auto")` applies the
+/// English-to-Kokoro / everything-else-to-Piper policy. `None` is a raw
+/// cross-catalog fallback (used only in tests; production always sets a
+/// filter).
 #[must_use]
 pub fn resolve_voice_for_lang_engine(
     default_voice: &Voice,
@@ -306,10 +310,13 @@ pub fn resolve_voice_for_lang_engine(
     if lang == base_lang(&default_voice.language) {
         return default_voice.clone();
     }
-    let found = engine.map_or_else(
-        || crate::voices::for_language(&lang).ok().flatten(),
-        |e| crate::voices::for_language_engine(&lang, e).ok().flatten(),
-    );
+    let found = match engine {
+        // `auto` is a policy, not an engine: English prefers Kokoro, the
+        // rest of the catalog is Piper.
+        Some("auto") => crate::voices::for_language_auto(&lang).ok().flatten(),
+        Some(e) => crate::voices::for_language_engine(&lang, e).ok().flatten(),
+        None => crate::voices::for_language(&lang).ok().flatten(),
+    };
     found.unwrap_or_else(|| default_voice.clone())
 }
 
@@ -482,6 +489,17 @@ mod tests {
         let got = resolve_voice_for_lang(&def, false, Some("ro"));
         assert_eq!(got.language, "ro", "ro hint must route to a Romanian catalog voice");
         assert_eq!(got.name, "ro_RO-mihai-medium");
+    }
+
+    #[test]
+    fn auto_engine_routes_english_to_kokoro_from_a_non_english_default() {
+        // A zh+en user's default voice is Chinese; an English reply must still
+        // land on a Kokoro voice under the `auto` policy.
+        let def = voice("zh_CN-chaowen-medium", "zh");
+        let got = resolve_voice_for_lang_engine(&def, false, Some("en"), Some("auto"));
+        assert_eq!(got.engine, "kokoro", "auto must route English to Kokoro");
+        let got = resolve_voice_for_lang_engine(&def, false, Some("zh"), Some("auto"));
+        assert_eq!(got.name, "zh_CN-chaowen-medium");
     }
 
     #[test]

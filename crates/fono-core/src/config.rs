@@ -797,6 +797,10 @@ pub enum TtsLocalEngine {
     Piper,
     /// Pin the Kokoro engine (opt-in): English-only.
     Kokoro,
+    /// Per-utterance engine choice (opt-in): English goes to Kokoro, every
+    /// other language to Piper. Same catalog router as a pin, but the engine
+    /// follows each utterance's language instead of being fixed.
+    Auto,
 }
 
 impl TtsLocalEngine {
@@ -806,14 +810,18 @@ impl TtsLocalEngine {
     pub fn is_supertonic(&self) -> bool {
         matches!(self, Self::Supertonic)
     }
-    /// The catalog engine name (`"piper"` / `"kokoro"`) this pin constrains
-    /// voice routing to, or `None` for `Supertonic` (built directly, outside
-    /// the catalog router).
+    /// The catalog engine this setting constrains voice routing to: a pinned
+    /// engine name (`"piper"` / `"kokoro"`), the `"auto"` policy marker for
+    /// [`Self::Auto`], or `None` for `Supertonic` (built directly, outside the
+    /// catalog router).
     #[must_use]
     pub fn catalog_filter(&self) -> Option<&'static str> {
         match self {
             Self::Piper => Some("piper"),
             Self::Kokoro => Some("kokoro"),
+            // `auto` is resolved per language by the voice catalog, not
+            // constrained to one engine.
+            Self::Auto => Some("auto"),
             Self::Supertonic => None,
         }
     }
@@ -827,6 +835,7 @@ impl TtsLocalEngine {
             "supertonic" => Ok(Self::Supertonic),
             "piper" => Ok(Self::Piper),
             "kokoro" => Ok(Self::Kokoro),
+            "auto" => Ok(Self::Auto),
             other => Err(format!("unknown local TTS engine: '{other}'")),
         }
     }
@@ -882,7 +891,7 @@ impl Tts {
                     cfg.local.engine = TtsLocalEngine::parse(s)?;
                 }
             }
-            "piper" | "kokoro" | "supertonic" => {
+            "piper" | "kokoro" | "supertonic" | "auto" => {
                 cfg.backend = TtsBackend::Local;
                 cfg.local.engine = TtsLocalEngine::parse(provider)?;
             }
@@ -940,6 +949,7 @@ impl Tts {
             "piper",
             "kokoro",
             "supertonic",
+            "auto",
             "wyoming",
             "openai",
             "groq",
@@ -2470,6 +2480,11 @@ mod tests {
         assert_eq!(r.local.engine, TtsLocalEngine::Kokoro);
         let r = base.resolve_speech_route("supertonic").unwrap();
         assert_eq!(r.local.engine, TtsLocalEngine::Supertonic);
+        // `auto` keeps the catalog router but lets each utterance's language
+        // pick the engine: Kokoro for English, Piper for everything else.
+        let r = base.resolve_speech_route("auto").unwrap();
+        assert_eq!(r.backend, TtsBackend::Local);
+        assert_eq!(r.local.engine, TtsLocalEngine::Auto);
         // `local/piper` selects the router then pins the engine.
         let r = base.resolve_speech_route("local/piper").unwrap();
         assert_eq!(r.backend, TtsBackend::Local);
