@@ -10,6 +10,17 @@ same diagnostics apply but the platform notes live in
 
 ## Dictation produces nothing
 
+### Ubuntu 24.04 and newer: `pw-cat --raw`
+
+PipeWire 1.0.5 (the build in Ubuntu 24.04) rejects `--raw` on `pw-cat`. Versions
+of Fono before this release always passed it, so the capture subprocess exited
+immediately, the recording yielded zero bytes, and every F7/F8 press looked like
+a no-op even though `fono doctor` reported a healthy stack. Upgrade; the flag is
+now passed only when the installed `pw-cat` accepts it.
+
+`bash dev/scripts/check-pw-cat-capture.sh` (or `fono doctor`'s audio section)
+reproduces the capture command directly if you need to prove which side fails.
+
 ### Step 1 — confirm the daemon is running
 
 ```sh
@@ -176,6 +187,25 @@ assembled while a trace is being captured.
 > world-readable `/tmp` path, and never attach one to a bug report without
 > reading it first.
 
+## Assistant replies are silent ("paplay failed error=writing PCM to pw-play")
+
+That warning means Fono spawned `pw-play`, the process exited before reading a
+byte, and the write failed. On Ubuntu 24.04 the installed `pw-play` (PipeWire
+1.0.5) rejects `--raw`, exactly like `pw-cat` above. Upgrade; Fono now probes
+`pw-play --help` once and passes `--raw` only when it is accepted.
+
+To check by hand:
+
+```sh
+head -c 65536 /dev/zero | pw-play --raw --rate=44100 --channels=1 --format=s16 -
+#   "unrecognized option --raw"  → this is the bug
+head -c 65536 /dev/zero | pw-play --rate=44100 --channels=1 --format=s16 -
+#   exit 0                        → the flag set Fono uses on older builds
+```
+
+Do not judge the second command by a piped `tail`: `tail`'s exit status hides
+`pw-play`'s failure.
+
 ## Hotkey doesn't fire
 
 ### X11 (i3, KDE-X11, GNOME-X11, Xfce)
@@ -323,6 +353,25 @@ sudo slackpkg install xsel       # NimbleX/Slackware
 
 For Wayland sessions, prefer `wl-clipboard` (provides `wl-copy`).
 
+### Chinese (or accented) text arrives garbled in Chromium / Electron apps
+
+The transcript is usually correct — check `fono history`. Synthetic keystrokes
+carry Unicode as X11 keysyms, and Chromium/Electron windows (and any app with an
+input method running) mangle or drop them; terminals accept them fine, which is
+why the same dictation works in a terminal and not in your editor.
+
+Fono now sends **non-ASCII text through the clipboard** and presses paste for
+you (`Ctrl+V`, or `Ctrl+Shift+V` in terminals). Verify the path is in use:
+
+```sh
+fono test-inject "你好世界"      # expect "✓ pasted via clipboard (…)"
+fono test-inject "hello"          # expect "✓ typed via xdotool"
+```
+
+If the first still reports typed characters, you are on an older build.
+`FONO_INJECT_NON_ASCII=type` forces the old behaviour (only useful for
+debugging). The clipboard keeps the dictation after the paste.
+
 ## STT failed
 
 ### "no API key found"
@@ -411,6 +460,22 @@ fono &
 ```
 
 Report the issue with the last 50 lines of the daemon log.
+
+## Local Chinese voice refuses to speak
+
+```
+this Piper voice ("zh") takes Mandarin pinyin syllables (ai/an/ch + tone
+digits), not IPA
+```
+
+Piper's Chinese voices were trained on pinyin syllables plus tone digits, while
+Fono's local front end produces espeak-ng IPA for every voice. Driving them
+correctly needs a pinyin front end that has not shipped yet, so Fono refuses the
+voice instead of synthesising noise.
+
+Use a cloud TTS backend for Chinese until that lands — `[tts] backend = "gemini"`
+or `"elevenlabs"` with the corresponding key. Selecting the voice is still
+harmless: the error appears per utterance, and other languages keep working.
 
 ## Tray icon doesn't appear
 

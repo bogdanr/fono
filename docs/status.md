@@ -1,5 +1,79 @@
 # Fono — Project Status
-Last updated: 2026-10-06
+Last updated: 2026-12-01
+
+## 2026-12-01 — Ubuntu 24.04's PipeWire, and Chinese end to end
+
+A fresh Ubuntu 24.04 install made dictation look dead: F7/F8 fired, `fono
+doctor` reported a healthy stack, and nothing was ever typed. The cause was a
+flag, not a pipeline. Two of them, in fact, plus a chain of Chinese-specific
+problems found while testing the fix.
+
+- **`pw-cat --raw` (capture).** PipeWire 1.0.5, the build Ubuntu 24.04 ships,
+  rejects `--raw`. Fono passed it unconditionally, so the capture subprocess
+  exited at once, the recording held zero PCM, and the hotkeys looked inert.
+  Both flags are now feature-detected once per process (`pw-cat --help` scan),
+  with the bare flag set used when the older build is installed. Ubuntu 24.04
+  never reaches the `parec` fallback because `pw-cat` exists, so the detection
+  has to happen on the tool itself.
+- **`pw-play --raw` (playback).** The same story on the output side: the spawn
+  succeeded, so the `paplay` fallback never ran, and the first write hit a
+  broken pipe — assistant replies logged
+  `paplay failed error=writing PCM to pw-play` and stayed silent.
+- **`[tts.local].engine = "auto"` now exists.** The docs listed it (Kokoro for
+  English, Piper otherwise) but the config enum accepted only
+  `supertonic`/`piper`/`kokoro`, so a zh+en user had to pin one engine and either
+  lose Kokoro's English voices or have Chinese replies dropped by Supertonic's
+  31-language allowlist. `Auto` is now a real variant; voice download, the
+  palette and the settings cards follow the same policy.
+- **`fono speak stream` sends a language hint.** It always passed `None`, and
+  Supertonic treats `None` as English — so piped Chinese was phonemised as
+  English, silently. The hint is detected per sentence against
+  `general.languages`, falling back to the primary language.
+- **Chinese dictation gets the cleanup pass.** `polish.skip_if_words_lt`
+  counted whitespace words, so a whole Chinese sentence counted as one word and
+  polish was skipped for every CJK capture. The count is now whitespace words
+  plus one per CJK character.
+- **Non-ASCII injection goes through the clipboard.** Synthetic keystrokes carry
+  Unicode as X11 keysyms; Chromium, Electron and apps with an input method
+  mangle or drop them. The transcript was right (`fono history`) while the text
+  in the window was garbage, in Typora and Edge but not in a terminal. Text
+  containing non-ASCII is now copied to the clipboard and pasted (`Ctrl+V`, or
+  `Ctrl+Shift+V` in terminals); ASCII keeps the typing path. Streaming
+  word-by-word injection is skipped when the transcript is non-ASCII.
+
+### Local Mandarin TTS is not usable yet
+
+Piper's `zh_CN-chaowen-medium` vocabulary is pinyin syllables plus tone digits
+(`ai`, `an`, `ch`, `zh`, … and `1`–`5`), while Fono's local front end produces
+espeak-ng IPA for every voice. Every phoneme of a Chinese sentence is missing
+from that map, so the model received near-empty input and the audio was noise.
+Fono now recognises a pinyin-vocabulary voice and refuses it at synthesis time
+with a message pointing at cloud TTS — at synthesis, not load, so the other
+languages in a bilingual config keep working. Driving these voices needs a
+pinyin front end (a downloaded Han→pinyin table; the CPU budget has no room for
+an embedded one). `docs/providers.md` records the limitation.
+
+### Measurements
+
+- GPU vs CPU artefact, whisper small fp16, this host (RTX 5070 Ti, Ryzen
+  9950X): 300 s audio 2.65 s vs 17.2 s (~6.5×); 30 s 0.82 s vs 5.65 s (~6.9×);
+  a 5 s dictation 0.6–0.8 s vs 2.7–3.0 s. Whisper pads every request to a 30 s
+  window, which is why a short clip still costs one encoder pass.
+- Local polish on 30 s audio: 2.1–2.5 s on the GPU artefact vs 9.4 s on the CPU
+  one (~4× end to end). The assistant LLM offloads all 36 layers (`Vulkan0`).
+- CPU ship artefact on this host is 26,393,568 B against the 25 MiB
+  (26,214,400 B) gate: gcc 13 builds `.text` ~230 KiB larger than CI's gcc 11.
+  The published 0.20.1 CPU asset is 26,159,568 B, i.e. 54,832 B of headroom —
+  the next feature will trip the gate.
+
+### Next
+
+1. Pinyin front end for the local Piper/Kokoro Chinese voices (see above).
+2. Size budget: 0.2 % headroom is not a margin; either shrink or take the
+   ADR 0022 route deliberately.
+3. `docs/bench/calibration` has whisper-small numbers for CPU and Vulkan; the
+   Chinese fixtures are informational only until the streaming-lane mojibake is
+   fixed.
 
 ## 2026-10-06 — First-run setup offers the free cloud services
 
