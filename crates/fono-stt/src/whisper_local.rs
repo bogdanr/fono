@@ -472,7 +472,7 @@ fn physical_cores_or_logical() -> usize {
     // Fallback heuristic: assume SMT-on when logical is even and ≥ 2.
     // Wrong on Apple Silicon (no SMT, even logical count) — but Linux
     // is Fono's primary target and that branch is the cpuinfo path.
-    if logical >= 2 && logical % 2 == 0 {
+    if logical >= 2 && logical.is_multiple_of(2) {
         logical / 2
     } else {
         logical

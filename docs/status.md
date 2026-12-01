@@ -1,6 +1,29 @@
 # Fono — Project Status
 Last updated: 2026-12-01
 
+## 2026-12-01 — Rust pin moves to 1.100; startup grants agent tool permissions
+
+- `rust-toolchain.toml` pins 1.100 (was 1.88). `rust-version` moves from 1.82
+  to 1.88, the floor `ort`, `whisper-rs-sys` and `time` already require.
+  Size gate on 1.100: 24,563,792 B (23.43 MiB) of 25 MiB, `NEEDED` clean.
+- Clippy 1.100 cleanup, workspace clippy green: automatic fixes across the
+  workspace (the 1.88 floor unlocked `as_chunks` and `is_multiple_of`
+  rewrites in the audio and TTS code), hand fixes in
+  `crates/fono-overlay/src/cortex.rs` (row iteration),
+  `crates/fono-audio/src/silence_watch.rs`, `crates/fono/src/live.rs` and
+  `crates/fono/src/daemon.rs`. `assert_is_empty` is allowed workspace-wide in
+  `Cargo.toml`: it fired 66 times on `assert!(v.is_empty())` in tests.
+- Not addressed: cargo's own manifest warnings (redundant `homepage` in 18
+  crates, a few "unused dependency" reports, two crates without `[lints]`).
+  They do not fail the gate.
+- `connect_agents` in `crates/fono/src/agent_connect.rs` now also adds an
+  agent's `permissions_allow` rules when it first connects the agent, so
+  Claude Code does not ask before each Fono tool call. Agents connected
+  before this change need `fono agent-setup <agent>` once.
+- Flaky test seen once: `ensure_agent_installed_ok_when_command_exists` fails
+  when it runs while `preflight_reports_not_on_path_when_path_empty` has
+  `PATH` replaced. Not fixed.
+
 ## 2026-12-01 — Gemini voice moves to `gemini-3.8-flash-tts`
 
 Google's docs list `gemini-3.8-flash-tts` as the current model and say it

@@ -646,8 +646,8 @@ pub(crate) fn prosody_extend_ms(tail_pcm: &[f32], sample_rate: u32, base_extend_
     let mut den = 0.0;
     for (i, y) in f0_samples.iter().enumerate() {
         let dx = i as f32 - mean_x;
-        num += dx * (*y - mean_y);
-        den += dx * dx;
+        num = dx.mul_add(*y - mean_y, num);
+        den = dx.mul_add(dx, den);
     }
     if den.abs() < f32::EPSILON {
         return base_extend_ms;

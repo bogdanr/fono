@@ -180,7 +180,6 @@ impl SilenceWatch {
                 } else {
                     self.armed_voiced_ms = 0.0;
                 }
-                SilenceEvent::None
             }
             SilenceState::Speaking => {
                 if is_silent {
@@ -193,7 +192,6 @@ impl SilenceWatch {
                 } else {
                     self.silence_ms = 0.0;
                 }
-                SilenceEvent::None
             }
             SilenceState::Pondering => {
                 if is_voiced {
@@ -220,9 +218,9 @@ impl SilenceWatch {
                         return SilenceEvent::Committed;
                     }
                 }
-                SilenceEvent::None
             }
         }
+        SilenceEvent::None
     }
 }
 

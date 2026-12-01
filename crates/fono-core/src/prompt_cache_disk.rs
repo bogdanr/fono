@@ -339,8 +339,12 @@ fn read_index(path: &Path) -> Option<Index> {
 
     let mut token_bytes = vec![0u8; usize::try_from(token_count * 4).ok()?];
     file.read_exact(&mut token_bytes).ok()?;
-    let prefix_tokens: Vec<i32> =
-        token_bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let prefix_tokens: Vec<i32> = token_bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
 
     // The name is a hash of the key and the tokens, so re-deriving it proves
     // the header describes the checkpoint the filename claims — and makes a

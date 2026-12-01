@@ -164,7 +164,7 @@ fn mul3(a: i64, b: i64, c: i64, name: &str) -> Result<usize> {
 
 /// Reinterpret a byte slice (length a multiple of 4) as little-endian `f32`.
 fn read_f32_le(bytes: &[u8]) -> Vec<f32> {
-    bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    bytes.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
 #[cfg(test)]

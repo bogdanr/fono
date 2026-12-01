@@ -364,7 +364,7 @@ impl ModelShape {
                 let n_head_kv = heads.get(il).or_else(|| heads.first()).copied().unwrap_or(1);
                 let windowed = swa.get(il).copied().unwrap_or(false);
                 let recurrent = recurrent.get(il).copied().unwrap_or_else(|| {
-                    attn_every.is_some_and(|every| (il as u64 + 1) % every != 0)
+                    attn_every.is_some_and(|every| !(il as u64 + 1).is_multiple_of(every))
                 });
                 KvBlock {
                     n_head_kv,

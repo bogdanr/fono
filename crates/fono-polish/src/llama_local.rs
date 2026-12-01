@@ -1418,7 +1418,7 @@ mod tests {
         let base = chatml_base_prefix(base_system);
         let (full_prefix, _suffix) =
             build_chatml_prompt_split_with_options(&full_system, "hi", false);
-        assert!(!base.is_empty());
+        assert_ne!(base, "");
         assert!(
             full_prefix.starts_with(&base),
             "base must be a textual prefix of the full prefix\n base: {base:?}\n full: {full_prefix:?}"
@@ -1427,6 +1427,6 @@ mod tests {
 
     #[test]
     fn empty_base_prefix_when_no_base_system() {
-        assert!(chatml_base_prefix("").is_empty());
+        assert_eq!(chatml_base_prefix(""), "");
     }
 }

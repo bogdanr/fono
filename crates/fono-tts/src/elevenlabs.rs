@@ -150,7 +150,9 @@ impl TextToSpeech for ElevenLabsTts {
 
 fn pcm_i16_le_to_f32(bytes: &[u8]) -> Vec<f32> {
     bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32767.0)
         .collect()
 }

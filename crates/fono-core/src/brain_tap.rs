@@ -642,7 +642,9 @@ unsafe extern "C" fn tap_eval_cb(
             // SAFETY: live tensor, data phase.
             if unsafe { copy_tensor_bytes(t, &mut scratch) } {
                 let norm = scratch
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| f64::from(f32::from_ne_bytes([c[0], c[1], c[2], c[3]])))
                     .map(|x| x * x)
                     .sum::<f64>()
@@ -664,7 +666,9 @@ unsafe extern "C" fn tap_eval_cb(
             // SAFETY: live tensor, data phase.
             if unsafe { copy_tensor_bytes(t, &mut scratch) } {
                 let ids: Vec<i32> = scratch
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| i32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
                     .collect();
                 entry_for_layer(&mut cap.experts, layer).ids = ids;
@@ -679,7 +683,9 @@ unsafe extern "C" fn tap_eval_cb(
             // SAFETY: live tensor, data phase.
             if unsafe { copy_tensor_bytes(t, &mut scratch) } {
                 entry_for_layer(&mut cap.experts, layer).weights = scratch
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| f32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
                     .collect();
             }

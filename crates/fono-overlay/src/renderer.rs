@@ -474,7 +474,7 @@ pub fn draw_oscilloscope(
 ) {
     let cols = ((x1 - x0).max(1.0) as usize).max(1);
     let n = osc_samples.len();
-    let y_mid = (y_top + y_bot) * 0.5;
+    let y_mid = f32::midpoint(y_top, y_bot);
     let half_h = (y_bot - y_top) * 0.5 * headroom;
     let guide_y = y_mid.round() as i32;
     if guide_y >= 0 && (guide_y as u32) < h {
@@ -1161,7 +1161,7 @@ pub fn draw_terrain_3d(
     let accent_g = ((accent >> 8) & 0xFF) as f32;
     let accent_b = (accent & 0xFF) as f32;
     let segment_color = |y_a: f32, y_b: f32, alpha: u8| -> u32 {
-        let mean_y = (y_a + y_b) * 0.5;
+        let mean_y = f32::midpoint(y_a, y_b);
         let h = ((mean_y - TERRAIN_Y_BASE) / TERRAIN_HEIGHT).clamp(0.0, 1.0);
         // Binary step: any lift above the threshold snaps the
         // segment to the full accent; everything below renders at
@@ -1223,7 +1223,8 @@ pub fn draw_terrain_3d(
         for t in 0..(TERRAIN_TIME_SLICES - 1) {
             let a = column[t];
             let b = column[t + 1];
-            let mean_alpha = ((u16::from(row_alpha(t)) + u16::from(row_alpha(t + 1))) / 2) as u8;
+            let mean_alpha =
+                u16::midpoint(u16::from(row_alpha(t)), u16::from(row_alpha(t + 1))) as u8;
             crate::r3d::draw_line_3d(
                 buf,
                 stride,
@@ -1659,7 +1660,7 @@ pub fn polishing_terminal_pulse_alpha(walk_progress: u16, elapsed_secs: f32) -> 
         return 0xFF;
     }
     let wave = (elapsed_secs * std::f32::consts::TAU).sin();
-    let t = (wave + 1.0) * 0.5;
+    let t = f32::midpoint(wave, 1.0);
     (0x66 as f32 + t * (0xFF - 0x66) as f32).round() as u8
 }
 

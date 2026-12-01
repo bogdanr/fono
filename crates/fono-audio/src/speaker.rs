@@ -242,7 +242,7 @@ impl Cohort {
         let (mu_t, sd_t) = mean_std(&self.top_k_scores(test, top_k));
         let ze = (raw_score - mu_e) / sd_e;
         let zt = (raw_score - mu_t) / sd_t;
-        0.5 * (ze + zt)
+        f32::midpoint(ze, zt)
     }
 
     /// AS-Norm scores of every cohort member against `centroid`, each member
@@ -472,7 +472,7 @@ pub fn eer_and_threshold(genuine: &[f32], impostor: &[f32]) -> (f32, f32) {
         let gap = (far - frr).abs();
         if gap < best_gap {
             best_gap = gap;
-            best_eer = 0.5 * (far + frr);
+            best_eer = f32::midpoint(far, frr);
             best_thr = t;
         }
     }
@@ -577,7 +577,7 @@ pub fn resolve_auto_threshold(
             let mid = if denom > 0.0 {
                 i_mean.mul_add(g_std, g_mean * i_std) / denom
             } else {
-                0.5 * (g_mean + i_mean)
+                f32::midpoint(g_mean, i_mean)
             };
             mid.max(threshold_for_far(impostor, target_far))
         }
@@ -1622,7 +1622,7 @@ mod tests {
         // A tight genuine cluster and a broad impostor spread with equal-ish
         // means → the std-weighted boundary sits nearer the tight genuine side.
         let impostor = [-0.4, -0.2, 0.0, 0.2, 0.4];
-        let plain_mid = 0.5 * (0.6 + 0.0);
+        let plain_mid = f32::midpoint(0.6, 0.0);
         let t = resolve_auto_threshold(Some((0.6, 0.02)), &impostor, DEFAULT_TARGET_FAR);
         assert!(t > plain_mid, "tight genuine pulls the boundary above the plain midpoint");
     }

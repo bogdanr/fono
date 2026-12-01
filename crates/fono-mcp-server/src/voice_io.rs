@@ -1049,7 +1049,7 @@ async fn capture_pcm_once(
                     let frame_ms = (chunk.len() as f32 * 1000.0) / 16_000.0;
                     let snap = env.snapshot();
                     metrics_tick = metrics_tick.wrapping_add(1);
-                    if metrics_tick % 5 == 0 {
+                    if metrics_tick.is_multiple_of(5) {
                         if let Some(o) = overlay_for_cb.as_ref() {
                             let silence_rms = snap.voiced_rms * SILENCE_GAIN;
                             o.push_gate_metrics(snap.inst_rms, snap.voiced_rms, silence_rms);

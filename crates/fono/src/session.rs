@@ -2076,7 +2076,7 @@ impl SessionOrchestrator {
                     // flat field.
                     fono_core::config::WaveformStyle::Fft => {
                         let n = FFT_BINS_THINKING;
-                        let scan_phase = ((time_ms * 0.0015).sin() + 1.0) / 2.0;
+                        let scan_phase = f64::midpoint((time_ms * 0.0015).sin(), 1.0);
                         let focus = scan_phase * n as f64;
                         // σ = 8 bins; divisor = 2·σ² for the
                         // unnormalised Gaussian. Visible bell
@@ -2088,7 +2088,7 @@ impl SessionOrchestrator {
                             let dist = (i as f64) - focus;
                             let scanner = (-(dist * dist) / denom).exp();
                             let breathing =
-                                ((time_ms * 0.003 + (i as f64) * 0.2).sin() + 1.0) / 2.0;
+                                f64::midpoint((time_ms * 0.003 + (i as f64) * 0.2).sin(), 1.0);
                             // Soft "screen" blend: scanner takes
                             // priority near focus (peak = 1.0
                             // exactly, no clipping), breathing
@@ -2201,7 +2201,7 @@ impl SessionOrchestrator {
                             let dist = (i as f64) - center + 0.5;
                             let dist = dist.abs();
                             let phase = dist * 0.5 - time_ms * 0.003;
-                            let intensity = (phase.sin() + 1.0) / 2.0;
+                            let intensity = f64::midpoint(phase.sin(), 1.0);
                             let edge_taper = (1.0 - dist / center).max(0.0);
                             // 0.05 floor so silence still reads
                             // as "alive"; max ≈ 1.0 at centre.
@@ -2261,7 +2261,7 @@ impl SessionOrchestrator {
                             // gate near 0 or 1 most of the time
                             // with smooth crossings — no cliffs.
                             let s = (w_g * t_s + phi_g).sin();
-                            gates[idx] = 0.5 * (1.0 + (3.0 * s).tanh());
+                            gates[idx] = f64::midpoint(1.0, (3.0 * s).tanh());
                         }
                         let mut bins = vec![0.0_f32; n];
                         let inv_n = 1.0 / (n as f64);

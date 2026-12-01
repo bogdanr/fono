@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn caps_tolerates_whitespace_and_empty() {
         assert_eq!(parse_caps(" stt , , polish "), vec!["stt", "polish"]);
-        assert!(parse_caps("").is_empty());
+        assert_eq!(parse_caps(""), [] as [std::string::String; 0]);
     }
 
     #[test]

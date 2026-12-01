@@ -584,7 +584,7 @@ mod tests {
     #[test]
     fn prose_stays_prose_even_when_it_talks_about_json() {
         let reply = read_reply("{\"name\": \"read_file\"} is what a call looks like.".into(), true);
-        assert!(reply.tool_calls.is_empty());
+        assert_eq!(reply.tool_calls, [] as [fono_assistant::ToolCall; 0]);
         assert_eq!(reply.finish_reason(), "stop");
     }
 
@@ -594,7 +594,7 @@ mod tests {
         // nothing must never have an answer swallowed as machinery.
         let text = "<tool_call>{\"name\": \"read_file\", \"arguments\": {}}</tool_call>";
         let reply = read_reply(text.into(), false);
-        assert!(reply.tool_calls.is_empty());
+        assert_eq!(reply.tool_calls, [] as [fono_assistant::ToolCall; 0]);
         assert_eq!(reply.text, text);
     }
 }

@@ -5408,7 +5408,7 @@ fn meta_hook(
             let key = s.token_ref();
             if !key.is_empty() {
                 let set = secrets.resolve(&key).is_some();
-                statuses.insert(key.clone(), serde_json::Value::Bool(set));
+                statuses.insert(key, serde_json::Value::Bool(set));
             }
         }
         serde_json::json!({
@@ -5974,7 +5974,9 @@ fn decode_pcm16(b64: &str) -> std::result::Result<Vec<f32>, String> {
         return Err("audio payload is empty".to_string());
     }
     Ok(raw
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0)
         .collect())
 }

@@ -740,7 +740,7 @@ mod tests {
         };
         let base = ctx.base_system_prompt();
         let full = ctx.system_prompt();
-        assert!(!base.is_empty());
+        assert_ne!(base, "");
         assert!(
             full.starts_with(&base),
             "base must be a textual prefix of the full system prompt so the cached \

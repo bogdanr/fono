@@ -521,7 +521,7 @@ fn encode_embedding(v: &[f32]) -> Vec<u8> {
 /// Decode a little-endian `f32` BLOB back into an embedding. A trailing
 /// partial value (blob length not a multiple of 4) is ignored defensively.
 fn decode_embedding(blob: &[u8]) -> Vec<f32> {
-    blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
 type SpeakerParts = (i64, String, i64, i64, Option<Calibration>);

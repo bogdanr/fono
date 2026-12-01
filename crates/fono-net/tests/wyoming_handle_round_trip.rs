@@ -124,6 +124,6 @@ async fn no_conversation_service_is_advertised_by_default() {
     Frame::new(DESCRIBE).write_async(&mut wr).await.unwrap();
     let info: Info =
         serde_json::from_value(Frame::read_async(&mut rd).await.unwrap().data).unwrap();
-    assert!(info.handle.is_empty());
+    assert_eq!(info.handle, [] as [fono_net_codec::wyoming::HandleProgram; 0]);
     server.shutdown().await;
 }

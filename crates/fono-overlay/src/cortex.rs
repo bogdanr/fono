@@ -1129,11 +1129,11 @@ impl CortexState {
         match kind {
             PulseKind::Prefill => {
                 let m = m * amp;
-                for r in 0..ROWS {
+                for (r, row) in self.field.iter_mut().enumerate() {
                     let rr = 1.0 - (r as f32 - 2.5).abs() / 2.5;
                     let v = m * (0.55 + 0.45 * rr);
-                    if v > self.field[r][c] {
-                        self.field[r][c] = v;
+                    if v > row[c] {
+                        row[c] = v;
                     }
                 }
             }
@@ -1162,14 +1162,14 @@ impl CortexState {
                     if m <= 0.0 {
                         return;
                     }
-                    for r in 0..ROWS {
+                    for (r, row) in self.field.iter_mut().enumerate() {
                         let dist = (r as f32 - 2.5).abs() / 2.5;
                         if m < dist * 0.72 {
                             continue; // low magnitude → only core rows
                         }
                         let v = (m * (1.0 - dist * 0.45)).clamp(0.0, 1.0) * amp;
-                        if v > self.field[r][c] {
-                            self.field[r][c] = v;
+                        if v > row[c] {
+                            row[c] = v;
                         }
                     }
                 }
@@ -1207,14 +1207,14 @@ impl CortexState {
                 if m <= 0.0 {
                     continue;
                 }
-                for r in 0..ROWS {
+                for (r, row) in self.field.iter_mut().enumerate() {
                     let dist = (r as f32 - 2.5).abs() / 2.5;
                     if m < dist * 0.72 {
                         continue;
                     }
                     let v = (m * (1.0 - dist * 0.45)).clamp(0.0, 1.0) * REST_AMP * breath;
-                    if v > self.field[r][c] {
-                        self.field[r][c] = v;
+                    if v > row[c] {
+                        row[c] = v;
                     }
                 }
             }
@@ -1227,11 +1227,11 @@ impl CortexState {
         let b = 0.05 + 0.045 * (self.clock * 1.4).sin();
         for c in 0..COLS {
             let e = b * (0.5 + 0.5 * (self.clock * 0.9 + c as f32 * 0.5).sin());
-            for r in 0..ROWS {
+            for (r, row) in self.field.iter_mut().enumerate() {
                 let rr = 1.0 - (r as f32 - 2.5).abs() / 2.5;
                 let v = e * (0.4 + 0.6 * rr) * (0.6 + 0.4 * h1(c as f32 * 2.1 + r as f32 * 5.3));
-                if v > self.field[r][c] {
-                    self.field[r][c] = v;
+                if v > row[c] {
+                    row[c] = v;
                 }
             }
             self.mood[c] *= 0.96;
@@ -1266,14 +1266,14 @@ impl CortexState {
             if m <= 0.0 {
                 continue;
             }
-            for r in 0..ROWS {
+            for (r, row) in self.field.iter_mut().enumerate() {
                 let dist = (r as f32 - 2.5).abs() / 2.5;
                 if m < dist * 0.72 {
                     continue;
                 }
                 let v = (m * (1.0 - dist * 0.45)).clamp(0.0, 1.0);
-                if v > self.field[r][c] {
-                    self.field[r][c] = v;
+                if v > row[c] {
+                    row[c] = v;
                 }
             }
             self.mood[c] = 0.0;
@@ -1419,8 +1419,8 @@ pub fn draw_cortex(
     for c in 0..COLS {
         let warm = cortex.mood[c] > 0.5;
         let e = cortex.ent[c];
-        for r in 0..ROWS {
-            let v = cortex.field[r][c];
+        for (r, row) in cortex.field.iter().enumerate() {
+            let v = row[c];
             if v < DRAW_FLOOR {
                 continue;
             }

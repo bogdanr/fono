@@ -299,7 +299,12 @@ fn f32_to_s16le_bytes(pcm: &[f32]) -> Vec<u8> {
 /// Convert little-endian s16 PCM bytes to f32 in [-1.0, 1.0]. A trailing odd
 /// byte (truncated frame) is dropped.
 fn s16le_bytes_to_f32(bytes: &[u8]) -> Vec<f32> {
-    bytes.chunks_exact(2).map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / 32_768.0).collect()
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / 32_768.0)
+        .collect()
 }
 
 /// Decode base64 s16le PCM (an `inlineData.data` payload) to f32 samples.

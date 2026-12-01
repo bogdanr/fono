@@ -3037,7 +3037,7 @@ impl Assistant for LlamaLocalAssistant {
                     // second attempt that writes exactly what went last time is
                     // a repeat even though the two spellings do not match.
                     let repeat_ok = outcome.repeat_ok;
-                    let as_sent = outcome.sent.clone();
+                    let as_sent = outcome.sent;
                     let retry = retry.filter(|next| {
                         let same_as =
                             |before: &str| local_tools::same_request(&next.arguments, before);

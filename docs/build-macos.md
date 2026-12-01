@@ -11,7 +11,7 @@ cannot cover).
 
 - macOS 15+ with Xcode (clang, ld64, `metal` toolchain for
   `accel-metal`).
-- Rust per `rust-toolchain.toml` (currently 1.88) via rustup.
+- Rust per `rust-toolchain.toml` (currently 1.100) via rustup.
 - CMake ≥ 3.28 (llama-cpp-sys-2 / whisper-rs-sys build scripts). A
   standalone tarball from cmake.org works; Homebrew is not required.
 - `xz` **only** for a cold `scripts/fetch-onnxruntime.sh` download

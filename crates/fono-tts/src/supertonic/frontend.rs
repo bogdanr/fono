@@ -301,14 +301,18 @@ impl Frontend {
 
     /// Build the frontend from raw `unicode_indexer.bin` bytes.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.is_empty() || bytes.len() % 4 != 0 {
+        if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
             bail!(
                 "invalid unicode_indexer.bin size {} (must be a nonzero multiple of 4)",
                 bytes.len()
             );
         }
-        let indexer =
-            bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let indexer = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
         Ok(Self { indexer })
     }
 

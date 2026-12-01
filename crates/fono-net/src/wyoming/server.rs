@@ -1070,7 +1070,7 @@ fn decode_pcm_le(bytes: &[u8], width: u32, channels: u32) -> Result<Vec<f32>> {
 /// connection on a single torn frame, which is harsher than helpful).
 #[cfg(test)]
 fn decode_int16_le(bytes: &[u8]) -> impl Iterator<Item = f32> + '_ {
-    bytes.chunks_exact(2).map(|pair| {
+    bytes.as_chunks::<2>().0.iter().map(|pair| {
         let i = i16::from_le_bytes([pair[0], pair[1]]);
         f32::from(i) / 32767.0
     })

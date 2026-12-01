@@ -28,7 +28,7 @@ exclude = ["packaging/crates-io"]
 [workspace.package]
 version = "0.20.1"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.88"
 license = "GPL-3.0-only"
 authors = ["Bogdan Rădulescu <bogdan@nimblex.net>"]
 homepage = "https://github.com/bogdanr/fono"
@@ -269,6 +269,9 @@ used_underscore_binding = "allow"
 needless_question_mark = "allow"
 writeln_empty_string = "allow"
 non_std_lazy_statics = "allow"
+# `assert!(v.is_empty())` reads better in tests than the suggested
+# `assert_eq!(v, [] as [T; 0])`.
+assert_is_empty = "allow"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
