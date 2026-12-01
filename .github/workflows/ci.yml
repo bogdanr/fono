@@ -217,7 +217,15 @@ jobs:
             target: x86_64-unknown-linux-gnu
             runner: ubuntu-22.04
             features: ""
-            budget_bytes: 26214400
+            budget_bytes: 29360128
+          # ── FORK-ONLY: enforced cpu budget relaxed to 28 MiB ──────────
+          # quantumblow/fono only. Upstream enforces 25 MiB (26 214 400 B);
+          # this fork raises the enforced row to the upstream hard cap
+          # (ADR 0022) so wake-word work has room. Keep this block in its
+          # own commit so it can be dropped before any upstream PR or
+          # cherry-pick. aarch64 is raised alongside x86_64, matching how
+          # upstream has always moved both rows together.
+
             extra_needed: ""
             dynamic_linker: ld-linux-x86-64.so.2
           # GPU variant — Vulkan-enabled, ~66 MB. As of the Vulkan
@@ -253,7 +261,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             runner: ubuntu-22.04-arm
             features: ""
-            budget_bytes: 26214400
+            budget_bytes: 29360128
             extra_needed: ""
             dynamic_linker: ld-linux-aarch64.so.1
     steps:

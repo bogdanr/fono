@@ -9,7 +9,7 @@
 #   ./tests/check.sh                # fmt + clippy + all tests (lib and integration)
 #   ./tests/check.sh --quick        # skip clippy and the slower integration tests
 #   ./tests/check.sh --no-test      # skip the test phase (fmt + clippy only)
-#   ./tests/check.sh --size-budget  # ONLY the CI size gate: release-slim glibc cpu, assert ≤ 25 MiB + 4-entry NEEDED (skips the matrix)
+#   ./tests/check.sh --size-budget  # ONLY the CI size gate: release-slim glibc cpu, assert ≤ 28 MiB + 4-entry NEEDED (skips the matrix)
 #   ./tests/check.sh --help         # this message
 #
 # Exit code: 0 if every step passes; non-zero on the first failure
@@ -154,7 +154,8 @@ fi  # end of fmt/clippy/test matrix (skipped under --size-budget)
 # `x86_64-unknown-linux-gnu` (or `aarch64` on arm hosts), default features
 # (which include `tts-local`) — and asserts exactly what the
 # `.github/workflows/ci.yml` `size-budget` job asserts:
-#   - binary size ≤ the `cpu` budget (25 MiB / 26 214 400 B)
+#   - binary size ≤ the `cpu` budget (28 MiB / 29 360 128 B in this fork;
+#     upstream enforces 25 MiB — see the FORK-ONLY note in ci.yml)
 #   - `readelf -d` NEEDED set ⊆ the universal four-entry glibc allowlist
 #     (libc, libm, libgcc_s, the dynamic linker) — any extra entry fails
 #
@@ -171,7 +172,9 @@ if [[ "$SIZE_BUDGET" == true ]]; then
     step "size-budget gate (release-slim, glibc cpu — mirrors ci.yml)"
 
     # Keep in lockstep with .github/workflows/ci.yml `size-budget` `cpu` rows.
-    BUDGET_BYTES=26214400     # 25 MiB
+    # FORK-ONLY: 28 MiB (upstream enforces 25 MiB / 26 214 400 B). Keep in
+    # lockstep with the `cpu` rows in .github/workflows/ci.yml.
+    BUDGET_BYTES=29360128     # 28 MiB
 
     ARCH=$(uname -m)
     case "$ARCH" in
@@ -233,7 +236,9 @@ if [[ "$SIZE_BUDGET" == true ]]; then
 
     # NEEDED allowlist — fail on any entry outside the universal set.
     if command -v readelf >/dev/null 2>&1; then
-        ACTUAL_NEEDED=$(readelf -d "$BIN" \
+        # LC_ALL=C: `readelf` localises the "Shared library:" text, and a
+        # translated value ("共享库：libc.so.6") never matches the allowlist.
+        ACTUAL_NEEDED=$(LC_ALL=C readelf -d "$BIN" \
             | awk '/\(NEEDED\)/ { gsub(/[][]/,"",$NF); print $NF }' | sort -u)
         ALLOWED_SORTED=$(printf '%s\n' $ALLOWLIST | sort -u)
         EXTRAS=$(comm -23 <(printf '%s\n' "$ACTUAL_NEEDED") <(printf '%s\n' "$ALLOWED_SORTED") || true)
@@ -248,5 +253,5 @@ if [[ "$SIZE_BUDGET" == true ]]; then
         printf '    %s\n' $ACTUAL_NEEDED
     fi
 
-    green "Size-budget gate passed (${TARGET}, ≤ 25 MiB, NEEDED allowlist clean) — CI size gate will pass."
+    green "Size-budget gate passed (${TARGET}, ≤ 28 MiB, NEEDED allowlist clean) — CI size gate will pass."
 fi
