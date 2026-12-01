@@ -1,5 +1,43 @@
 # Fono — Project Status
-Last updated: 2026-12-01
+Last updated: 2026-12-02
+
+## 2026-12-02 — A wake phrase trained on the user's actual voice
+
+`hey_lucy` fired from TTS clips but not reliably from the user's own voice at
+sensitivity 0.8. A 3-minute microphone recording showed the cause: the
+synthesized positives are 1.37 s long, the user says the phrase in about
+0.7 s, and the real utterances peaked at 0.79–0.84 for a *single* 80 ms hop.
+The runtime needs two threshold crossings within five hops to fire, so those
+utterances were rejected even though the score was high.
+
+- **Real recordings as positives.** `scripts/train-wakeword-model.sh` gained
+  `EXTRA_POSITIVES_DIR`: WAVs copied into the synthesized positive set before
+  training. Sixteen real "hey lucy" utterances (segmented by energy, each
+  confirmed by transcription) joined the ten TTS voices.
+- **Wider tempo augmentation.** Speed perturbation now spans 0.75–1.35×
+  instead of 0.90–1.15×, so the synthetic positives cover slower and faster
+  speech than the single TTS rendering.
+- **Hard negatives weighted.** The 104 synthesized near-miss clips were
+  replicated five times in the negative set, countering the recall pull of
+  the real positives.
+- **`wake_probe` trace mode.** `WAKE_TRACE=1` prints every hop score above
+  0.2, which is what made the single-crossing failure visible.
+
+Held-out results (five new utterances of the same voice, never trained) with
+the real detector: 5/5 fire at sensitivity 0.8, TTS positives 10/10,
+unrelated Speech Commands 0/80, and 31/44 near-miss TTS clips also fire —
+the "hey loosey" / "hello lucy" family remains the precision cost of a
+speaker-specific model. `hey_lucy` stays a personal custom id: not
+registered, not hosted.
+
+### Next
+
+1. Live-test at sensitivity 0.8; if near-miss phrases still trigger, add
+   recorded near-miss utterances to the negative corpus for the next run.
+2. Other speakers need their own recordings or a much broader synthetic
+   voice set; one person's positives do not generalize to a household.
+3. Chinese wake phrases still lack clean Mandarin positives (no local
+   Mandarin TTS).
 
 ## 2026-12-01 — A custom wake phrase can finally find its model
 

@@ -42,6 +42,7 @@ fn main() -> Result<()> {
         pcm.len() as f32 / 16_000.0
     );
 
+    let trace = std::env::var_os("WAKE_TRACE").is_some();
     let mut fed = 0usize;
     let mut peak = 0.0_f32;
     let mut crossings = 0usize;
@@ -50,6 +51,9 @@ fn main() -> Result<()> {
         let decision = detector.feed(frame)?;
         fed += frame.len();
         peak = peak.max(decision.score);
+        if trace && decision.score >= 0.2 {
+            println!("  t={:.2}s score={:.3}", fed as f32 / 16_000.0, decision.score);
+        }
         if decision.score >= sensitivity {
             crossings += 1;
         }

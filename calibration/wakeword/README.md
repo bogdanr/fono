@@ -173,6 +173,10 @@ Both real runs produce, under `calibration/wakeword/out/ort/`:
 
 - `PHRASE` (`"hey fono"`), `MODEL_ID` (`hey_fono`) — phrase + registry id /
   output basename. Any id other than `hey_fono` is a PRIVATE model.
+- `EXTRA_POSITIVES_DIR` (unset) — directory of real recordings of the phrase
+  (your own voice). They are copied into the synthesized positives before
+  training; a handful of real utterances keeps the detector working when you
+  speak the phrase at a different length than the TTS rendering.
 - `FONO_BIN` (auto) — the built `fono` used to synthesize positives;
   auto-detects `target/release/fono`, `target/debug/fono`, then `fono` on PATH.
 - `FONO_VOICES` (all palette) — `;`/`,`-separated voice labels to synthesize

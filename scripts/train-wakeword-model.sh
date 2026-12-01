@@ -73,6 +73,8 @@
 #   NEGATIVE_AUDIO_DIR     (unset)  dir of openly-licensed negative WAVs. For
 #                          PRIVATE models, falls back to an auto-downloaded
 #                          TESTING corpus if unset. REQUIRED for hey_fono.
+#   EXTRA_POSITIVES_DIR    (unset)  dir of real recordings of the phrase (the
+#                          user's own voice); merged into the positives set.
 #   NEGATIVE_FEATURES_DIR  (unset)  dir of pre-computed negative .npy features.
 #   NEGATIVES_URL          (Speech Commands test set)  .tar.gz used for the
 #                          PRIVATE-model TESTING negatives fallback.
@@ -122,6 +124,7 @@ Key env vars (defaults in parentheses):
   OWW_GRAPHS_DIR (calibration/wakeword/graphs)   auto-fetched if absent.
   NEGATIVE_AUDIO_DIR / NEGATIVE_FEATURES_DIR     negatives (auto TESTING set
                                  for PRIVATE models; required for hey_fono).
+  EXTRA_POSITIVES_DIR            real recordings of the phrase (own voice).
   N_POSITIVE (2000) N_VALIDATION (200)
   WORK_DIR / OUT_DIR             scratch / outputs (under calibration/wakeword).
   PYTHON (auto)                  auto-detects .venv-wakeword.
@@ -152,6 +155,11 @@ else
 fi
 NEGATIVE_AUDIO_DIR="${NEGATIVE_AUDIO_DIR:-}"
 NEGATIVE_FEATURES_DIR="${NEGATIVE_FEATURES_DIR:-}"
+# Real recordings of the phrase (the user's own voice), copied into the
+# positives set alongside the synthesized clips. Synthetic-only positives
+# teach the TTS voice's tempo and prosody; a handful of real utterances keeps
+# the detector working when the phrase is spoken at a different length.
+EXTRA_POSITIVES_DIR="${EXTRA_POSITIVES_DIR:-}"
 # The `.onnx` -> `.ort` conversion MUST run on the python onnxruntime ABI the
 # shipped runtime links (ADR 0032; currently 1.24.2), which is not necessarily
 # the training venv's version. Point ORT_PYTHON at that venv; default to the
@@ -411,6 +419,19 @@ fi
 _pos_count="$(find "$POSITIVES_DIR" -type f -name '*.wav' 2>/dev/null | wc -l | tr -d ' ')"
 [ "$_pos_count" -gt 0 ] || die "fono produced no positive clips (backend '$TTS_BACKEND')"
 say "synthesized $_pos_count base positive clip(s) into $POSITIVES_DIR"
+
+# --- 6a. Merge real (recorded) positives, when supplied --------------------
+if [ -n "$EXTRA_POSITIVES_DIR" ]; then
+    [ -d "$EXTRA_POSITIVES_DIR" ] || die "EXTRA_POSITIVES_DIR=$EXTRA_POSITIVES_DIR is not a directory"
+    _extra=0
+    for _w in "$EXTRA_POSITIVES_DIR"/*.wav; do
+        [ -f "$_w" ] || continue
+        cp "$_w" "$POSITIVES_DIR/real_$(printf '%03d' "$_extra").wav"
+        _extra=$((_extra + 1))
+    done
+    [ "$_extra" -gt 0 ] || die "EXTRA_POSITIVES_DIR has no .wav files"
+    say "added $_extra real (recorded) positive clip(s) from $EXTRA_POSITIVES_DIR"
+fi
 
 # --- 6b. PRIVATE-model provenance -----------------------------------------
 if [ "$IS_PRIVATE" -eq 1 ]; then

@@ -133,7 +133,7 @@ def _windows_from_clip(pcm16, np, max_windows: int):
 
 def _augment(pcm16, np, rng):
     """One speed + gain perturbed variant of a clip (int16, 16 kHz)."""
-    speed = rng.uniform(0.90, 1.15)
+    speed = rng.uniform(0.75, 1.35)
     n_out = max(2, int(round(len(pcm16) / speed)))
     x_old = np.linspace(0.0, 1.0, num=len(pcm16), endpoint=False)
     x_new = np.linspace(0.0, 1.0, num=n_out, endpoint=False)
