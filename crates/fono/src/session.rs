@@ -599,6 +599,12 @@ impl Injector for RealInjector {
                 // should still run `also_copy_to_clipboard` if enabled.
                 Ok((false, backend.to_string()))
             }
+            fono_inject::InjectOutcome::Pasted(tool) => {
+                debug!("inject backend: pasted via clipboard {tool}");
+                // The clipboard now holds this text, so the orchestrator must
+                // not overwrite it with `also_copy_to_clipboard`.
+                Ok((true, format!("clipboard-paste/{tool}")))
+            }
             fono_inject::InjectOutcome::Clipboard(tool) => {
                 debug!("inject backend: clipboard via {tool} (no key-injection worked)");
                 // Surface the "press Ctrl+V to paste" hint only once
@@ -4731,7 +4737,8 @@ impl SessionOrchestrator {
                 // types incrementally.
                 let stream_eligible = cfg.polish.stream_injection
                     && polish.is_local()
-                    && self.injector.supports_streaming();
+                    && self.injector.supports_streaming()
+                    && !fono_inject::needs_clipboard_paste(&raw);
                 if stream_eligible {
                     let outcome = stream_cleanup_and_inject(
                         polish.as_ref(),
@@ -5198,7 +5205,10 @@ async fn run_pipeline(
         // sessions, and (above) short utterances stay on the one-shot path.
         let stream_eligible = config.polish.stream_injection
             && polish_backend.is_local()
-            && injector.supports_streaming();
+            && injector.supports_streaming()
+            // Non-ASCII text is injected by clipboard + paste, and streaming
+            // would paste once per word; stay on the one-shot path there.
+            && !fono_inject::needs_clipboard_paste(&raw);
         if stream_eligible {
             let outcome = stream_cleanup_and_inject(polish_backend, &raw, &ctx, injector).await;
             metrics.llm_ms = outcome.elapsed_ms;

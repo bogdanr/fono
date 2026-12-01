@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Chinese (and other non-ASCII) dictation lands intact in Electron and
+  Chromium apps.** Fono typed every transcript as synthetic keystrokes, and
+  those carry Unicode as X11 keysyms, which Chromium, Electron and apps with an
+  input method running mangle — the transcript was correct while the text that
+  appeared was garbage. Non-ASCII text now goes through the clipboard plus a
+  paste shortcut (`Ctrl+V`, or `Ctrl+Shift+V` in terminals); ASCII keeps the
+  existing typing path.
+
 - **Local Mandarin voices now say why they cannot speak, instead of
   producing noise.** Piper's Chinese voices (`zh_CN-chaowen-medium`) take
   pinyin syllables plus tone digits as model input, while Fono's local Piper

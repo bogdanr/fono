@@ -32,8 +32,9 @@ pub use classifier::{
 pub use clipboard_probe::{detect as detect_clipboard_manager, ClipboardManager};
 pub use focus::{detect_focus, FocusInfo};
 pub use inject::{
-    copy_to_clipboard, copy_to_clipboard_all, read_clipboard_text, type_text,
-    type_text_with_outcome, warm_backend, ClipboardAttempt, InjectOutcome, Injector,
+    copy_to_clipboard, copy_to_clipboard_all, needs_clipboard_paste, paste_shortcut,
+    read_clipboard_text, type_text, type_text_with_outcome, warm_backend, ClipboardAttempt,
+    InjectOutcome, Injector,
 };
 pub use permissions::{accessibility_prompt, accessibility_trusted, ACCESSIBILITY_SETTINGS_URL};
 pub use terminal::{proc_enrichment_available, terminal_context};

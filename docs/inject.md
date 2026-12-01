@@ -38,6 +38,26 @@ Run `fono doctor` to see which backend was picked on your machine, and run
 `fono test-inject "hello"` to send a test string without touching the
 recording pipeline.
 
+## Non-ASCII text (Chinese, accents, emoji)
+
+Synthetic keystrokes (`xdotool type`, the XTEST backend) carry Unicode as X11
+keysyms, and Chromium / Electron windows — and any app with an input method
+running — mangle or drop them: the dictation arrives as garbage even though the
+transcript is correct. Terminals and some GTK apps accept them fine, so the
+symptom is app-dependent.
+
+Fono therefore injects **non-ASCII text through the clipboard**: it copies the
+transcript, waits briefly, then sends the paste shortcut — `Ctrl+V`, or
+`Ctrl+Shift+V` when the focused window is a terminal. ASCII text keeps the
+typing path, which is faster and leaves the clipboard untouched.
+
+- `fono test-inject "你好世界"` reports `✓ pasted via clipboard (…)` when this
+  path is used, `✓ typed via xdotool` otherwise.
+- `FONO_INJECT_NON_ASCII=type` opts back into raw keystroke typing (only useful
+  for debugging; expect garbled characters in Chromium apps).
+- Streaming word-by-word injection is skipped for non-ASCII transcripts, since
+  each write would paste again.
+
 ## Common scenarios
 
 ### Wayland (sway, Hyprland, wlroots compositors)

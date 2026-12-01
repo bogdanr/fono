@@ -2371,6 +2371,9 @@ async fn paste_history_at(paths: &Paths, idx: usize) {
         Some(fono_inject::InjectOutcome::Typed(b)) => {
             info!("paste_history[{idx}]: typed via {b}");
         }
+        Some(fono_inject::InjectOutcome::Pasted(t)) => {
+            info!("paste_history[{idx}]: pasted via clipboard ({t})");
+        }
         Some(fono_inject::InjectOutcome::Clipboard(t)) => {
             info!("paste_history[{idx}]: copied to clipboard via {t} (paste with Ctrl+V)");
             fono_core::notify::send(

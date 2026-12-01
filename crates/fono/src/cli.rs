@@ -3049,6 +3049,12 @@ fn test_inject_cmd(text: &str, no_inject: bool, no_clipboard: bool) {
             Ok(fono_inject::InjectOutcome::Typed(b)) => {
                 println!("      ✓ typed via {b} in {}ms", started.elapsed().as_millis());
             }
+            Ok(fono_inject::InjectOutcome::Pasted(t)) => {
+                println!(
+                    "      ✓ pasted via clipboard ({t}) in {}ms",
+                    started.elapsed().as_millis()
+                );
+            }
             Ok(fono_inject::InjectOutcome::Clipboard(t)) => {
                 println!(
                     "      ↳ key injection failed; fell back to clipboard via {t} \

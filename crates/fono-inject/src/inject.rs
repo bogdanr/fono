@@ -204,7 +204,7 @@ fn is_gnome_wayland_session() -> bool {
 /// caller can surface an appropriate notification.
 pub fn type_text(text: &str) -> Result<()> {
     match type_text_with_outcome(text)? {
-        InjectOutcome::Typed(_) => Ok(()),
+        InjectOutcome::Typed(_) | InjectOutcome::Pasted(_) => Ok(()),
         InjectOutcome::Clipboard(tool) => {
             warn!(
                 "no key-injection backend worked; copied to clipboard via {tool} \
@@ -213,6 +213,64 @@ pub fn type_text(text: &str) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// True when `text` contains anything beyond ASCII.
+///
+/// Synthetic X11 keysyms (what `xdotool type` and the XTEST backend send) do
+/// not survive Chromium/Electron input handling or an active IME: the
+/// characters arrive garbled while the clipboard route is exact. Non-ASCII
+/// text therefore takes the clipboard path by default — see
+/// [`paste_via_clipboard`].
+#[must_use]
+pub fn needs_clipboard_paste(text: &str) -> bool {
+    !text.is_ascii()
+}
+
+/// Paste shortcut to send after placing text on the clipboard. Terminals
+/// bind plain Ctrl+V to something else (literal input, scrollback), so they
+/// get Ctrl+Shift+V.
+#[must_use]
+pub fn paste_shortcut(is_terminal: bool) -> &'static str {
+    if is_terminal {
+        "ctrl+shift+v"
+    } else {
+        "ctrl+v"
+    }
+}
+
+/// Whether the focused window is a terminal, per the built-in rules. Used only
+/// to pick the paste shortcut; a failed probe means "not a terminal".
+fn focus_is_terminal() -> bool {
+    let Ok(focus) = crate::focus::detect_focus() else { return false };
+    crate::classifier::ContextClassifier::classify(
+        focus.window_class.as_deref(),
+        focus.window_title.as_deref(),
+    )
+    .is_some_and(|profile| profile.is_terminal)
+}
+
+/// Left for the app to pick up the clipboard before the paste lands.
+const PASTE_CLIPBOARD_SETTLE: std::time::Duration = std::time::Duration::from_millis(60);
+
+/// Put `text` on the clipboard and send the paste shortcut, returning the
+/// clipboard backend that worked. Errors only when neither the clipboard nor
+/// the paste keypress can be issued (the caller then falls back to typing).
+fn paste_via_clipboard(text: &str) -> Result<&'static str> {
+    let tool = copy_to_clipboard(text)?;
+    let shortcut = paste_shortcut(focus_is_terminal());
+    std::thread::sleep(PASTE_CLIPBOARD_SETTLE);
+    let status = std::process::Command::new("xdotool")
+        .args(["key", "--clearmodifiers", shortcut])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| anyhow!("sending {shortcut} failed: {e}"))?;
+    if !status.success() {
+        return Err(anyhow!("`xdotool key {shortcut}` exited with {status}"));
+    }
+    Ok(tool)
 }
 
 /// Result of an injection attempt — either keys were typed via a
@@ -226,6 +284,9 @@ pub enum InjectOutcome {
     /// Text was copied to the clipboard via the named tool
     /// (`"wl-copy"`, `"xclip"`, `"xsel"`). User must paste manually.
     Clipboard(&'static str),
+    /// Text was placed on the clipboard and the paste shortcut was sent
+    /// (non-ASCII text on an X11 host). Already in the target window.
+    Pasted(&'static str),
 }
 
 /// Like [`type_text`] but tells the caller whether the text was typed
@@ -236,6 +297,22 @@ pub enum InjectOutcome {
 pub fn type_text_with_outcome(text: &str) -> Result<InjectOutcome> {
     let inj = Injector::detect();
     debug!("type_text via {inj:?}: {} bytes", text.len());
+    // Non-ASCII through a real key backend garbles in Chromium/Electron and
+    // under an IME; the clipboard route delivers the exact characters.
+    // `FONO_INJECT_NON_ASCII=type` opts back into raw typing for debugging.
+    let non_ascii_typing =
+        std::env::var("FONO_INJECT_NON_ASCII").is_ok_and(|v| v.eq_ignore_ascii_case("type"));
+    if !non_ascii_typing && needs_clipboard_paste(text) && inj.can_type_chars() {
+        match paste_via_clipboard(text) {
+            Ok(tool) => return Ok(InjectOutcome::Pasted(tool)),
+            Err(e) => {
+                warn!(
+                    "clipboard paste for non-ASCII text failed ({e}); typing the \
+                     characters instead — they may arrive garbled"
+                );
+            }
+        }
+    }
     match inj.inject(text) {
         Ok(()) => Ok(InjectOutcome::Typed(match inj {
             #[cfg(feature = "enigo-backend")]
@@ -591,6 +668,15 @@ pub fn warm_backend() -> Result<&'static str> {
     }
 }
 
+impl Injector {
+    /// True when this backend sends synthetic characters (as opposed to
+    /// leaving the text on the clipboard for the user).
+    #[must_use]
+    pub fn can_type_chars(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
 /// Run a typing tool and report whether it typed. A non-zero exit is an
 /// error, never a success: `ydotool` without `ydotoold`, `xdotool` with an
 /// unreachable `DISPLAY` and `wtype` without the virtual-keyboard protocol
@@ -654,7 +740,27 @@ fn which(tool: &str) -> Option<std::path::PathBuf> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::inject_subprocess;
+    use super::{inject_subprocess, needs_clipboard_paste, paste_shortcut};
+
+    /// Only non-ASCII text takes the clipboard route; ASCII keeps the
+    /// (faster, clipboard-free) typing path everywhere.
+    #[test]
+    fn non_ascii_text_needs_clipboard_paste() {
+        assert!(!needs_clipboard_paste("hello world"));
+        assert!(!needs_clipboard_paste("punctuation, digits 123 - ok?"));
+        assert!(needs_clipboard_paste("你好世界"));
+        assert!(needs_clipboard_paste("hello 你好"));
+        assert!(needs_clipboard_paste("café"));
+        // A typographic dash counts as non-ASCII as well.
+        assert!(needs_clipboard_paste("a — b"));
+    }
+
+    /// Terminals rebind plain Ctrl+V, so they get the shift variant.
+    #[test]
+    fn paste_shortcut_differs_for_terminals() {
+        assert_eq!(paste_shortcut(false), "ctrl+v");
+        assert_eq!(paste_shortcut(true), "ctrl+shift+v");
+    }
 
     #[test]
     fn a_typing_tool_that_exits_zero_is_success() {
