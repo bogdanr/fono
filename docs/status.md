@@ -1,6 +1,35 @@
 # Fono — Project Status
 Last updated: 2026-12-01
 
+## 2026-12-01 — Gemini voice moves to `gemini-3.8-flash-tts`
+
+Google's docs list `gemini-3.8-flash-tts` as the current model and say it
+replaces `gemini-3.1-flash-tts-preview`. There is no `latest` alias for TTS
+models (checked against the live model list).
+
+- Catalogue default TTS model for `gemini` is now `gemini-3.8-flash-tts`.
+- The one-shot `generateContent` call on 3.8 returns `audio/wav` (RIFF, 24 kHz
+  mono int16, with a trailing chunk after `data`), not raw PCM.
+  `crates/fono-tts/src/gemini.rs` unwraps it; without that the header plays as
+  a click. The streaming call still returns raw `audio/l16` and now arrives in
+  many small chunks (110 for one sentence) where 3.1 sent one.
+- Setup uses every saved key that works. The terminal wizard tests them all
+  and proposes one setup (`Picks::best_of` in `crates/fono/src/wizard.rs`):
+  the first provider that transcribes, free services first; cleanup from
+  another key when that provider has none; the voice from the best-ranked
+  key. It shows the three choices and asks once.
+- `TTS_PREFERENCE` in `crates/fono-core/src/provider_catalog.rs` is the voice
+  order: Gemini, Cartesia, ElevenLabs, OpenAI, OpenRouter, Deepgram, Groq,
+  Speechmatics. A hand-written list, no scores.
+- `connect_provider` moves the voice to a newly connected provider only when
+  it ranks higher than the cloud voice in use. The welcome screen also moves
+  the voice to the best saved key that tests as working.
+- Decided against, for now: dropping English-only voices by the user's
+  languages, and trying a second cloud voice before the local one on failure.
+- Not tested by hand: the wizard prompt and the welcome screen with several
+  keys. Workspace clippy does not pass on this machine's Rust 1.100 (the
+  repo pins 1.88); the errors are in code this change did not touch.
+
 ## 2026-11-24 — Coding agents wait their turn
 
 Agents interleaved: the daemon's speak lock covered one playback, so agent B

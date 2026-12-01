@@ -22,18 +22,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agent to mute it or to bring the voice back. New agents start on Speak only,
   so an agent no longer opens the microphone unless you ask for that.
 - **`fono agent-setup` now supports OpenCode, Goose and Crush.**
+- **Herdr shows which agent is speaking or listening.** Inside Herdr, the
+  agent using the voice gets a 🔊 or 🎤 before its name in the sidebar for as
+  long as it lasts.
 - **Coding agents wait their turn.** An agent that asked a question keeps the
   floor until your answer is captured, so another agent no longer starts
   talking while the microphone is open. After one agent speaks, a different
   agent waits until 60 seconds have passed in silence, which can look like a
   stalled agent. Agents can mark a progress update as `importance: "status"`;
   those are skipped, not queued, while another agent is talking.
-- **Herdr shows which agent is speaking or listening.** Inside Herdr, the
-  agent using the voice gets a 🔊 or 🎤 before its name in the sidebar for as
-  long as it lasts.
 
 ### Changed
 
+- **Setup uses all your saved API keys, not only the first.** `fono setup`
+  used to find one working key, usually Groq, and configure everything from
+  it. It now tests every saved key and proposes one setup: speech-to-text,
+  cleanup and the voice each from the best key for the job. With Groq and
+  Gemini keys, dictation runs on Groq and replies are spoken by Gemini, which
+  speaks 130+ languages where Groq's voice speaks English only.
+- **Adding a key no longer replaces a better voice.** Connecting a provider
+  moves the voice to it only when its voice ranks higher than the one in use.
+  The order is Gemini, Cartesia, ElevenLabs, OpenAI, OpenRouter, Deepgram,
+  Groq, Speechmatics.
+- **The Gemini voice uses Google's current model.** The default moves from
+  `gemini-3.1-flash-tts-preview` to `gemini-3.8-flash-tts`, which replaces it.
+  If your config names a TTS model, it is left alone.
 - **Switching MCP off silences agents at once.** `fono use mcp-server off` (or
   the tray checkbox) used to apply only to agent sessions started afterwards.
   It now stops speech, listening and screen capture in sessions that are
@@ -48,16 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before, Fono registers itself the next time it starts. A window manager
   with no autostart runner (plain i3, for example) ignores autostart entries:
   start Fono from its own config there.
-- **"Start Fono on login" now starts Fono on login.** The tray checkbox only
-  saved a setting; nothing registered Fono with the session. It now writes an
-  XDG autostart entry on Linux, the Run registry value on Windows and the
-  LaunchAgent on macOS, and removes them when unticked. If you had ticked it
-  before, Fono registers itself the next time it starts. A window manager
-  with no autostart runner (plain i3, for example) ignores autostart entries:
-  start Fono from its own config there.
 - **Codex setup now works.** `fono agent-setup codex` wrote a file Codex never
   reads and reported success. It now adds Fono to Codex's `config.toml`,
   honours `CODEX_HOME`, and keeps your comments and other settings.
+
 - **A cloud outage no longer loses a dictation or silences a reply.** When a
   cloud speech-to-text or text-to-speech request fails (rate limit, server
   error, network, timeout, rejected key), Fono redoes it with a local model

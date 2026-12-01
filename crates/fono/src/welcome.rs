@@ -321,9 +321,23 @@ impl Welcome {
         let path = self.paths.config_file();
         let mut config = Config::load(&path).map_err(|e| format!("{e:#}"))?;
         crate::wizard::connect_provider(&mut config, entry);
+        // Other saved keys that work may hold a better voice than this one.
+        let secrets = self.secrets();
+        let mut voice = None;
+        for p in offered().into_iter().filter(|p| p.id != entry.id) {
+            let Some(key) = secrets.resolve(p.key_env) else { continue };
+            if matches!(self.probe(p.key_env, &key).await, KeyReachability::Valid)
+                && crate::wizard::prefer_voice(&mut config, p)
+            {
+                voice = Some(p.display_name);
+            }
+        }
         config.save(&path).map_err(|e| format!("save config: {e:#}"))?;
         self.stop_watch();
-        let msg = format!("{} is connected.", entry.display_name);
+        let msg = voice.map_or_else(
+            || format!("{} is connected.", entry.display_name),
+            |v| format!("{} is connected. Replies are spoken with {v}.", entry.display_name),
+        );
         self.set_progress(entry.id, "connected", &msg);
         self.reload().await;
         Ok(())

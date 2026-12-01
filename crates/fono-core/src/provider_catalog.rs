@@ -691,7 +691,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
         tts: Some(TtsDefaults {
             // Native Gemini TTS model (`:generateContent` with an AUDIO
             // response modality). 24 kHz mono PCM out.
-            model: "gemini-3.1-flash-tts-preview",
+            model: "gemini-3.8-flash-tts",
             // `Kore` (firm, female) is Google's documented default prebuilt
             // voice.
             default_voice: "Kore",
@@ -715,7 +715,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             runtime_probe: false,
             // The 30 prebuilt voices are a fixed set with no listing API.
             discovery: None,
-            // Gemini TTS is multilingual (40+ languages incl. Romanian) and
+            // Gemini TTS is multilingual (130+ languages incl. Romanian) and
             // auto-detects the spoken language from the text.
             english_only: false,
         }),
@@ -1110,6 +1110,29 @@ pub fn find(id: &str) -> Option<&'static CloudProvider> {
     CLOUD_PROVIDERS.iter().find(|p| p.id == id)
 }
 
+/// Cloud voices, best first. Setup picks the first one whose key works, and
+/// a newly connected provider takes over the voice only when it comes
+/// earlier here than the one in use. Services with an ongoing free tier that
+/// speak many languages lead; English-only voices come last. Allowances and
+/// language lists were read from each provider's own pages on 2026-12-01.
+pub const TTS_PREFERENCE: &[&str] = &[
+    "gemini",
+    "cartesia",
+    "elevenlabs",
+    "openai",
+    "openrouter",
+    "deepgram",
+    "groq",
+    "speechmatics",
+];
+
+/// Position of provider `id` in [`TTS_PREFERENCE`]; lower is better.
+/// Anything not listed ranks after everything that is.
+#[must_use]
+pub fn tts_rank(id: &str) -> usize {
+    TTS_PREFERENCE.iter().position(|p| *p == id).unwrap_or(TTS_PREFERENCE.len())
+}
+
 /// Look up the first catalogue entry whose `key_env` matches `key_env`.
 /// Providers that share an API-key env var (e.g. OpenAI's polish + STT)
 /// resolve to the same key regardless, so the first match's validation
@@ -1184,6 +1207,17 @@ pub fn claude_takes_sampling(model: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_cloud_voice_has_a_place_in_the_preference_order() {
+        for p in CLOUD_PROVIDERS.iter().filter(|p| p.tts.is_some()) {
+            assert!(TTS_PREFERENCE.contains(&p.id), "{} is missing from TTS_PREFERENCE", p.id);
+        }
+        for id in TTS_PREFERENCE {
+            assert!(find(id).is_some_and(|p| p.tts.is_some()), "{id} has no voice");
+        }
+        assert!(tts_rank("gemini") < tts_rank("groq"));
+    }
+
     use super::*;
     use crate::config::TtsBackend;
     use crate::providers::{

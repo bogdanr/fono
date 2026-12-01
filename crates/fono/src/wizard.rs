@@ -38,7 +38,7 @@ use fono_core::config::{
 use fono_core::hwcheck::{HardwareSnapshot, HostGpu, LocalTier};
 use fono_core::locale::detect_user_languages_ranked;
 use fono_core::provider_catalog::{
-    CloudProvider, KeyValidation, WebSearchSupport, CLOUD_PROVIDERS,
+    tts_rank, CloudProvider, KeyValidation, WebSearchSupport, CLOUD_PROVIDERS,
 };
 use fono_core::providers::{
     configured_tts_backends, parse_llm_backend, parse_stt_backend, parse_tts_backend,
@@ -85,8 +85,9 @@ pub async fn run(paths: &Paths) -> Result<()> {
     // free services, a key the user already has, this computer, and the
     // rest of the catalogue.
     let path_choice = match pick_start(&theme, &mut secrets, tier, &snap).await? {
-        Start::Provider(entry) => {
-            configure_cloud_with(&theme, &mut config, &snap, entry)?;
+        Start::Provider(picks) => {
+            configure_cloud_with(&theme, &mut config, &snap, picks.primary)?;
+            picks.apply_extras(&mut config);
             None
         }
         Start::Path(p) => Some(p),
@@ -475,12 +476,17 @@ pub fn apply_primary_provider(config: &mut Config, entry: &CloudProvider) {
 /// and leaves the assistant alone: the assistant stays opt-in, so
 /// connecting a provider for dictation must not switch it on.
 ///
+/// The voice moves to `entry` only when it is a better one than the cloud
+/// voice already in use ([`voice_outranks`]), so adding a key for dictation
+/// does not replace a good voice with a worse one.
+///
 /// One exception: when Fono offers itself as a conversation agent over
 /// Wyoming (a Home Assistant server) and no assistant is set up yet, the
 /// first provider that can run one becomes the assistant. A server has no
 /// other use for the key, and without it the conversation agent is missing.
 pub fn connect_provider(config: &mut Config, entry: &CloudProvider) {
     let before = config.clone();
+    let takes_voice = is_tts_wired(entry) && voice_outranks(&before, entry);
     apply_primary_provider(config, entry);
     if is_stt_wired(entry) {
         config.stt.local = before.stt.local;
@@ -494,7 +500,7 @@ pub fn connect_provider(config: &mut Config, entry: &CloudProvider) {
     } else {
         config.polish = before.polish;
     }
-    if !is_tts_wired(entry) {
+    if !takes_voice {
         config.tts = before.tts;
     }
     config.assistant = before.assistant;
@@ -506,6 +512,89 @@ pub fn connect_provider(config: &mut Config, entry: &CloudProvider) {
             config.assistant.backend = backend;
             config.assistant.cloud =
                 LlmCloud { api_key_ref: entry.key_env.into(), model: String::new() };
+        }
+    }
+}
+
+/// Whether `entry`'s voice should replace the one `config` uses: always when
+/// that is not a cloud voice (none, local, a Wyoming server), otherwise only
+/// when `entry` comes earlier in
+/// [`fono_core::provider_catalog::TTS_PREFERENCE`].
+fn voice_outranks(config: &Config, entry: &CloudProvider) -> bool {
+    let current = fono_core::providers::tts_backend_str(&config.tts.backend);
+    fono_core::provider_catalog::find(current)
+        .is_none_or(|_| tts_rank(entry.id) < tts_rank(current))
+}
+
+/// Move the voice to `entry` if it has one and it is better than the one in
+/// use. Returns whether it moved.
+pub fn prefer_voice(config: &mut Config, entry: &CloudProvider) -> bool {
+    let moves = is_tts_wired(entry) && voice_outranks(config, entry);
+    if moves {
+        apply_secondary_tts(config, entry);
+    }
+    moves
+}
+
+/// Which providers setup uses. `primary` fills every capability it covers;
+/// `polish` and `tts` name a different provider for that one capability.
+#[derive(Debug, Clone, Copy)]
+pub struct Picks {
+    pub primary: &'static CloudProvider,
+    pub polish: Option<&'static CloudProvider>,
+    pub tts: Option<&'static CloudProvider>,
+}
+
+impl Picks {
+    /// One provider for everything it covers.
+    #[must_use]
+    pub const fn only(primary: &'static CloudProvider) -> Self {
+        Self { primary, polish: None, tts: None }
+    }
+
+    /// The best setup from providers whose keys work, given in order of
+    /// preference: the first that transcribes is the primary, the first
+    /// that cleans up text does that when the primary cannot, and the voice
+    /// is the best-ranked one. `None` when none of them transcribes.
+    #[must_use]
+    pub fn best_of(working: &[&'static CloudProvider]) -> Option<Self> {
+        let primary = working.iter().copied().find(|p| is_stt_wired(p))?;
+        let polish = (!is_polish_wired(primary))
+            .then(|| working.iter().copied().find(|p| is_polish_wired(p)))
+            .flatten();
+        let tts = working
+            .iter()
+            .copied()
+            .filter(|p| is_tts_wired(p))
+            .min_by_key(|p| tts_rank(p.id))
+            .filter(|p| p.id != primary.id);
+        Some(Self { primary, polish, tts })
+    }
+
+    /// Every provider used, without repeats.
+    fn providers(&self) -> Vec<&'static CloudProvider> {
+        let mut all = vec![self.primary];
+        for p in [self.polish, self.tts].into_iter().flatten() {
+            if !all.iter().any(|a| a.id == p.id) {
+                all.push(p);
+            }
+        }
+        all
+    }
+
+    /// Point cleanup and the voice at their own providers, after the
+    /// primary has been applied.
+    pub fn apply_extras(&self, config: &mut Config) {
+        if let Some((p, def)) = self.polish.and_then(|p| Some((p, p.polish?))) {
+            if let Some(backend) = parse_llm_backend(p.id) {
+                config.polish.enabled = true;
+                config.polish.backend = backend;
+                config.polish.cloud =
+                    LlmCloud { api_key_ref: p.key_env.into(), model: def.model.into() };
+            }
+        }
+        if let Some(t) = self.tts {
+            apply_secondary_tts(config, t);
         }
     }
 }
@@ -1014,8 +1103,8 @@ fn print_hw_summary(snap: &HardwareSnapshot, tier: LocalTier) {
 
 /// Outcome of the wizard's first question.
 enum Start {
-    /// A provider whose key is now in `secrets`.
-    Provider(&'static CloudProvider),
+    /// Providers whose keys are now in `secrets`.
+    Provider(Picks),
     /// Fall through to the existing local / full-catalogue / customise flow.
     Path(PathChoice),
 }
@@ -1087,8 +1176,8 @@ async fn pick_start(
     tier: LocalTier,
     snap: &HardwareSnapshot,
 ) -> Result<Start> {
-    if let Some(entry) = reuse_saved_key(theme, secrets).await {
-        return Ok(Start::Provider(entry));
+    if let Some(picks) = reuse_saved_keys(theme, secrets).await {
+        return Ok(Start::Provider(picks));
     }
     if tier == LocalTier::Unsuitable {
         if let Err(reason) = snap.suitability() {
@@ -1119,16 +1208,16 @@ async fn pick_start(
             StartChoice::Free(entry) => {
                 if secrets.has_in_file(entry.key_env) {
                     println!("  reusing the saved {} key", entry.display_name);
-                    return Ok(Start::Provider(entry));
+                    return Ok(Start::Provider(Picks::only(entry)));
                 }
                 print_key_page_steps(entry);
                 if let Some(found) = paste_key(theme, secrets, Some(entry)).await? {
-                    return Ok(Start::Provider(found));
+                    return Ok(Start::Provider(Picks::only(found)));
                 }
             }
             StartChoice::Paste => {
                 if let Some(found) = paste_key(theme, secrets, None).await? {
-                    return Ok(Start::Provider(found));
+                    return Ok(Start::Provider(Picks::only(found)));
                 }
             }
             StartChoice::Local => {
@@ -1147,51 +1236,58 @@ async fn pick_start(
     }
 }
 
-/// Offer a saved key that still works, so a reinstall or a second run
-/// never makes the user create a new one. Tests every saved or
-/// environment key for a service that can run dictation; free services
-/// are offered first. A key found only in the environment is copied to
-/// `secrets.toml` when accepted, so the daemon finds it without the
-/// variable.
-async fn reuse_saved_key(
-    theme: &ColorfulTheme,
-    secrets: &mut Secrets,
-) -> Option<&'static CloudProvider> {
+/// Offer the saved keys that still work, so a reinstall or a second run
+/// never makes the user create a new one. Tests every saved or environment
+/// key and proposes one setup from all that work ([`Picks::best_of`]); free
+/// services are preferred for dictation. Keys found only in the environment
+/// are copied to `secrets.toml` when accepted, so the daemon finds them
+/// without the variable.
+async fn reuse_saved_keys(theme: &ColorfulTheme, secrets: &mut Secrets) -> Option<Picks> {
+    use crate::key_probe::KeyReachability::{Unexpected, Valid};
     let free = fono_core::onboarding::free_dictation_providers();
     let mut candidates: Vec<&'static CloudProvider> = CLOUD_PROVIDERS
         .iter()
-        .filter(|p| is_stt_wired(p) && secrets.resolve(p.key_env).is_some())
+        .filter(|p| is_primary_candidate(p) && secrets.resolve(p.key_env).is_some())
         .collect();
-    if candidates.is_empty() {
+    if !candidates.iter().any(|p| is_stt_wired(p)) {
         return None;
     }
     candidates.sort_by_key(|p| !free.iter().any(|f| f.id == p.id));
     println!("  Checking the API keys already on this computer…");
     let envs: Vec<String> = candidates.iter().map(|p| p.key_env.to_string()).collect();
     let results = crate::key_probe::probe_keys(&envs, secrets).await;
-    let entry = candidates.into_iter().find(|p| {
-        matches!(
-            results.get(p.key_env),
-            Some(
-                crate::key_probe::KeyReachability::Valid
-                    | crate::key_probe::KeyReachability::Unexpected(_)
-            )
-        )
-    })?;
-    let use_it = Confirm::with_theme(theme)
-        .with_prompt(format!("Your saved {} key works. Use it?", entry.display_name))
-        .default(true)
-        .interact()
-        .unwrap_or(false);
+    candidates.retain(|p| matches!(results.get(p.key_env), Some(Valid | Unexpected(_))));
+    let picks = Picks::best_of(&candidates)?;
+    let prompt = if picks.polish.is_none() && picks.tts.is_none() {
+        format!("Your saved {} key works. Use it?", picks.primary.display_name)
+    } else {
+        let name = |p: Option<&CloudProvider>| p.map_or("this computer", |p| p.display_name);
+        let own = |wired: bool| wired.then_some(picks.primary);
+        println!("  Your saved keys work. Fono would use:");
+        println!("    Speech-to-text  {}", picks.primary.display_name);
+        println!(
+            "    Cleanup         {}",
+            name(picks.polish.or_else(|| own(is_polish_wired(picks.primary))))
+        );
+        println!(
+            "    Voice           {}",
+            name(picks.tts.or_else(|| own(is_tts_wired(picks.primary))))
+        );
+        "Use this setup?".to_string()
+    };
+    let use_it =
+        Confirm::with_theme(theme).with_prompt(prompt).default(true).interact().unwrap_or(false);
     if !use_it {
         return None;
     }
-    if !secrets.has_in_file(entry.key_env) {
-        if let Some(value) = secrets.resolve(entry.key_env) {
-            secrets.insert(entry.key_env, value);
+    for p in picks.providers() {
+        if !secrets.has_in_file(p.key_env) {
+            if let Some(value) = secrets.resolve(p.key_env) {
+                secrets.insert(p.key_env, value);
+            }
         }
     }
-    Some(entry)
+    Some(picks)
 }
 
 /// The three steps for a service whose key is created on its own page,
@@ -2896,6 +2992,48 @@ mod tests {
     /// The first question lists every free service, then "I have a key",
     /// this computer and "Other", and starts on the recommended free
     /// service unless the hardware handles local models well.
+    fn cat(id: &str) -> &'static CloudProvider {
+        fono_core::provider_catalog::find(id).unwrap()
+    }
+
+    #[test]
+    fn setup_takes_the_best_voice_from_all_working_keys() {
+        let picks = Picks::best_of(&[cat("groq"), cat("gemini"), cat("anthropic")]).unwrap();
+        assert_eq!(picks.primary.id, "groq");
+        assert!(picks.polish.is_none(), "Groq cleans up text itself");
+        assert_eq!(picks.tts.map(|p| p.id), Some("gemini"));
+
+        let mut cfg = Config::default();
+        apply_primary_provider(&mut cfg, picks.primary);
+        picks.apply_extras(&mut cfg);
+        assert_eq!(cfg.stt.backend, SttBackend::Groq);
+        assert_eq!(cfg.polish.backend, LlmBackend::Groq);
+        assert_eq!(cfg.tts.backend, TtsBackend::Gemini);
+        assert_eq!(cfg.tts.cloud.as_ref().map(|c| c.api_key_ref.as_str()), Some("GEMINI_API_KEY"));
+    }
+
+    #[test]
+    fn setup_borrows_cleanup_when_the_speech_provider_has_none() {
+        let picks = Picks::best_of(&[cat("deepgram"), cat("cerebras")]).unwrap();
+        assert_eq!(picks.primary.id, "deepgram");
+        assert_eq!(picks.polish.map(|p| p.id), Some("cerebras"));
+        assert!(picks.tts.is_none(), "Deepgram is the only voice here");
+        assert!(Picks::best_of(&[cat("anthropic"), cat("cerebras")]).is_none());
+    }
+
+    #[test]
+    fn a_new_key_takes_the_voice_only_when_it_is_better() {
+        let mut cfg = Config::default();
+        connect_provider(&mut cfg, cat("groq"));
+        assert_eq!(cfg.tts.backend, TtsBackend::Groq, "any cloud voice beats none");
+        connect_provider(&mut cfg, cat("gemini"));
+        assert_eq!(cfg.tts.backend, TtsBackend::Gemini);
+        connect_provider(&mut cfg, cat("groq"));
+        assert_eq!(cfg.tts.backend, TtsBackend::Gemini, "Groq must not take the voice back");
+        assert_eq!(cfg.tts.voice, "Kore");
+        assert_eq!(cfg.stt.backend, SttBackend::Groq, "dictation still moves");
+    }
+
     #[test]
     fn start_choices_follow_welcome_screen_order() {
         let free = fono_core::onboarding::free_dictation_providers();

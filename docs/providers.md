@@ -553,11 +553,11 @@ Live use the native `generateContent` / `BidiGenerateContent` surfaces
 (`x-goog-api-key: <key>`).
 
 **TTS.** `[tts] backend = "gemini"` uses the native
-`gemini-3.1-flash-tts-preview` model (`generateContent` with
+`gemini-3.8-flash-tts` model (`generateContent` with
 `responseModalities: ["AUDIO"]`), returning 24 kHz mono PCM. There are 30
 prebuilt voices (`Kore`, `Puck`, `Charon`, …); Fono curates a gender-balanced
 subset of ten into the positional voice palette (`fono voices`), default
-`Kore`. Gemini TTS is multilingual (40+ languages incl. Romanian) and
+`Kore`. Gemini TTS is multilingual (130+ languages incl. Romanian) and
 auto-detects the spoken language from the text, so it is **not** wrapped by the
 English-only local fallback.
 
@@ -687,7 +687,7 @@ on the daemon's next start.
 | Deepgram      | cloud HTTP | `aura-2-thalia-en`  | `https://api.deepgram.com/v1/speak`                    | `Authorization: Token <k>`   |
 | Speechmatics  | cloud HTTP | preview (voice in URL) | `https://preview.tts.speechmatics.com/generate/<voice>` | `Authorization: Bearer <k>`  |
 | ElevenLabs    | cloud HTTP | `eleven_v3` (voice in URL) | `https://api.elevenlabs.io/v1/text-to-speech/<voice>` | `xi-api-key: <k>`            |
-| Gemini        | cloud HTTP | `gemini-3.1-flash-tts-preview` (voice in body) | `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` | `x-goog-api-key: <k>` |
+| Gemini        | cloud HTTP | `gemini-3.8-flash-tts` (voice in body) | `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` | `x-goog-api-key: <k>` |
 
 `CARTESIA_API_KEY` and `DEEPGRAM_API_KEY` may already be in
 `secrets.toml` from STT usage — the assistant reuses them, so flipping
@@ -890,10 +890,12 @@ with the `x-goog-api-key: <GEMINI_API_KEY>` header and a body of
 "responseModalities":["AUDIO"], "speechConfig":{"voiceConfig":{
 "prebuiltVoiceConfig":{"voiceName":"Kore"}}}}}`. The **voice is a body
 field** (`voiceName`), and the catalogue default model is
-`gemini-3.1-flash-tts-preview`. The response carries base64 raw signed
-16-bit little-endian PCM in `candidates[0].content.parts[0].inlineData`;
-the companion `mimeType` (`audio/L16;codec=pcm;rate=24000`) is parsed for
-the sample rate, defaulting to 24 kHz.
+`gemini-3.8-flash-tts`. The response carries base64 signed
+16-bit little-endian PCM in `candidates[0].content.parts[0].inlineData`.
+The streaming call sends it raw, and the companion `mimeType`
+(`audio/L16;codec=pcm;rate=24000`) is parsed for the sample rate, defaulting
+to 24 kHz. The one-shot call wraps it in a WAV container (`audio/wav`), which
+Fono unwraps.
 
 There are 30 prebuilt voices (`Kore`, `Puck`, `Charon`, `Aoede`,
 `Fenrir`, …); Fono curates a gender-balanced subset of ten into the

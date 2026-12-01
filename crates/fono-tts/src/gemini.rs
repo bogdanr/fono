@@ -16,14 +16,17 @@
 //!           "prebuiltVoiceConfig": { "voiceName": "Kore" } } } } }
 //!     ```
 //!   response: `candidates[0].content.parts[0].inlineData.data` is base64
-//!     raw int16 LE mono PCM. The companion `mimeType` is
-//!     `audio/L16;codec=pcm;rate=24000`; we parse the `rate=` field and fall
-//!     back to 24 kHz (the documented default for the prebuilt voices).
+//!     int16 LE mono PCM. The streaming call sends it raw, with a `mimeType`
+//!     of `audio/L16;codec=pcm;rate=24000`; we parse the `rate=` field and
+//!     fall back to 24 kHz (the documented default for the prebuilt voices).
+//!     The one-shot call wraps the same PCM in a RIFF/WAVE container
+//!     (`audio/wav`, observed on `gemini-3.8-flash-tts`, 2026-12-01; older
+//!     models sent raw PCM there too), so that path unwraps it first.
 //!
 //! The voice is selected by `voiceName` (one of the 30 prebuilt voices —
 //! `Kore`, `Puck`, `Charon`, …); the catalogue exposes a curated, gendered
 //! subset as the palette. A per-call `voice` hint overrides the configured
-//! voice. Gemini TTS is multilingual (40+ languages incl. Romanian) and
+//! voice. Gemini TTS is multilingual (130+ languages incl. Romanian) and
 //! auto-detects the spoken language from the text, so no `lang` is sent.
 //!
 //! The model id default lives in the catalogue
@@ -215,9 +218,38 @@ fn parse_rate(mime_type: &str) -> u32 {
         .unwrap_or(NATIVE_RATE)
 }
 
+/// If `bytes` is a RIFF/WAVE container, return its PCM payload and the
+/// sample rate from its `fmt ` chunk. `None` for anything else, which the
+/// caller treats as raw PCM. Other chunks (`LIST`, …) are skipped, and a
+/// `data` size larger than the buffer is clamped.
+fn wav_pcm(bytes: &[u8]) -> Option<(&[u8], u32)> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let (mut cursor, mut rate) = (12_usize, NATIVE_RATE);
+    while cursor + 8 <= bytes.len() {
+        let size = u32::from_le_bytes(bytes[cursor + 4..cursor + 8].try_into().ok()?) as usize;
+        let start = cursor + 8;
+        match &bytes[cursor..cursor + 4] {
+            b"fmt " if start + 8 <= bytes.len() => {
+                rate = u32::from_le_bytes(bytes[start + 4..start + 8].try_into().ok()?);
+            }
+            b"data" => {
+                return Some((&bytes[start..start.saturating_add(size).min(bytes.len())], rate))
+            }
+            _ => {}
+        }
+        // Chunks are word-aligned.
+        cursor = start.saturating_add(size + (size & 1));
+    }
+    None
+}
+
 fn pcm_i16_le_to_f32(bytes: &[u8]) -> Vec<f32> {
     bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32767.0)
         .collect()
 }
@@ -336,8 +368,8 @@ impl TextToSpeech for GeminiTts {
         let (b64, rate) = first_audio_part(&parsed)
             .ok_or_else(|| anyhow!("gemini TTS response contained no audio part"))?;
         let bytes = BASE64_STANDARD.decode(b64).context("decoding gemini TTS base64 audio")?;
-        let pcm = pcm_i16_le_to_f32(&bytes);
-        Ok(TtsAudio { pcm, sample_rate: rate })
+        let (payload, rate) = wav_pcm(&bytes).unwrap_or((&bytes, rate));
+        Ok(TtsAudio { pcm: pcm_i16_le_to_f32(payload), sample_rate: rate })
     }
 
     async fn prewarm(&self) -> Result<()> {
@@ -490,10 +522,10 @@ mod tests {
 
     #[test]
     fn endpoint_targets_generate_content() {
-        let c = GeminiTts::new("k", Some("gemini-3.1-flash-tts-preview".into()), None);
+        let c = GeminiTts::new("k", Some("gemini-3.8-flash-tts".into()), None);
         assert_eq!(
             c.endpoint(),
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent"
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent"
         );
     }
 
@@ -520,6 +552,16 @@ mod tests {
         let (data, rate) = first_audio_part(&parsed).expect("audio part");
         assert_eq!(data, "AAECAw==");
         assert_eq!(rate, 24_000);
+    }
+
+    #[test]
+    fn wav_pcm_unwraps_a_container_and_leaves_raw_pcm_alone() {
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend_from_slice(&16_000_u32.to_le_bytes());
+        wav.extend_from_slice(&[0; 8]);
+        wav.extend_from_slice(b"LIST\x03\0\0\0abc\0data\x04\0\0\0\x01\x02\x03\x04LIST");
+        assert_eq!(wav_pcm(&wav), Some((&[1_u8, 2, 3, 4][..], 16_000)));
+        assert_eq!(wav_pcm(&[0x05, 0x00, 0x02, 0x00]), None);
     }
 
     #[test]
@@ -554,10 +596,10 @@ mod tests {
 
     #[test]
     fn stream_endpoint_targets_stream_generate_content_sse() {
-        let c = GeminiTts::new("k", Some("gemini-3.1-flash-tts-preview".into()), None);
+        let c = GeminiTts::new("k", Some("gemini-3.8-flash-tts".into()), None);
         assert_eq!(
             c.stream_endpoint(),
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:streamGenerateContent?alt=sse"
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:streamGenerateContent?alt=sse"
         );
     }
 
