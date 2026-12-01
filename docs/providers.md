@@ -642,7 +642,13 @@ of their own (e.g. an Anthropic-only setup: STT + LLM, no TTS) usable
 end-to-end. `fono doctor` reports this as an informational line, not a
 warning.
 
-**Local engines.** The default binaries bundle three on-device TTS engines,
+**Local engines.** Mandarin is not covered by the bundled list below: Piper's
+Chinese voice (`zh_CN-chaowen-medium`) takes pinyin syllables as model input,
+and Fono's local front end produces espeak-ng IPA, so selecting it reports an
+error instead of synthesising noise. Use a cloud TTS backend for Chinese until
+a pinyin front end ships.
+
+The default binaries bundle three on-device TTS engines,
 selected via `[tts.local].engine` (`auto` | `piper` | `kokoro` | `supertonic`):
 **Kokoro** (highest-quality English, six voices on one shared model), **Piper**
 (42 voices across 38 languages), and **Supertonic** (opt-in: one shared pack

@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Local Mandarin voices now say why they cannot speak, instead of
+  producing noise.** Piper's Chinese voices (`zh_CN-chaowen-medium`) take
+  pinyin syllables plus tone digits as model input, while Fono's local Piper
+  front end feeds espeak-ng IPA: every phoneme was dropped and the result
+  sounded like gibberish. Fono now refuses those voices with a message naming
+  the cause and pointing at a cloud TTS backend for Chinese. Driving them
+  properly needs a pinyin front end, which is not built yet.
+
 - **Assistant replies and `fono speak` play audio again on Ubuntu 24.04's
   PipeWire.** Fono started `pw-play` with `--raw`, but that flag exists only on
   newer PipeWire builds: 1.0.5 exits immediately with "unrecognized option", the

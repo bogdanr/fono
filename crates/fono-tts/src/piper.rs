@@ -83,6 +83,27 @@ impl Default for InferenceConfig {
 }
 
 impl PiperConfig {
+    /// True when this voice's phoneme vocabulary is Mandarin **pinyin
+    /// syllables** rather than IPA.
+    ///
+    /// Piper's Chinese voices (`zh_CN-*`, e.g. `zh_CN-chaowen-medium`) are
+    /// trained on pinyin: their map keys are syllables like `ai` / `an` / `ch`
+    /// plus tone digits `1`–`5`, all ASCII. IPA voices carry non-ASCII symbols
+    /// (`ˈ`, `ə`, `ʃ`, …), so "every single-character key is ASCII, and at
+    /// least one tone digit is present" separates the two.
+    pub fn is_pinyin_vocabulary(&self) -> bool {
+        // Positive evidence rather than "no IPA symbols": the real Mandarin
+        // voices also carry `Ø` and CJK punctuation in their map, so looking
+        // for an absence of non-ASCII keys misclassifies them.
+        const PINYIN_SYLLABLES: [&str; 10] =
+            ["zh", "ch", "sh", "ang", "eng", "ong", "ai", "ei", "ao", "ou"];
+        let has_syllable = PINYIN_SYLLABLES.iter().any(|s| self.phoneme_id_map.contains_key(*s));
+        let has_tone_digits = (1..=5).all(|d| self.phoneme_id_map.contains_key(&d.to_string()));
+        has_syllable && has_tone_digits
+    }
+}
+
+impl PiperConfig {
     /// Parse a voice's `.onnx.json` sidecar.
     pub fn from_json(bytes: &[u8]) -> Result<Self> {
         serde_json::from_slice(bytes).context("parse Piper .onnx.json sidecar")
@@ -179,6 +200,19 @@ impl PiperVoice {
 
     /// Full front half: `text` → IPA → Piper model input ids.
     pub fn text_to_ids(&self, text: &str) -> Result<Vec<i64>> {
+        // Reject here rather than in `new`: failing at load would take the whole
+        // local TTS backend down, and a user dictating in two languages still
+        // needs their other voices to work.
+        if self.config.is_pinyin_vocabulary() {
+            return Err(anyhow::anyhow!(
+                "this Piper voice ({:?}) takes Mandarin pinyin syllables \
+                 (ai/an/ch + tone digits), not IPA. Fono's Piper front end is espeak-ng \
+                 IPA for every voice, so every phoneme would be dropped and the audio \
+                 would be noise. Use a cloud TTS backend for Chinese, or a voice whose \
+                 phoneme map is IPA.",
+                self.config.espeak.voice
+            ));
+        }
         Ok(self.config.phoneme_ids(&self.phonemize(text)?))
     }
 }
@@ -342,6 +376,41 @@ mod tests {
         assert_eq!(c.espeak.voice, "ro");
         assert!((c.inference.noise_scale - 0.667).abs() < 1e-6);
         assert!((c.inference.length_scale - 1.0).abs() < 1e-6);
+    }
+
+    /// The real `zh_CN-chaowen-medium` vocabulary: pinyin syllables + tone
+    /// digits, no IPA. Fono cannot drive it (see `PiperVoice::new`).
+    #[test]
+    fn pinyin_vocabulary_is_detected() {
+        let json = r#"{ "audio": {"sample_rate": 22050}, "espeak": {"voice":"zh"},
+            "phoneme_id_map": {"_":[0],"^":[1],"$":[2]," ":[3],
+                "a":[4],"ai":[5],"an":[6],"ch":[7],"zh":[8],"ang":[9],"n":[10],"i":[11],
+                "1":[12],"2":[13],"3":[14],"4":[15],"5":[16]} }"#;
+        let c = PiperConfig::from_json(json.as_bytes()).unwrap();
+        assert!(c.is_pinyin_vocabulary(), "pinyin map must be recognised");
+    }
+
+    #[test]
+    fn ipa_vocabulary_is_not_flagged_as_pinyin() {
+        let json = r#"{ "audio": {"sample_rate": 22050}, "espeak": {"voice":"en"},
+            "phoneme_id_map": {"_":[0],"^":[1],"$":[2],"a":[3],"n":[4],"\u0259":[5],"\u02c8":[6]} }"#;
+        let c = PiperConfig::from_json(json.as_bytes()).unwrap();
+        assert!(!c.is_pinyin_vocabulary(), "IPA map must not be flagged");
+    }
+
+    #[test]
+    fn pinyin_voice_is_rejected_at_synthesis_instead_of_playing_noise() {
+        let json = r#"{ "audio": {"sample_rate": 22050}, "espeak": {"voice":"zh"},
+            "phoneme_id_map": {"_":[0],"^":[1],"$":[2],"a":[3],"ai":[4],"zh":[5],"ang":[6],
+                "1":[7],"2":[8],"3":[9],"4":[10],"5":[11]} }"#;
+        let c = PiperConfig::from_json(json.as_bytes()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        // Loading succeeds: the backend must stay usable for other languages.
+        let voice = PiperVoice::new(c, dir.path()).expect("pinyin voice still loads");
+        let err = voice.text_to_ids("你好").expect_err("pinyin voice must refuse to synthesise");
+        let msg = err.to_string();
+        assert!(msg.contains("pinyin"), "error must name the cause: {msg}");
+        assert!(msg.contains("cloud TTS"), "error must point somewhere useful: {msg}");
     }
 
     #[test]
