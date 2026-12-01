@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dictation now works on Ubuntu 24.04's PipeWire.** Fono passed the
+  `--raw` flag to `pw-cat` when capturing audio, but the `pw-cat` build
+  shipped in Ubuntu 24.04 (`pipewire-bin 1.0.5`) rejects that flag and
+  exits immediately, so recording captured zero audio and pressing the F7
+  / F8 hotkeys silently did nothing. Fono now detects whether the installed
+  `pw-cat` accepts `--raw` and only passes it when it does, falling back
+  to the bare flag set on older builds.
+
 ## [0.20.1] — 2026-11-07
 
 ### Fixed

@@ -48,3 +48,8 @@ secrets.toml
 # scripts/mac-remote.sh or scripts/win-remote.sh.
 .env.hosts.local
 
+# Local development folder (dev/). Everything under it is host-only
+# scratch — local test scripts (dev/scripts) and local dev notes
+# (dev/docs) — never committed or pushed upstream.
+/dev/
+

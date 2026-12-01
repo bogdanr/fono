@@ -429,12 +429,24 @@ fn spawn_pw_cat(target_rate: u32, source: Option<&str>) -> Result<Child> {
 /// source (see [`CaptureConfig::source`]) \u2014 `None` for the default.
 #[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
 fn pw_cat_args(rate_arg: &str, source: Option<&str>) -> Vec<String> {
+    pw_cat_args_raw(rate_arg, source, pw_cat_supports_raw_flag())
+}
+
+/// Build the `pw-cat` argument vector for a given verdict on whether the
+/// installed tool understands the `--raw` flag.
+///
+/// `--raw` forces bare s16le PCM on stdout. Newer PipeWire client tools
+/// (the build Fono is developed against) accept it and need it to avoid
+/// wrapping the stream in a container that Fono would mis-read as samples.
+/// Older builds (e.g. libpipewire 1.0.x on Ubuntu 24.04) do **not** accept
+/// `--raw` — they exit immediately with an "unrecognized option" error, so
+/// capture yields zero bytes and dictation silently does nothing. On those
+/// builds `pw-cat` already emits bare PCM on stdout without the flag, so the
+/// fix is to only pass it when the installed tool supports it.
+#[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
+fn pw_cat_args_raw(rate_arg: &str, source: Option<&str>, supports_raw: bool) -> Vec<String> {
     let mut args = vec![
         "--record".to_string(),
-        // `--raw` forces bare PCM on stdout. Without it pw-cat wraps
-        // the stream in a container and Fono mis-reads the framing
-        // bytes as samples — see the doc comment on `spawn_pw_cat`.
-        "--raw".to_string(),
         "--format=s16".to_string(),
         "--channels=1".to_string(),
         rate_arg.to_string(),
@@ -443,6 +455,9 @@ fn pw_cat_args(rate_arg: &str, source: Option<&str>) -> Vec<String> {
         // regardless of which backend ends up serving capture.
         "--latency=20ms".to_string(),
     ];
+    if supports_raw {
+        arg_first(&mut args, "--raw".to_string());
+    }
     // ADR 0012: the optional named source (the wake-while-speaking
     // AEC seam, `fono_aec_source_<pid>`) is inserted *before* the trailing
     // `-` output filename so pw-cat parses it as a `--target` option. Idle
@@ -452,6 +467,42 @@ fn pw_cat_args(rate_arg: &str, source: Option<&str>) -> Vec<String> {
     }
     args.push("-".to_string());
     args
+}
+
+/// Detect once whether the installed `pw-cat` accepts the `--raw` flag.
+///
+/// We probe `pw-cat --help` and scan its text: the option is present only on
+/// builds that support it. Cached with [`std::sync::OnceLock`] so the
+/// subprocess runs at most once per process. If the probe itself fails (no
+/// `pw-cat`), default to emitting `--raw` — the caller's fallback to `parec`
+/// already handles the "no pw-cat" case.
+#[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
+fn pw_cat_supports_raw_flag() -> bool {
+    use std::sync::OnceLock;
+    static CACHE: OnceLock<bool> = OnceLock::new();
+    *CACHE.get_or_init(|| {
+        match Command::new("pw-cat")
+            .arg("--help")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+        {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).contains("--raw"),
+            Err(_) => true,
+        }
+    })
+}
+
+/// Prepend `item` to `args` while preserving any existing order (used to
+/// keep `--raw` directly after `--record` for readability).
+#[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
+fn arg_first(args: &mut Vec<String>, item: String) {
+    if let Some(pos) = args.iter().position(|a| a == "--record") {
+        args.insert(pos + 1, item);
+    } else {
+        args.insert(0, item);
+    }
 }
 
 #[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
@@ -756,11 +807,15 @@ mod tests {
     /// is sample counts that are no longer multiples of the 20 ms frame
     /// size and transcripts that come back as pure noise. See
     /// CHANGELOG entry under 0.8.2.
+    ///
+    /// The `--raw` flag is supported by the newer PipeWire `pw-cat`
+    /// build Fono is developed against, and this variant pins the
+    /// supported-path contract.
     #[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
     #[test]
-    fn pw_cat_args_include_raw_flag() {
+    fn pw_cat_args_include_raw_flag_when_supported() {
         let rate = format!("--rate={TARGET_SAMPLE_RATE}");
-        let args = pw_cat_args(&rate, None);
+        let args = pw_cat_args_raw(&rate, None, true);
         let has = |needle: &str| args.iter().any(|a| a == needle);
         assert!(has("--record"), "pw-cat must run in record mode: {args:?}");
         assert!(
@@ -773,6 +828,28 @@ mod tests {
         assert!(has(&rate), "pw-cat must carry rate arg {rate:?}: {args:?}");
     }
 
+    /// Regression test for this change: older PipeWire `pw-cat` builds
+    /// (e.g. libpipewire 1.0.x on Ubuntu 24.04) do **not** accept the
+    /// `--raw` flag — they exit immediately with an "unrecognized option"
+    /// error, so capture yields zero bytes and dictation silently does
+    /// nothing. Those builds already emit bare s16le PCM on stdout without
+    /// the flag, so pass only the common flag set. All of the other
+    /// requirements stay in force.
+    #[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
+    #[test]
+    fn pw_cat_args_omit_raw_flag_when_unsupported() {
+        let rate = format!("--rate={TARGET_SAMPLE_RATE}");
+        let args = pw_cat_args_raw(&rate, None, false);
+        let has = |needle: &str| args.iter().any(|a| a == needle);
+        assert!(!has("--raw"), "pw-cat builds that reject --raw must not be passed it: {args:?}");
+        assert!(has("--record"), "pw-cat must still run in record mode: {args:?}");
+        assert!(has("--format=s16"), "pw-cat must request s16 format: {args:?}");
+        assert!(has("--channels=1"), "pw-cat must request mono: {args:?}");
+        assert!(has(&rate), "pw-cat must carry rate arg {rate:?}: {args:?}");
+        assert!(has("--latency=20ms"), "pw-cat must carry latency: {args:?}");
+        assert_eq!(args.last().map(String::as_str), Some("-"));
+    }
+
     /// ADR 0012: the default (idle) capture path passes no named
     /// source, so neither `--device` (parec) nor `--target` (pw-cat) is
     /// emitted — capture reads the system default source with no AEC. The
@@ -781,7 +858,7 @@ mod tests {
     #[test]
     fn default_capture_passes_no_named_source() {
         let rate = format!("--rate={TARGET_SAMPLE_RATE}");
-        let args = pw_cat_args(&rate, None);
+        let args = pw_cat_args_raw(&rate, None, true);
         assert!(
             !args.iter().any(|a| a.starts_with("--target")),
             "idle/default capture must not target a named source: {args:?}"
@@ -798,7 +875,7 @@ mod tests {
     #[test]
     fn named_source_emits_target_before_output() {
         let rate = format!("--rate={TARGET_SAMPLE_RATE}");
-        let args = pw_cat_args(&rate, Some("fono_aec_source_4242"));
+        let args = pw_cat_args_raw(&rate, Some("fono_aec_source_4242"), true);
         let target_pos = args.iter().position(|a| a == "--target=fono_aec_source_4242");
         let dash_pos = args.iter().position(|a| a == "-");
         assert!(target_pos.is_some(), "pw-cat must carry the --target arg: {args:?}");
