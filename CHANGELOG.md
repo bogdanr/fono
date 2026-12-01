@@ -18,6 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Assistant replies and `fono speak` play audio again on Ubuntu 24.04's
+  PipeWire.** Fono started `pw-play` with `--raw`, but that flag exists only on
+  newer PipeWire builds: 1.0.5 exits immediately with "unrecognized option", the
+  spawn still looks successful, and the first write fails — the assistant
+  reported `paplay failed error=writing PCM to pw-play` and stayed silent. Fono
+  now probes `pw-play --help` once and passes `--raw` only when it is accepted.
+
+- **Chinese dictations get the cleanup pass.** The short-utterance guard
+  counted words by splitting on whitespace, so a whole Chinese sentence counted
+  as one word and polish was skipped for every CJK capture. It now counts one
+  word per CJK character.
+
 - **`fono speak stream` no longer voices non-English text with the English
   front end.** It sent no language hint, so Supertonic phonemised Chinese as
   English and produced wrong-sounding audio with no error. It now identifies

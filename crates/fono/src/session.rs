@@ -5137,7 +5137,7 @@ async fn run_pipeline(
         trans.language, app_class, app_title,
         if raw == raw_pre_vocab { String::new() } else { format!(" (vocabulary → {raw:?})") },
     );
-    let word_count = raw.split_whitespace().count() as u32;
+    let word_count = utterance_word_count(&raw);
     let skip_short =
         config.polish.skip_if_words_lt > 0 && word_count < config.polish.skip_if_words_lt;
     // Streaming-injection bookkeeping: set when the local cleanup
@@ -6909,5 +6909,53 @@ mod tests {
         assert!(!outcome.injected, "translated prefix must not inject");
         assert!(outcome.cleaned.is_none());
         assert!(seq.is_empty(), "translated output must not leak to the injector: {seq:?}");
+    }
+}
+/// Count "words" in a transcript the way `polish.skip_if_words_lt` means it:
+/// whitespace-separated words for space-delimited scripts, plus one per CJK
+/// character. Chinese, Japanese and Korean text has no word spaces, so a
+/// whitespace split counts a whole sentence as one word and the cleanup pass
+/// is skipped for every CJK dictation regardless of length.
+fn utterance_word_count(text: &str) -> u32 {
+    fn is_cjk(c: char) -> bool {
+        matches!(c as u32,
+            0x3040..=0x30FF      // hiragana / katakana
+            | 0x3400..=0x4DBF    // CJK unified ideographs, extension A
+            | 0x4E00..=0x9FFF    // CJK unified ideographs
+            | 0xAC00..=0xD7AF    // hangul syllables
+            | 0xF900..=0xFAFF) // CJK compatibility ideographs
+    }
+    let mut words = 0_u32;
+    for token in text.split_whitespace() {
+        let mut cjk = 0_u32;
+        let mut letters = false;
+        for c in token.chars() {
+            if is_cjk(c) {
+                cjk += 1;
+            } else if c.is_alphanumeric() {
+                letters = true;
+            }
+        }
+        words += cjk + u32::from(letters);
+    }
+    words
+}
+
+#[cfg(test)]
+mod word_count_tests {
+    use super::utterance_word_count;
+
+    #[test]
+    fn whitespace_scripts_count_as_before() {
+        assert_eq!(utterance_word_count("hello world"), 2);
+        assert_eq!(utterance_word_count("hi"), 1);
+        assert_eq!(utterance_word_count(""), 0);
+    }
+
+    #[test]
+    fn cjk_counts_one_per_character_and_ignores_punctuation() {
+        assert_eq!(utterance_word_count("你好世界"), 4);
+        assert_eq!(utterance_word_count("你好，世界。"), 4);
+        assert_eq!(utterance_word_count("你好 hello"), 3);
     }
 }
