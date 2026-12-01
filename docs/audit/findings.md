@@ -4960,4 +4960,11 @@ commits rather than one per finding. Each commit names every ID it fixes in its 
 within a commit each finding's change and its regression test are kept separable so one
 fix can still be reverted by hand. Rules 2–6 stand.
 
-**Resolved.** Filled in with commit hashes once the four commits land.
+**Resolved (2026-09-25).**
+
+| ID | Status | Commit |
+|---|---|---|
+| `F-M001`, `F-A004`, `F-B004` | resolved | `4aded26` |
+| `F-B001`, `F-B002`, `F-C001` | resolved | `753f594` |
+| `F-H001`, `F-H002`, `F-G001` | resolved | `38228fa` |
+| `F-O001`, `F-O002` | resolved | `490b7e5` |

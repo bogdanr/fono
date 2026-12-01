@@ -205,6 +205,384 @@ Not done: routing OpenRouter speech-to-text through a free audio chat model
 (would put OpenRouter in the free row); the plan's optional "Fono"-branded OAuth
 consent page. Not yet tested by hand in a browser against live providers.
 
+## 2026-09-02 — yesterday's conclusion was wrong: it was a setting, not missing hardware
+
+**Retracting the "over-memory tests need a machine with no desktop" verdict from
+the entry below.** It declared a hardware blocker where there was a configuration
+bug, which is the expensive kind of mistake: it would have parked the work
+indefinitely, waiting for a machine we do not have and are not going to get.
+
+The kernel was never forced to evict the session — it was asked to. This machine
+is set to strongly prefer writing a program's private memory out to disk over
+dropping cached copies of files. Put that next to what these tests actually are:
+running a model bigger than memory means its pages are read from disk, used, and
+thrown away continuously, and that throwing-away **is** the thing being measured.
+Those pages are copies of a file, so discarding them is free. The desktop's
+memory is private, so evicting it costs a write to the swap file. The machine was
+therefore configured to preserve exactly what we wanted discarded and to pay for
+it by dismantling the session. Every safeguard added yesterday was refereeing a
+fight the policy had already decided.
+
+The fix states the priority the kernel could not infer: mark the desktop's memory
+off-limits to reclaim, forbid it from being swapped at all, and for the duration
+of a run prefer dropping cached file pages. What remains reclaimable is then only
+the model's own weights — precisely the eviction under test. The benchmark tool
+engages this before applying any pressure and refuses to run without it. With the
+desktop at 12.5 GB this puts the 11 GB model within reach at 59 % resident and
+the 25 GB model at 45 %; closing the browser frees roughly 5 GB more.
+
+Two things found on the way. The desktop does not live where one would assume: it
+sits in the graphical session's own group together with the terminal, the audio
+stack and Fono, with the browser in a second group, while the group everything is
+named after holds about 20 MB — so protecting the obvious one would have
+protected nothing. And this kernel has a new controller that accounts for
+graphics memory, exactly the gap that made the cheap measuring tool invalid for
+the graphics path; it reports nothing here, because with memory shared between
+processor and graphics there is no separate pool to divide. It would work on a
+discrete card.
+
+**What this does not yet establish.** The protection is verified to switch on,
+restore the machine exactly as it found it, and leave nothing behind — but it has
+**not** been tested while the machine is genuinely starved, and that gap is where
+every unpleasant surprise this week has hidden. Three times now something has
+reported success without actually holding.
+
+There is now a single command that does that validation, so it is not improvised
+under time pressure. It fails the run if the desktop's memory gets written to
+swap at all — not if a speed figure fails to appear — and it checks that every
+second while the run is in progress rather than once at the end.
+
+Writing it turned up three more faults of the same kind, all found by checking
+the arithmetic before running anything:
+
+- **The default settings never starved the machine at all.** They were absolute
+  machine sizes, and every one of them left more room than the model needs —
+  between 116 % and 171 % of it. The whole sequence would have reported success
+  without once testing the thing it exists to test. It now asks for a share of
+  the model to keep in memory (90 %, then 70, 50, 40) and works the machine size
+  out from that, so it cannot drift out of the situation it is meant to create.
+- **Checking swap after a run can hide the damage completely.** The counter falls
+  again the moment someone touches a window that was swapped out, so a session
+  that was evicted mid-run reads clean afterwards. It now records the worst point
+  during the run.
+- **The protection was guarding the wrong pages.** It was sized from everything
+  the desktop had in memory, which on the session group was 2.2 GB of cached file
+  data and only 437 MB of private memory. That pinned down the one kind of page
+  whose loss costs nothing — a dropped cache page is simply read again — while
+  taking that space away from the model. Sizing it from private memory instead
+  returned about 2.7 GB.
+
+One property to keep in mind when reading any result from this: making the
+desktop off-limits does not make it a less likely victim, it removes it from the
+choice entirely. So under real shortage the kernel stops something outright
+instead of swapping, which makes the order in which things get sacrificed — the
+model first, the memory-filling helper second, the desktop never — the part
+actually keeping the session alive, rather than a second line of defence.
+
+Applying real memory starvation is the action that broke the session twice, so it
+waits for an explicit go rather than being self-authorised. There is a dry-run
+mode that prints exactly what it would do — the sizes, and how much swap the
+session is already using — without reserving any memory, so the decision can be
+made against the real numbers.
+
+**One risk found and closed the same day.** The desktop's size is not a
+constant: over one afternoon it measured 7.5 GB, 12.8 GB and 17.5 GB on the same
+session, depending on whether the browser had been pushed out to disk or pulled
+back in. The protection was sized once when switched on, with 1 GB of headroom
+per group, so a browser pulling several GB back in during a run left the excess
+outside the guarantee — and a 10 GB swing is within what was observed. It now
+rechecks every 2 seconds and grows the guarantee to match, never shrinking it,
+which removes the earlier advice to run with the browser closed. Switching the
+protection off stops the rechecker first, so a last pass cannot re-apply the
+guarantee over the settings being restored and leave the desktop pinned while
+reporting itself released.
+
+**A false pass found in the checker itself, before it was ever used in anger.**
+The script that is supposed to prove the desktop protection works could report
+success having tested nothing at all. The tool it drives declines to run for six
+different reasons, one of which is "the protection would not switch on" — and the
+checker counted every one of those as a harmless skip. So a run refused at every
+step, *including refused because the protection was broken*, printed "the shield
+holds; over-RAM runs may proceed". It now counts the steps that actually starved
+the machine and reports the result as inconclusive when that count is zero.
+Checked against a deliberately impossible plan that reserves no memory.
+
+**A separate gap closed the same day.** Holding the graphics chip's clock at its
+maximum during a measurement was worked out days ago to be essential — without
+it, a short run spends part of itself speeding up, which read as 21 % less
+prefill speed and 35 times the run-to-run scatter. It turns out **no script ever
+did it**: it was typed by hand around each run, so it applied to some
+measurements and not others depending on what got remembered. That is one of the
+ways this work accumulated 4 withdrawn numbers, and a rule that lives only in
+someone's head is not a rule.
+
+It is now part of the benchmark tooling, restored automatically even if a run is
+interrupted, and held once across a whole comparison so that no configuration
+pays a speed-up cost the others avoid. It also puts back the value it found
+rather than the fixed number the hand-typed version used — the chip's own idle
+floor was seen moving between two values on an idle machine, so there is no
+correct constant to assume.
+
+## 2026-09-01 — A benchmark killed a desktop session, and the graphics chip turns out to be faster at reaching memory than the processor
+
+**First, the damage, because it was ours.** Measuring what happens when a model is
+too big for the machine means deliberately starving the machine of memory. A tool
+written for that job this session was wrong in two ways, and the kernel resolved
+the shortfall by killing things: eight browser tabs, then the sound server, the
+session message bus, the desktop portals, the user's session manager, and Fono
+itself. Audio and the session bus stayed down and need a fresh login.
+
+The second mistake is the one worth remembering. After the kernel killed the
+tool's own memory hog, the tool was changed to mark that hog as protected. That
+does not reduce the shortage; it only points the kernel at everything else on the
+machine, which is how the sound server and Fono came to be chosen. **Protecting
+the wrong process turned a failed benchmark into a broken desktop.**
+
+The tool now names the benchmark itself as the kernel's first choice of victim,
+its memory hog second, and the desktop last; it watches free memory and stops the
+benchmark before the kernel has to step in; it refuses any request that leaves
+under 3 GiB of slack, naming the smallest workable size; and it reports anything
+the kernel killed during the run, so damage can never again surface an hour later
+from the system log. A failed measurement is the correct price. A broken desktop
+is not.
+
+**And then it happened again, with all of that in place.** A later run in the same
+session took two more browser processes. This time the tool reported the run as
+completely healthy — the memory hog held, the watchdog never fired, free memory
+never dropped below 9.7 GiB — while the kernel pushed roughly 7.9 GiB of the live
+session onto disk and then started killing. The user noticed before we did.
+
+The reason is worth keeping, because it is a trap and not a slip. The watchdog
+was reading *free memory*, and free memory counts anything the kernel could
+reclaim if it had to. A model being streamed from disk is exactly that: its pages
+are copies of a file, so they can be dropped at any instant, and they therefore
+keep the "free memory" figure looking healthy **by definition** — while the
+kernel quietly funds them by evicting the desktop. The one number that showed the
+truth was how much of the swap file had filled up. The watchdog now stops the run
+on that, and on the kernel's own stall metric, either of which would have saved
+the browser.
+
+A guard was also added that refuses a run when the emulated machine is far too
+small for the model. It is worth being blunt that **this is not what protects the
+desktop**: tested against the exact settings that caused the damage, it lets them
+through. It is a filter for obviously hopeless requests, and the note in the tool
+says so, so nobody later mistakes it for a safety mechanism.
+
+The deeper conclusion is that the over-memory measurements **cannot be done on a
+running desktop at all**, and that is not a matter of closing a few windows. The
+pretend-smaller machine has to hold the desktop *and* the model's working set at
+once; with a 25 GB model on a 31 GB machine, no such size exists while a session
+is running. That work needs a machine with no desktop on it. Recorded so the
+price is not paid a third time.
+
+
+**Second, a real result.** Earlier this session we said writing the reply is at
+the memory-speed limit on the graphics chip and nowhere near it on the processor,
+then withdrew it because the arithmetic gave an impossible answer — the chip
+appeared to read memory faster than the machine can supply it. It is not
+impossible. The tool that measures memory speed only measures what **processor
+cores** can pull, 82 GB/s here. The graphics chip has its own route to the same
+memory and reaches **91 GB/s**, measured on a working set far too large to hide in
+cache and repeatable to within 9 %.
+
+So there are two speed limits, not one, and the original reading was right in
+direction with the wrong divisor. Comparing like with like — a compressed model
+against what the chip achieves on *that* compression format, 85 GB/s — the
+processor reaches 55 % of its limit when writing a reply and the graphics chip
+about 85 % of its own. So the chip is **close to, but not at, its limit**, with
+roughly 15 % left that probably sits in the work around the weights rather than
+the weights themselves.
+
+An earlier version of this entry said the chip was flatly "at the wall" with no
+headroom. That was wrong twice over: it divided by the speed of an uncompressed
+format the model does not use, and it used a reply-writing rate that later failed
+to reproduce. Which brings us to the next item.
+
+**Third, a headline of our own withdrawn.** Earlier today we said the graphics
+chip writes replies 1.7 to 2.1 times faster than the processor. Re-measured on a
+quiet machine with the graphics clock pinned, **the top of that range does not
+reproduce**: the model that read 2.1 times now reads 1.6, and the new reading is
+thirty times steadier than the old one. The honest figure across all three models
+is **about 1.6 to 1.7 times**, which sits closer to the 1.9 times found in August
+than our own inflated number did.
+
+The cause was a measurement too short to mean anything: asking for 32 tokens
+instead of 64 inverted the result completely, reporting the graphics chip as no
+faster at all, and it also explains a stray processor figure from July we had
+listed as unexplained. Short runs measure warm-up, not speed. A related worry —
+that measuring prompt-reading first distorts the reply-writing figure after it —
+was tested and **ruled out**.
+
+**Fourth, a warning for the compression work, now measured rather than suspected.**
+The smallest weight formats we use are limited by the cost of unpacking them, not
+by memory speed. The ordinary formats all reach about 84 GB/s; the two smallest
+fall to a third of that. Concretely, the format our recipe uses for most of a
+large model's bulk takes **2.19 times as long as a slightly larger one while
+reading 21 % fewer bytes** — and the two do not overlap across repeats, so it is
+not noise.
+
+So squeezing a model smaller can make it slower on the graphics chip even as it
+reads less from disk, which is the opposite of the assumption our compression work
+rests on. It does not immediately mean switching formats: the two are not equally
+accurate at equal size, so this is a three-way trade between speed, size and
+quality rather than a swap. The likely answer is different formats for the part
+that streams from disk and the part that sits on the chip. Nothing has changed in
+the recipe yet.
+
+**Fifth, and this governs everything above: the machine cannot be timed reliably,
+and not for the reason we first gave.** The tool that measures memory speed, which
+the whole day's arithmetic divided by, was called steady to within 3 %. It is not:
+across one day it read 84, 82, 62 and 77 GB/s — a **36 % spread**. The same is
+true end-to-end: one unchanged configuration read 7.4, 6.0 and 10.4 tokens a
+second in a single session, and an offload sweep came out in an order that is
+physically impossible, with none of the model on the chip beating a quarter of it.
+
+**So the specific multipliers in this entry and the one below it should be read as
+directions, not measurements.** The graphics chip is faster at writing replies —
+that held in every single run. Whether it is 1.6 times or 2.1 times is not
+established, and neither is any percentage-of-limit figure. What does survive is
+everything that is structural rather than timed: memory handed to the chip is
+pinned and cannot stream from disk; the kernel's memory cap does not count it; and
+the format comparison above, which stands only because its ranges do not overlap
+at all.
+
+**Sixth: the fix we prescribed for that was tested, and two thirds of it was
+wrong.** The prescription was "quiet the machine, repeat five times, check memory
+speed around every measurement" — called cheap because it changed conditions
+rather than tooling. Building it proved otherwise.
+
+Three findings, each from a run on an **idle** machine with the graphics clock
+pinned:
+
+- **Idle is not enough.** Six repeats of one unchanged configuration fell from
+  17.2 to 8.7 tokens a second — the first repeat nearly double the last.
+- **The memory-speed check cannot see it.** All six of those repeats passed the
+  check inside 5 %. It was the centrepiece of the prescription and it is the
+  weakest of the three guards now in place.
+- **A rest gap between repeats does not fix it.** A 30-second gap appeared to
+  work over five repeats; the six-repeat run, same settings, produced the worst
+  decline of the day. The five-repeat result was luck, and it was nearly written
+  up as a solution.
+
+It is also **not the obvious cause**. Traced through a 600-token generation, the
+graphics clock held its pinned 1,950 MHz throughout, the package *cooled* from
+66 to 54 °C, and power settled at 14 W of a roughly 37 W budget. So neither
+overheating nor a power ceiling. The cause is unknown; the two untested
+candidates are memory fragmentation across repeated multi-gigabyte allocations,
+and interaction with the cache-dropping we do between repeats.
+
+**What this changes practically:** comparisons must be interleaved — one repeat
+of each setting in rotation — never run as one setting to completion and then the
+next. With an unexplained drift that large, running them in blocks reports
+whichever setting was measured first as the winner. The offload sweep was run in
+blocks, so drift alone can explain its impossible ordering, and that is now the
+best explanation we have for it.
+
+**One number moved as a result.** Adding a rest gap shifted a median from 10.9 to
+16.2 tokens a second — 49 % from changing nothing but the spacing between
+repeats. Every reply-writing figure taken so far was measured back-to-back, so
+the earlier ones understate the machine by an unknown amount.
+
+The benchmark runner now refuses to produce a quiet lie: it picks a memory
+emulator that can actually hold the configuration (it was using one that cannot
+constrain the graphics chip, so it would have reproduced our worst false positive
+automatically, for anyone), brackets each repeat with a memory-speed check,
+flags a declining trend, and reports ranges next to medians. It also stopped two
+older faults: a mistyped model path used to run the whole loop and record junk
+rows rather than fail, and a refused memory emulator used to crash instead of
+saying the run never started.
+
+**Seventh: the cause was found, and it is mundane — the laptop's power budget.**
+The machine allows a 37 W burst but enforces **14 W sustained, averaged over a
+28-second window**. Reply-writing runs at about 17.5 tokens a second while the
+burst budget lasts and about 12.8 once the clamp engages; the worst readings of
+the day were runs that straddled the boundary, part-fast and part-slow. Every
+figure taken back-to-back therefore blends two different machines.
+
+**The earlier "not a power ceiling" line above was our error, and worth naming.**
+The 14 W reading was treated as headroom against a 37 W budget. It was the
+opposite: 14 W *is* the ceiling. The 37 W figure comes from a reporting interface
+the firmware does not enforce; the enforced one is elsewhere and reads 14 W. Same
+observation, inverted conclusion. The ceiling also moves — 14.0 W idle, 17.0 W
+under load on the same boot — so it is now re-read for every measurement rather
+than assumed constant.
+
+**The rig is fixed.** The runner now performs warm-up repeats and throws them
+away, so the repeats that count all sit in one power regime; it records power
+alongside every measurement and states which regime a number came from. The rest
+gap that appeared to help now defaults to zero, because a gap longer than the
+28-second window actively restores the burst budget and defeats the warm-up —
+which is exactly why it looked like a cure.
+
+A new comparison driver runs one repeat of each setting in rotation, and declares
+a winner only when the worst measurement of one still beats the best of the
+other. Results:
+
+- A setting that read 7.4, 6.0 and 10.4 tokens a second earlier in the day now
+  reproduces to **1 %**.
+- The offload sweep that came out impossible is now **ordered correctly**, with
+  every step separated except the top pair, which the tool reports as "no
+  result" rather than inventing one.
+- The honest fits-in-memory speed-up from the graphics chip is **1.85×** on the
+  dense 9B model — replacing the 1.6×, 1.9× and 2.1× variously recorded earlier,
+  all of which were regime blends.
+
+**What this does not unblock:** the over-memory tests still need the desktop
+small enough for the emulator to pretend the machine is smaller than the model.
+That is the only remaining obstacle, and it is a matter of closing applications
+rather than of measurement.
+
+Nothing shipped. No Fono code, dependency or binary changed. The graphics clock,
+which has to be pinned for any of these numbers to be repeatable, was restored.
+
+## 2026-09-01 — The graphics chip and models bigger than memory cannot be had together
+
+We want Fono to run assistant models slightly too big for the machine's memory,
+such as Qwen 3.6 35B A3B, by reading the parts it needs off the SSD as it goes.
+Separately, we know the graphics chip makes the model faster. This session asked
+whether the two combine. **They do not, and the reason is now understood.**
+
+Writing the reply is 1.67 to 2.10 times faster with the whole model on the
+graphics chip, measured on three models. That confirms the ~1.9 times found in
+August with different tooling, so the figure is now solid.
+
+But **memory handed to the graphics chip is pinned: the system cannot take it
+back, and it cannot be re-read from the SSD.** So the model has to fit, entirely,
+in both real memory and the chip's share of it. The disk-streaming trick needs
+the opposite — pages the system is free to throw away and fetch again. Whichever
+one you pick, you give up the other. On this laptop the chip's share is 13 GiB of
+the 23 GiB it shares with the desktop, and an 11 GiB model fits with nothing to
+spare.
+
+**One of our measuring tools was quietly lying, and we nearly published the lie.**
+We emulate a smaller machine by capping how much memory a run may use. That cap
+does not count memory held by the graphics driver. An 11 GiB model appeared to run
+at full speed inside a **1 GiB** cap — which would have been reported as "the
+graphics chip streams models bigger than memory at three and a half times the
+processor", a spectacular result and pure accounting artifact. The tool is still
+sound for processor-only runs. Every future graphics measurement has to occupy
+real pages instead, which promotes a tool we had shelved into a prerequisite.
+
+A related trap, from the other direction: moving *part* of the model to the chip
+looked like a smooth, monotonic win, but only because it was scored against a
+deliberately handicapped baseline. Against an honest one, 40 % of the model on
+the chip is **slower than not using the chip at all** — which is what August said,
+and the agreement is reassuring rather than new.
+
+Two other things worth keeping. Reading the prompt gets faster on the graphics
+chip **without putting any of the model there**, which would combine with disk
+streaming for free; but our figure for this is several times larger than August's,
+the gap is unexplained, and it is probably because a benchmark hands over 512
+tokens at once while real dictation hands over far fewer. **Nobody should act on
+that number until it is re-measured as real waiting time through Fono itself.**
+And on default power settings a laptop keeps its graphics clock low: pinning it
+lifted prompt reading 21 % and cut the run-to-run scatter 35-fold, so the speed a
+user actually sees is about a fifth below what the hardware can do.
+
+Nothing shipped. No Fono code, dependency or binary changed; this was all in the
+separate measurement workbench. Full numbers, both retractions and the
+reconciliation are in that workbench's Phase 8 notes.
+
 ## 2026-08-17 — Conversations are now kept on disk
 
 Fono writes a conversation to disk when it has to drop it from memory, and when
