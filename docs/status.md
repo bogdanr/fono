@@ -24,19 +24,27 @@ utterances were rejected even though the score was high.
   0.2, which is what made the single-crossing failure visible.
 
 Held-out results (five new utterances of the same voice, never trained) with
-the real detector: 5/5 fire at sensitivity 0.8, TTS positives 10/10,
-unrelated Speech Commands 0/80, and 31/44 near-miss TTS clips also fire —
-the "hey loosey" / "hello lucy" family remains the precision cost of a
-speaker-specific model. `hey_lucy` stays a personal custom id: not
+the real detector: 4/5 fire at sensitivity 0.8, TTS positives 10/10, and
+unrelated Speech Commands 0/80. The first version with only synthetic
+negatives also fired on ordinary Chinese speech from the same speaker (8 of
+31 non-phrase segments, including a full Chinese sentence). Those segments —
+everything in the two recordings that was not the wake phrase — were added
+as real negatives and replicated 20× in the training set; that removed every
+arbitrary-speech false fire. What remains is the genuinely close family: "Hi
+Lucy." (the same name) and isolated words like "Reduce". `hey_lucy` stays a personal custom id: not
 registered, not hosted.
 
 ### Next
 
 1. Live-test at sensitivity 0.8; if near-miss phrases still trigger, add
    recorded near-miss utterances to the negative corpus for the next run.
-2. Other speakers need their own recordings or a much broader synthetic
+2. If false wakes remain unacceptable, a second-stage check that transcribes
+   the last two seconds and requires the phrase before firing would remove
+   them at ~0.3 s of latency; one speaker's data cannot fully separate
+   "Hi Lucy" from "hey Lucy".
+3. Other speakers need their own recordings or a much broader synthetic
    voice set; one person's positives do not generalize to a household.
-3. Chinese wake phrases still lack clean Mandarin positives (no local
+4. Chinese wake phrases still lack clean Mandarin positives (no local
    Mandarin TTS).
 
 ## 2026-12-01 — A custom wake phrase can finally find its model
