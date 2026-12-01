@@ -309,6 +309,14 @@ pub struct WakeWord {
     /// utterance can't double-trigger and the suspend-on-session transition
     /// races cleanly with the new session.
     pub refractory_ms: u64,
+    /// Verify a detector fire before acting on it: transcribe the last few
+    /// seconds with the active STT backend and require the phrase's final
+    /// word. Off by default. Recommended for custom (user-trained) phrases,
+    /// whose classifier can fire on unrelated speech; the cost is the
+    /// transcription latency before the session starts. When the active STT
+    /// is a cloud backend, enabling this sends those seconds of audio to that
+    /// provider.
+    pub verify_with_stt: bool,
     /// Optional Wyoming wake **client** integration (opt-in; streams idle
     /// mic audio off-box — see [`WakeWyoming`]). The privacy-preserving
     /// server direction is automatic and configured under
@@ -319,7 +327,13 @@ pub struct WakeWord {
 
 impl Default for WakeWord {
     fn default() -> Self {
-        Self { enabled: false, phrases: Vec::new(), refractory_ms: 800, wyoming: None }
+        Self {
+            enabled: false,
+            phrases: Vec::new(),
+            refractory_ms: 800,
+            verify_with_stt: false,
+            wyoming: None,
+        }
     }
 }
 
@@ -2624,6 +2638,7 @@ mod tests {
         assert_eq!(back.phrases[0].target, WakeTarget::Dictation);
         assert_eq!(back.phrases[1].target, WakeTarget::Assistant);
         assert_eq!(back.phrases[0].trigger_level, 2, "trigger level round-trips");
+        assert!(!back.verify_with_stt, "STT verification is off unless asked for");
         assert!((back.phrases[1].sensitivity - 0.7).abs() < f32::EPSILON);
         let wy = back.wyoming.expect("wyoming sub-block round-trips");
         assert!(wy.enabled);
@@ -2696,6 +2711,17 @@ mod tests {
 
         let missing: ServerWyoming = toml::from_str("enabled = true").unwrap();
         assert_eq!(missing.services, WyomingService::all());
+    }
+
+    #[test]
+    fn wakeword_verify_with_stt_roundtrips() {
+        let cfg: Config =
+            toml::from_str("version = 2\n[wakeword]\nenabled = true\nverify_with_stt = true\n")
+                .unwrap();
+        assert!(cfg.wakeword.verify_with_stt);
+        let toml = toml::to_string(&cfg.wakeword).unwrap();
+        let back: WakeWord = toml::from_str(&toml).unwrap();
+        assert!(back.verify_with_stt);
     }
 
     #[test]

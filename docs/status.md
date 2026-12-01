@@ -37,14 +37,25 @@ configurable (default 2) so a short custom phrase can fire on one confident
 hop; it needs a rebuilt binary to take effect. `hey_lucy` stays a personal
 custom id: not registered, not hosted.
 
+### Second-stage verification (built, needs the new binary)
+
+The classifier alone cannot separate "hey lucy" from ordinary speech with one
+speaker's data. Debug logs from the live daemon showed what the offline tests
+missed: three fires logged as `hey_lucy` at 0.795/0.812/0.943 were the user's
+Chinese sentences ("最近上映了什么电影", "最近天气怎么样"), not the wake phrase.
+`[wakeword].verify_with_stt` adds a second stage: on a fire the detector keeps
+the last 3 s of PCM, blocks on the active STT backend, and only synthesizes
+the hotkey action when the transcript contains the phrase's final token
+(`hey_lucy` → `lucy`). Unit tests cover the accept and reject paths and the
+token extraction; it takes effect only in a rebuilt binary.
+
 ### Next
 
-1. Rebuild + install so `trigger_level = 1` is available, then re-tune
-   sensitivity against the continuous recordings.
-2. If false wakes remain unacceptable, a second-stage check that transcribes
-   the last two seconds and requires the phrase before firing would remove
-   them at ~0.3 s of latency; one speaker's data cannot fully separate
-   "Hi Lucy" from "hey Lucy".
+1. Build + install the new binary, set `verify_with_stt = true`, and test
+   with the user: the phrase should start dictation, Chinese sentences should
+   not. The transcription stage costs a few hundred milliseconds.
+2. Re-tune sensitivity/trigger level against the continuous recordings once
+   verification is filtering; a permissive detector is now affordable.
 3. Other speakers need their own recordings or a much broader synthetic
    voice set; one person's positives do not generalize to a household.
 4. Chinese wake phrases still lack clean Mandarin positives (no local

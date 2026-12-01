@@ -1433,6 +1433,27 @@ impl SessionOrchestrator {
         self.current_stt()
     }
 
+    /// Build the optional STT second-stage check for wake-word fires.
+    ///
+    /// The detector runs on its own thread, so the returned verifier keeps a
+    /// `tokio` handle and blocks on the active backend's transcription when a
+    /// fire arrives. It requires the phrase's final word (the last `_`/`-`
+    /// separated token of the model id, e.g. `hey_lucy` → `lucy`) to appear in
+    /// the transcript; the STT backend is read at call time so a reload swaps
+    /// it transparently.
+    #[must_use]
+    pub fn stt_wake_verifier(
+        self: &Arc<Self>,
+        phrases: &[fono_core::config::WakePhrase],
+    ) -> Arc<dyn crate::wake::WakeVerifier> {
+        let needles = phrases.iter().filter_map(|p| wake_needle(&p.model)).collect::<Vec<_>>();
+        Arc::new(SttWakeVerifier {
+            orch: Arc::clone(self),
+            needles,
+            handle: tokio::runtime::Handle::current(),
+        })
+    }
+
     /// Snapshot of the active TTS backend for the Wyoming server's
     /// `TtsProvider`. `None` when no `[tts]` backend is configured.
     /// Invoked once per accepted connection so `Reload`-driven swaps
@@ -6967,5 +6988,61 @@ mod word_count_tests {
         assert_eq!(utterance_word_count("你好世界"), 4);
         assert_eq!(utterance_word_count("你好，世界。"), 4);
         assert_eq!(utterance_word_count("你好 hello"), 3);
+    }
+}
+
+/// STT-backed verification of a wake-word fire (see
+/// [`SessionOrchestrator::stt_wake_verifier`]).
+struct SttWakeVerifier {
+    orch: Arc<SessionOrchestrator>,
+    /// Words that must appear in the transcript (lowercase).
+    needles: Vec<String>,
+    /// Runtime to block on for the transcription (the detector thread has no
+    /// runtime context of its own).
+    handle: tokio::runtime::Handle,
+}
+
+impl crate::wake::WakeVerifier for SttWakeVerifier {
+    fn confirms(&self, pcm_16k: &[f32]) -> bool {
+        if self.needles.is_empty() {
+            return false;
+        }
+        let stt = self.orch.stt_snapshot();
+        match self.handle.block_on(stt.transcribe(pcm_16k, 16_000, None)) {
+            Ok(t) => {
+                let lower = t.text.to_lowercase();
+                let hit = self.needles.iter().any(|n| lower.contains(n));
+                debug!(text = %t.text, verified = hit, "wake: STT verification");
+                hit
+            }
+            Err(e) => {
+                warn!("wake: verification transcription failed: {e:#}");
+                false
+            }
+        }
+    }
+}
+
+/// The word a wake phrase's transcript must contain: the last `_`/`-`/space
+/// separated token of its model id, lowercased (`hey_lucy` → `lucy`). Tokens
+/// shorter than three characters are ignored so a generic id cannot verify
+/// everything.
+fn wake_needle(model: &str) -> Option<String> {
+    let last = model.split(['_', '-', ' ']).filter(|s| !s.is_empty()).next_back()?;
+    let last: String = last.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    (last.len() >= 3).then_some(last)
+}
+
+#[cfg(test)]
+mod wake_needle_tests {
+    use super::wake_needle;
+
+    #[test]
+    fn needle_is_the_last_phrase_token() {
+        assert_eq!(wake_needle("hey_lucy").as_deref(), Some("lucy"));
+        assert_eq!(wake_needle("hey_fono").as_deref(), Some("fono"));
+        assert_eq!(wake_needle("Wake-Word").as_deref(), Some("word"));
+        assert_eq!(wake_needle("zh_x").as_deref(), None, "too short to verify");
+        assert_eq!(wake_needle("").as_deref(), None);
     }
 }

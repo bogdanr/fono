@@ -276,7 +276,22 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
     // (suspend/resume below), and fires the configured `HotkeyAction`
     // into the same `action_tx` as the physical hotkey on detection.
     // ---------------------------------------------------------------
-    let wake = crate::wake::spawn(config.as_ref(), paths, action_tx.clone());
+    let wake_verifier = if config.wakeword.verify_with_stt {
+        let phrases = crate::wake::effective_wake_phrases(&config.wakeword);
+        orchestrator.as_ref().map_or_else(
+            || {
+                warn!(
+                    "wake: [wakeword].verify_with_stt is on but no STT backend is available; \
+                     detector fires are not verified"
+                );
+                None
+            },
+            |orch| Some(orch.stt_wake_verifier(&phrases)),
+        )
+    } else {
+        None
+    };
+    let wake = crate::wake::spawn(config.as_ref(), paths, action_tx.clone(), wake_verifier);
 
     // ---------------------------------------------------------------
     // Global hotkey listener

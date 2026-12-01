@@ -37,6 +37,21 @@ use tracing::{debug, trace, warn};
 /// real-time capture callback.
 const PCM_QUEUE_DEPTH: usize = 64;
 
+/// Samples of recent 16 kHz audio kept for the optional STT verification of a
+/// detector fire (3 s). The classifier fires shortly after the phrase ends, so
+/// the buffer must still contain it.
+const WAKE_VERIFY_SAMPLES: usize = 16_000 * 3;
+
+/// Optional second-stage check for a detector fire.
+///
+/// A user-trained classifier can fire on unrelated speech; this verifies the
+/// buffered audio actually contains the phrase before the session starts. The
+/// daemon implements it with the active STT backend. `confirms` runs on the
+/// detector thread and may block for the transcription latency.
+pub trait WakeVerifier: Send + Sync {
+    fn confirms(&self, pcm_16k: &[f32]) -> bool;
+}
+
 /// Low-confidence score floor for a debug-level candidate line. The continuous
 /// two-second heartbeat stays at `trace`; debug only surfaces windows where the
 /// detector saw something plausibly phrase-like but still below threshold.
@@ -176,6 +191,7 @@ pub fn spawn(
     config: &Config,
     paths: &Paths,
     action_tx: mpsc::UnboundedSender<HotkeyAction>,
+    verifier: Option<Arc<dyn WakeVerifier>>,
 ) -> WakeHandle {
     let (tx, mut rx) = mpsc::unbounded_channel::<WakeCmd>();
     let config_path = paths.config_file();
@@ -189,6 +205,7 @@ pub fn spawn(
         runtime: None,
         self_tx: tx.clone(),
         fetch_attempted: false,
+        verifier,
         armed: armed.clone(),
     };
     tokio::spawn(async move {
@@ -264,6 +281,8 @@ struct WakeState {
     /// cycle. Prevents the `Rebuild → reconcile → fetch` path from hammering
     /// the network when a download fails (re-armed only on `Reload`).
     fetch_attempted: bool,
+    /// Optional STT verification of a fire (see [`WakeVerifier`]).
+    verifier: Option<Arc<dyn WakeVerifier>>,
     /// Synchronous fire-gate (see [`WakeHandle::armed`]). Cloned into every
     /// [`WakeRuntime`] the controller spawns so the detector thread can read
     /// the live FSM idle-state.
@@ -292,6 +311,7 @@ impl WakeState {
                     &self.paths,
                     self.action_tx.clone(),
                     self.armed.clone(),
+                    self.verifier.clone(),
                 ) {
                     Ok(rt) => {
                         debug!("wake: listener started (mic open)");
@@ -370,6 +390,7 @@ impl WakeRuntime {
         paths: &Paths,
         action_tx: mpsc::UnboundedSender<HotkeyAction>,
         armed: Arc<AtomicBool>,
+        verifier: Option<Arc<dyn WakeVerifier>>,
     ) -> anyhow::Result<Self> {
         let detector = build_detector(cfg, paths);
         let targets: Vec<(String, WakeTarget)> =
@@ -388,6 +409,7 @@ impl WakeRuntime {
                     default_target,
                     refractory,
                     &armed,
+                    verifier.as_deref(),
                 );
             })?;
 
@@ -435,6 +457,7 @@ impl Drop for WakeRuntime {
 /// Detector-consumer loop (runs on the dedicated thread). Feeds PCM into the
 /// [`WakeWord`] backend, applies the refractory gate, and synthesizes the
 /// mapped [`HotkeyAction`] into the daemon's existing channel on a fire.
+#[allow(clippy::too_many_arguments)] // the detector loop's inputs are all distinct seams
 fn run_detector(
     mut detector: Box<dyn WakeWord>,
     pcm_rx: &crossbeam_channel::Receiver<Vec<f32>>,
@@ -443,8 +466,12 @@ fn run_detector(
     default_target: WakeTarget,
     refractory: Duration,
     armed: &AtomicBool,
+    verifier: Option<&dyn WakeVerifier>,
 ) {
     let mut gate = RefractoryGate::new(refractory);
+    // Recent PCM for the optional STT verification. Only maintained when a
+    // verifier is configured, so the default path copies nothing.
+    let mut tail: std::collections::VecDeque<f32> = std::collections::VecDeque::new();
     let mut chunks = 0_u64;
     let mut last_report = Instant::now();
     let mut window_chunks = 0_u64;
@@ -453,6 +480,12 @@ fn run_detector(
     let mut window_score = 0.0_f32;
     while let Ok(pcm) = pcm_rx.recv() {
         chunks += 1;
+        if verifier.is_some() {
+            tail.extend(pcm.iter().copied());
+            while tail.len() > WAKE_VERIFY_SAMPLES {
+                tail.pop_front();
+            }
+        }
         window_chunks += 1;
         window_samples += pcm.len() as u64;
         window_peak = window_peak.max(pcm.iter().fold(0.0_f32, |acc, s| acc.max(s.abs())));
@@ -484,6 +517,32 @@ fn run_detector(
                 .and_then(|ph| targets.iter().find(|(m, _)| m == ph).map(|(_, t)| *t))
                 .unwrap_or(default_target);
             let action = action_for_target(target);
+            let confirmed = match verifier {
+                None => true,
+                Some(v) => {
+                    let pcm: Vec<f32> = tail.iter().copied().collect();
+                    let ok = v.confirms(&pcm);
+                    if !ok {
+                        debug!(
+                            "wake: fired phrase={:?} score={:.3} rejected by STT verification",
+                            decision.phrase, decision.score
+                        );
+                    }
+                    ok
+                }
+            };
+            if !confirmed {
+                continue;
+            }
+            // Verification blocks for the transcription; a hotkey press or an
+            // earlier verified fire may have started a session meanwhile.
+            if !armed.load(Ordering::SeqCst) {
+                debug!(
+                    "wake: verified fire phrase={:?} suppressed (session already active)",
+                    decision.phrase
+                );
+                continue;
+            }
             debug!(
                 "wake: fired phrase={:?} score={:.3} -> {action:?}",
                 decision.phrase, decision.score
@@ -776,6 +835,7 @@ mod tests {
                     WakeTarget::Dictation,
                     Duration::from_millis(1),
                     &armed,
+                    None,
                 );
             });
             pcm_tx.send(vec![0.0_f32; 16]).unwrap();
@@ -802,6 +862,7 @@ mod tests {
                     WakeTarget::Dictation,
                     Duration::from_millis(1),
                     &armed,
+                    None,
                 );
             });
             pcm_tx.send(vec![0.0_f32; 16]).unwrap();
@@ -811,6 +872,76 @@ mod tests {
             action_rx.try_recv().ok(),
             Some(HotkeyAction::TogglePressed),
             "armed detector must synthesize the mapped action"
+        );
+    }
+
+    /// Verifier that rejects every fire.
+    struct RejectAll;
+    impl WakeVerifier for RejectAll {
+        fn confirms(&self, _pcm: &[f32]) -> bool {
+            false
+        }
+    }
+
+    /// Verifier that accepts every fire.
+    struct AcceptAll;
+    impl WakeVerifier for AcceptAll {
+        fn confirms(&self, _pcm: &[f32]) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn verifier_can_reject_a_fire() {
+        let (pcm_tx, pcm_rx) = crossbeam_channel::bounded::<Vec<f32>>(8);
+        let (action_tx, mut action_rx) = mpsc::unbounded_channel::<HotkeyAction>();
+        let armed = AtomicBool::new(true);
+        let targets: Vec<(String, WakeTarget)> = Vec::new();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                run_detector(
+                    Box::new(AlwaysFire),
+                    &pcm_rx,
+                    &action_tx,
+                    &targets,
+                    WakeTarget::Dictation,
+                    Duration::from_millis(1),
+                    &armed,
+                    Some(&RejectAll),
+                );
+            });
+            pcm_tx.send(vec![0.0_f32; 16]).unwrap();
+            drop(pcm_tx);
+        });
+        assert!(action_rx.try_recv().is_err(), "a rejected fire must not act");
+    }
+
+    #[test]
+    fn verifier_can_accept_a_fire() {
+        let (pcm_tx, pcm_rx) = crossbeam_channel::bounded::<Vec<f32>>(8);
+        let (action_tx, mut action_rx) = mpsc::unbounded_channel::<HotkeyAction>();
+        let armed = AtomicBool::new(true);
+        let targets: Vec<(String, WakeTarget)> = Vec::new();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                run_detector(
+                    Box::new(AlwaysFire),
+                    &pcm_rx,
+                    &action_tx,
+                    &targets,
+                    WakeTarget::Dictation,
+                    Duration::from_millis(1),
+                    &armed,
+                    Some(&AcceptAll),
+                );
+            });
+            pcm_tx.send(vec![0.0_f32; 16]).unwrap();
+            drop(pcm_tx);
+        });
+        assert_eq!(
+            action_rx.try_recv().ok(),
+            Some(HotkeyAction::TogglePressed),
+            "a verified fire must act"
         );
     }
 

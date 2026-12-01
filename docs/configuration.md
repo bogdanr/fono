@@ -678,6 +678,7 @@ and behaviour is identical to today.
 [wakeword]
 enabled       = true        # master switch; false (default) opens no mic
 refractory_ms = 800         # ignore further fires this long after one fires
+verify_with_stt = false     # transcribe the last seconds and require the phrase
 
 # One block per active phrase. Multiple phrases share one backbone, so
 # extra phrases are nearly free.
@@ -714,6 +715,15 @@ wake-word model cache.
 microphone source with **no acoustic echo cancellation** — AEC only
 helps reject Fono's *own* TTS, which is silent while idle, so it cannot
 filter out ambient TV/music anyway.
+
+**Optional second-stage verification.** A user-trained custom phrase can
+fire on unrelated speech. With `verify_with_stt = true`, a detector fire
+is not acted on directly: Fono transcribes the last few seconds with the
+active STT backend and requires the phrase's final word (the last `_` /
+`-` separated token of the model id — `hey_lucy` → `lucy`) to appear in
+the transcript. This costs the transcription latency before the session
+starts and depends on the active STT; when that backend is a cloud
+provider, the verification audio goes to it. Off by default.
 
 **Wyoming serving is automatic.** Fono's wake word is served over the
 LAN exactly like its STT and TTS: whenever `[server.wyoming]` is enabled
