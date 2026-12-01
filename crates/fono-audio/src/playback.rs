@@ -274,6 +274,49 @@ fn pcm_to_s16le(pcm: &[f32]) -> Vec<u8> {
         .collect()
 }
 
+/// Detect once whether the installed `pw-play` accepts `--raw`.
+///
+/// Same story as `pw-cat --record --raw`: the flag exists only on newer
+/// PipeWire builds. Ubuntu 24.04 ships `pw-play` 1.0.5, which rejects it with
+/// "unrecognized option" and exits immediately — the spawn succeeds, so the
+/// paplay fallback never runs, and the first `write_all` fails with a broken
+/// pipe ("writing PCM to pw-play"). Cached so the probe runs at most once per
+/// process; a failed probe (no `pw-play` at all) reports support so the spawn
+/// error still triggers the paplay fallback.
+#[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
+fn pw_play_supports_raw_flag() -> bool {
+    use std::sync::OnceLock;
+    static CACHE: OnceLock<bool> = OnceLock::new();
+    *CACHE.get_or_init(|| {
+        match std::process::Command::new("pw-play")
+            .arg("--help")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .output()
+        {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).contains("--raw"),
+            Err(_) => true,
+        }
+    })
+}
+
+/// Build the `pw-play` argument vector for a given verdict on `--raw` support.
+/// Older builds emit bare PCM on stdin by default, so dropping the flag keeps
+/// them working.
+#[cfg(all(target_os = "linux", not(feature = "cpal-backend")))]
+fn pw_play_args(rate: u32, supports_raw: bool) -> Vec<String> {
+    let mut args = Vec::with_capacity(5);
+    if supports_raw {
+        args.push("--raw".to_string());
+    }
+    args.push(format!("--rate={rate}"));
+    args.push("--channels=1".to_string());
+    args.push("--format=s16".to_string());
+    args.push("-".to_string());
+    args
+}
+
 /// Spawn a raw-PCM player (`pw-play`, falling back to `paplay`) reading mono
 /// s16 from stdin at `rate`. Returns the child, its piped stdin, and the tool
 /// name. Used by both the per-utterance [`play_via_paplay`] path and the
@@ -284,11 +327,7 @@ fn spawn_player(
 ) -> Result<(std::process::Child, std::process::ChildStdin, &'static str)> {
     use std::process::{Command, Stdio};
     let (mut child, tool) = match Command::new("pw-play")
-        .arg("--raw")
-        .arg(format!("--rate={rate}"))
-        .arg("--channels=1")
-        .arg("--format=s16")
-        .arg("-")
+        .args(pw_play_args(rate, pw_play_supports_raw_flag()))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -817,6 +856,32 @@ fn spawn_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Newer PipeWire builds get `--raw`; the rest of the flag set is the
+    /// same shape either way.
+    #[test]
+    fn pw_play_args_include_raw_flag_when_supported() {
+        let args = pw_play_args(44_100, true);
+        assert_eq!(args.first().map(String::as_str), Some("--raw"), "args: {args:?}");
+        let has = |needle: &str| args.iter().any(|a| a == needle);
+        assert!(has("--rate=44100"), "args: {args:?}");
+        assert!(has("--channels=1"), "args: {args:?}");
+        assert!(has("--format=s16"), "args: {args:?}");
+        assert_eq!(args.last().map(String::as_str), Some("-"), "args: {args:?}");
+    }
+
+    /// The regression test for pw-play 1.0.5: it rejects `--raw` and exits
+    /// before reading a byte, so the flag must not be passed to it.
+    #[test]
+    fn pw_play_args_omit_raw_flag_when_unsupported() {
+        let args = pw_play_args(22_050, false);
+        assert!(!args.iter().any(|a| a == "--raw"), "args: {args:?}");
+        let has = |needle: &str| args.iter().any(|a| a == needle);
+        assert!(has("--rate=22050"), "args: {args:?}");
+        assert!(has("--channels=1"), "args: {args:?}");
+        assert!(has("--format=s16"), "args: {args:?}");
+        assert_eq!(args.last().map(String::as_str), Some("-"), "args: {args:?}");
+    }
 
     #[test]
     fn empty_pcm_is_a_noop() {
