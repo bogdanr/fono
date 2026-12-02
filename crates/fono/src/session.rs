@@ -7010,9 +7010,14 @@ impl crate::wake::WakeVerifier for SttWakeVerifier {
         let stt = self.orch.stt_snapshot();
         match self.handle.block_on(stt.transcribe(pcm_16k, 16_000, None)) {
             Ok(t) => {
-                let lower = t.text.to_lowercase();
-                let hit = self.needles.iter().any(|n| lower.contains(n));
-                debug!(text = %t.text, verified = hit, "wake: STT verification");
+                let normalized = normalize_words(&t.text);
+                let hit = self.needles.iter().any(|n| normalized.contains(n));
+                debug!(
+                    text = %t.text,
+                    normalized = %normalized,
+                    verified = hit,
+                    "wake: STT verification"
+                );
                 hit
             }
             Err(e) => {
@@ -7023,26 +7028,54 @@ impl crate::wake::WakeVerifier for SttWakeVerifier {
     }
 }
 
-/// The word a wake phrase's transcript must contain: the last `_`/`-`/space
-/// separated token of its model id, lowercased (`hey_lucy` → `lucy`). Tokens
-/// shorter than three characters are ignored so a generic id cannot verify
-/// everything.
+/// Lowercase a transcript or phrase into words separated by single spaces,
+/// dropping punctuation: `"Hey, Lucy."` → `"hey lucy"`.
+fn normalize_words(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut pending_space = false;
+    for c in s.chars() {
+        if c.is_alphanumeric() {
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.extend(c.to_lowercase());
+        } else {
+            pending_space = true;
+        }
+    }
+    out
+}
+
+/// The phrase a wake transcript must contain: the whole model id with its
+/// separators turned into spaces (`hey_lucy` → `"hey lucy"`). Requiring the
+/// full phrase means a sentence that merely mentions the name cannot verify a
+/// fire; ids whose tokens are all shorter than three characters are ignored.
 fn wake_needle(model: &str) -> Option<String> {
-    let last = model.split(['_', '-', ' ']).filter(|s| !s.is_empty()).next_back()?;
-    let last: String = last.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-    (last.len() >= 3).then_some(last)
+    let needle = normalize_words(&model.replace(['_', '-'], " "));
+    let has_word = needle.split(' ').any(|w| w.chars().count() >= 3);
+    (needle.len() >= 3 && has_word).then_some(needle)
 }
 
 #[cfg(test)]
 mod wake_needle_tests {
-    use super::wake_needle;
+    use super::{normalize_words, wake_needle};
 
     #[test]
-    fn needle_is_the_last_phrase_token() {
-        assert_eq!(wake_needle("hey_lucy").as_deref(), Some("lucy"));
-        assert_eq!(wake_needle("hey_fono").as_deref(), Some("fono"));
-        assert_eq!(wake_needle("Wake-Word").as_deref(), Some("word"));
-        assert_eq!(wake_needle("zh_x").as_deref(), None, "too short to verify");
+    fn needle_is_the_whole_phrase() {
+        assert_eq!(wake_needle("hey_lucy").as_deref(), Some("hey lucy"));
+        assert_eq!(wake_needle("hey_fono").as_deref(), Some("hey fono"));
+        assert_eq!(wake_needle("Wake-Word").as_deref(), Some("wake word"));
+        assert_eq!(wake_needle("zh_x").as_deref(), None, "no real word to verify");
         assert_eq!(wake_needle("").as_deref(), None);
+    }
+
+    #[test]
+    fn a_sentence_mentioning_the_name_does_not_match_the_phrase() {
+        let needle = wake_needle("hey_lucy").unwrap();
+        assert!(normalize_words("Hey, Lucy.").contains(&needle));
+        assert!(normalize_words("Hey Lucy?").contains(&needle));
+        let sentence = normalize_words("剧中的黑Lucy前后是连续语音");
+        assert!(!sentence.contains(&needle), "{sentence}");
     }
 }

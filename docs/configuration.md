@@ -719,11 +719,12 @@ filter out ambient TV/music anyway.
 **Optional second-stage verification.** A user-trained custom phrase can
 fire on unrelated speech. With `verify_with_stt = true`, a detector fire
 is not acted on directly: Fono transcribes the last few seconds with the
-active STT backend and requires the phrase's final word (the last `_` /
-`-` separated token of the model id — `hey_lucy` → `lucy`) to appear in
-the transcript. This costs the transcription latency before the session
-starts and depends on the active STT; when that backend is a cloud
-provider, the verification audio goes to it. Off by default.
+active STT backend and requires the configured phrase — the model id with
+its separators read as spaces (`hey_lucy` → "hey lucy"), ignoring
+punctuation and case — to appear in the transcript. A sentence that merely
+mentions the name does not verify. This costs the transcription latency
+before the session starts and depends on the active STT; when that backend
+is a cloud provider, the verification audio goes to it. Off by default.
 
 **Wyoming serving is automatic.** Fono's wake word is served over the
 LAN exactly like its STT and TTS: whenever `[server.wyoming]` is enabled

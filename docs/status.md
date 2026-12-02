@@ -45,8 +45,8 @@ missed: three fires logged as `hey_lucy` at 0.795/0.812/0.943 were the user's
 Chinese sentences ("最近上映了什么电影", "最近天气怎么样"), not the wake phrase.
 `[wakeword].verify_with_stt` adds a second stage: on a fire the detector keeps
 the last 3 s of PCM, blocks on the active STT backend, and only synthesizes
-the hotkey action when the transcript contains the phrase's final token
-(`hey_lucy` → `lucy`). Unit tests cover the accept and reject paths and the
+the hotkey action when the transcript contains the configured phrase
+(`hey_lucy` → "hey lucy", punctuation and case ignored). Unit tests cover the accept and reject paths and the
 token extraction.
 
 Live test with a rebuilt binary (`verify_with_stt = true`, sensitivity 0.6):
