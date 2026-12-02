@@ -396,11 +396,11 @@ Expected: FAIL — `pinyin_asset`/`read_phoneme_type` undefined.
 - Builds: the deduped TONE3 syllable list, single-char defaults for U+3400–U+9FFF, and phrases whose reading differs from the concatenated single-char defaults.
 - Writes `zh_pinyin.bin` in the format from Task 1, plus `NOTICE` (MIT text, upstream repo URLs, the exact `pypinyin` version).
 - Prints the SHA-256, the size, and the catalog JSON object to paste.
-- Usage: `scripts/gen-pinyin-table.py [OUT_DIR]`, default `tmp/pinyin-table`.
+- Usage: `scripts/gen-pinyin-table.py [OUT_DIR]`, default `dev/pinyin-table` (git-ignored, outside the runtime cache).
 
 - [ ] **Step 4: Generate and pin the asset**
 
-Run: `nice -n 10 tmp/venv/bin/python scripts/gen-pinyin-table.py tmp/pinyin-table`
+Run: `nice -n 10 tmp/venv/bin/python scripts/gen-pinyin-table.py dev/pinyin-table`
 (If `tmp/venv` was pruned: `python3 -m venv tmp/venv && tmp/venv/bin/pip install pypinyin==0.55.0`.)
 
 Paste the printed JSON into `crates/fono-tts/voices/catalog.json` as a top-level `pinyin` object. Upload `zh_pinyin.bin` + `NOTICE` to the `fono-voice` mirror under release `pinyin-1` and record both in `../fono-voice/manifest.json` (upstream URL, SHA-256, licence) — that repository may not be checked out here; if it is absent, leave the upload as a documented follow-up in the commit body and continue.
@@ -417,7 +417,7 @@ Paste the printed JSON into `crates/fono-tts/voices/catalog.json` as a top-level
 Place the generated asset where the router looks for it, then speak and round-trip:
 
 ```bash
-cp tmp/pinyin-table/zh_pinyin.bin ~/.cache/fono/models/voices/
+cp dev/pinyin-table/zh_pinyin.bin ~/.cache/fono/models/voices/
 printf '你好，今天天气怎么样？' | nice -n 10 ./target/release-slim/fono speak --out /tmp/zh.wav
 nice -n 10 ./target/release-slim/fono transcribe --stt local --no-polish /tmp/zh.wav
 ```

@@ -18,6 +18,9 @@
 # crates/fono-tts/voices/catalog.json.
 #
 # Usage: scripts/gen-pinyin-table.py [OUT_DIR]
+#
+# OUT_DIR defaults to `dev/pinyin-table/` (git-ignored, but outside the runtime
+# cache, so a cleared `~/.cache` never loses the asset).
 
 import hashlib
 import json
@@ -29,7 +32,7 @@ PINYIN_TAG = os.environ.get("PINYIN_TAG", "pinyin-1")
 PINYIN_VERSION = "0.55.0"
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, "tmp", "pinyin-table")
+OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, "dev", "pinyin-table")
 
 try:
     import pypinyin
