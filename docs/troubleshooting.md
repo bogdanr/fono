@@ -461,21 +461,24 @@ fono &
 
 Report the issue with the last 50 lines of the daemon log.
 
-## Local Chinese voice refuses to speak
+## Local Chinese voice is silent
 
 ```
 this Piper voice ("zh") takes Mandarin pinyin syllables (ai/an/ch + tone
-digits), not IPA
+digits), but its pinyin table (zh_pinyin.bin) is not loaded
 ```
 
-Piper's Chinese voices were trained on pinyin syllables plus tone digits, while
-Fono's local front end produces espeak-ng IPA for every voice. Driving them
-correctly needs a pinyin front end that has not shipped yet, so Fono refuses the
-voice instead of synthesising noise.
+The voice and its pinyin table download on first use. This error means the
+table could not be fetched or was removed. Check the daemon log for the download
+error, then drop the cached copy and retry:
 
-Use a cloud TTS backend for Chinese until that lands — `[tts] backend = "gemini"`
-or `"elevenlabs"` with the corresponding key. Selecting the voice is still
-harmless: the error appears per utterance, and other languages keep working.
+```sh
+rm ~/.cache/fono/models/voices/zh_pinyin.bin
+```
+
+Other languages keep working: the error appears per utterance. A cloud TTS
+backend also speaks Chinese — `[tts] backend = "gemini"` or `"elevenlabs"` with
+the corresponding key.
 
 ## Tray icon doesn't appear
 

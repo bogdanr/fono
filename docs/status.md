@@ -1,6 +1,45 @@
 # Fono — Project Status
 Last updated: 2026-12-02
 
+## 2026-12-02 — Chinese assistant replies speak locally
+
+Local TTS now speaks Chinese. Assistant replies were silent on the local engine:
+Piper's Chinese voice is trained on pinyin syllables, while Fono fed espeak-ng
+IPA, so the model received near-empty input. Fono had been refusing the voice
+instead of playing noise.
+
+- A pinyin front end turns Han text into the initials, finals and tone digits
+  the voice maps. Zero-initial syllables emit `Ø`; padding goes once per
+  syllable, not after every phoneme; polyphones come from a pruned 8,756-phrase
+  table (`银行` → `yin2 hang2`).
+- The table (`zh_pinyin.bin`, ~334 KB of MIT pinyin data) downloads from the
+  voice mirror on first use and is SHA-pinned; it is not embedded. `chaowen`'s
+  CC0 dataset makes it the only shippable Piper Chinese voice (`huayan`'s
+  licence is unknown, `xiao_ya`'s non-commercial).
+- Digits are read as Chinese numbers before lookup, because the tone digits
+  `1`–`5` are model tokens and a bare `3` would land in that space. Four-digit
+  years are read digit by digit (`二零二六`).
+- Chinese replies now stream: the splitter treats `。！？` (and an ASCII period
+  followed directly by CJK) as boundaries, with a 4-character minimum instead
+  of the 24-character English threshold.
+- The default local engine (Supertonic) has no Chinese; when a configured
+  language is outside its list, an unset engine falls back to the voice
+  catalog. Explicit `piper`/`kokoro`/`auto` pins are untouched.
+
+Verified on this host: `你好，今天天气怎么样？` through the default config (no
+engine pin, languages zh+en) round-tripped verbatim through
+`whisper-large-v3-turbo`; a mixed sentence read `2026年`, `3月5日`, `25度`
+correctly. Latin runs are spoken as pinyin initials (`OK` → `o k`), approximate
+but harmless. Size: release-slim 26,471,712 B (25.25 MiB) against the 28 MiB
+gate.
+
+### Next
+
+1. Upload `zh_pinyin.bin` + `NOTICE` to the fono-voice mirror (release
+   `pinyin-1`) and record them in its manifest.
+2. Kokoro `v1.1-zh` as a quality tier: Bopomofo vocabulary, tone sandhi and
+   erhua.
+
 ## 2026-12-02 — Dictation no longer repeats the same sentence
 
 A Chinese dictation came back four times in a row, with drifting
@@ -256,10 +295,9 @@ an embedded one). `docs/providers.md` records the limitation.
 
 ### Next
 
-1. Pinyin front end for the local Piper/Kokoro Chinese voices (see above).
-2. Size budget: 0.2 % headroom is not a margin; either shrink or take the
-   ADR 0022 route deliberately.
-3. `docs/bench/calibration` has whisper-small numbers for CPU and Vulkan; the
+1. Upload the pinyin table to the fono-voice mirror and record it in the
+   manifest (see the newer entry above).
+2. `docs/bench/calibration` has whisper-small numbers for CPU and Vulkan; the
    Chinese fixtures are informational only until the streaming-lane mojibake is
    fixed.
 

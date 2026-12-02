@@ -77,10 +77,10 @@ Reproduced on this host, 2026-12-02:
 
 ## Constraints
 
-- **Size gate.** CPU ship artefact is 25 MiB with 54,832 B headroom. The asset
-  is downloaded; the code addition must stay small enough to pass
-  `./tests/check.sh --size-budget`. If it does not, the ADR 0022 budget route is
-  a separate, explicit decision.
+- **Size gate.** The CPU ship artefact budget in this fork is 28 MiB
+  (29,360,128 B, ADR 0022). It measured 26,471,712 B before this work, so the
+  code addition fits; the pinyin table is the part that cannot be embedded. The
+  gate is `./tests/check.sh --size-budget`.
 - **No new dependency.** `zstd` is not in the binary graph and `flate2` is not
   linked by `fono`, so the asset is uncompressed.
 - **Licences.** pypinyin and its data (`pinyin-data`, `phrase-pinyin-data`) are

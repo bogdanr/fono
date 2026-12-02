@@ -642,11 +642,14 @@ of their own (e.g. an Anthropic-only setup: STT + LLM, no TTS) usable
 end-to-end. `fono doctor` reports this as an informational line, not a
 warning.
 
-**Local engines.** Mandarin is not covered by the bundled list below: Piper's
-Chinese voice (`zh_CN-chaowen-medium`) takes pinyin syllables as model input,
-and Fono's local front end produces espeak-ng IPA, so selecting it reports an
-error instead of synthesising noise. Use a cloud TTS backend for Chinese until
-a pinyin front end ships.
+**Local engines.** Chinese works through Piper's `zh_CN-chaowen-medium` voice.
+The voice is trained on pinyin initials, finals and tone digits rather than
+espeak-ng IPA, so Fono turns Han text into those syllables and downloads a
+compact pinyin table (`zh_pinyin.bin`, about 334 KB of MIT-licensed pinyin data)
+on first use alongside the voice. Polyphones are resolved from a pruned phrase
+list (`银行` is `yin2 hang2`, not `yin2 xing2`); digits are read as Chinese
+numbers. `chaowen` is the only Piper Chinese voice whose training data is
+licensed for distribution, so it is the only one in the catalog.
 
 The default binaries bundle three on-device TTS engines,
 selected via `[tts.local].engine` (`auto` | `piper` | `kokoro` | `supertonic`):
