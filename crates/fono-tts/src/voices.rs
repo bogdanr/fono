@@ -38,6 +38,20 @@ struct Catalog {
     /// warning when a voice's language has none.
     #[serde(default)]
     dicts: Vec<Dict>,
+    /// The engine-independent pinyin table (present once a Chinese voice
+    /// ships). Optional so older catalogs keep parsing.
+    #[serde(default)]
+    pinyin: Option<PinyinAsset>,
+}
+
+/// The downloaded pinyin table: one asset shared by every pinyin voice.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PinyinAsset {
+    /// Release tag the table lives under in the mirror, e.g. `"pinyin-1"`.
+    pub release_tag: String,
+    /// The downloadable `zh_pinyin.bin`, its pinned SHA-256 and size.
+    #[serde(flatten)]
+    pub asset: Asset,
 }
 
 /// A single catalog entry: one voice's identity plus its two pinned assets.
@@ -246,6 +260,30 @@ pub fn dict_for(lang: &str) -> Result<Option<Dict>> {
     Ok(dicts()?.into_iter().find(|d| d.lang == lang))
 }
 
+/// The catalog's pinyin table entry, if this build ships a Chinese voice.
+pub fn pinyin_asset() -> Result<Option<PinyinAsset>> {
+    let parsed: Catalog =
+        serde_json::from_str(CATALOG_JSON).context("parse embedded voices/catalog.json")?;
+    Ok(parsed.pinyin)
+}
+
+/// Ensure the pinyin table is present and verified under `voices_dir`.
+/// Returns the verified path.
+pub async fn ensure_pinyin(voices_dir: &Path, base_url: &str) -> Result<PathBuf> {
+    let Some(pinyin) = pinyin_asset()? else {
+        bail!("a pinyin voice is configured but voices/catalog.json has no pinyin table entry");
+    };
+    ensure_pinyin_asset(&pinyin, voices_dir, base_url).await
+}
+
+async fn ensure_pinyin_asset(
+    pinyin: &PinyinAsset,
+    voices_dir: &Path,
+    base_url: &str,
+) -> Result<PathBuf> {
+    fetch_asset(&pinyin.asset, &pinyin.release_tag, base_url, voices_dir).await
+}
+
 /// Build the full download URL for an asset: `{base}/{release_tag}/{file}`.
 #[must_use]
 pub fn asset_url(base_url: &str, release_tag: &str, file: &str) -> String {
@@ -279,10 +317,16 @@ pub async fn ensure_voice(
         Some(s) => Some(Box::pin(fetch_asset(s, &voice.release_tag, base, voices_dir)).await?),
         None => None,
     };
-    // Both engines phonemize with espeak-ng, which needs the matching
-    // `<lang>_dict` beside the embedded G2P core. Piper declares its espeak
-    // voice in the downloaded sidecar; Kokoro declares it in the catalog.
-    if let Some(espeak_voice) = espeak_voice_for(voice, config.as_deref())? {
+    // A pinyin voice never calls espeak: it needs the shared pinyin table
+    // instead of a per-language `<lang>_dict`. Everything else phonemizes with
+    // espeak-ng: Piper declares its voice in the sidecar, Kokoro in the
+    // catalog.
+    let pinyin = config.as_deref().is_some_and(|path| {
+        std::fs::read(path).ok().as_deref().and_then(read_phoneme_type).as_deref() == Some("pinyin")
+    });
+    if pinyin {
+        Box::pin(ensure_pinyin(voices_dir, base)).await?;
+    } else if let Some(espeak_voice) = espeak_voice_for(voice, config.as_deref())? {
         Box::pin(ensure_dict(&espeak_voice, voices_dir, base)).await?;
     }
     Ok(VoicePaths { model, config, style })
@@ -320,6 +364,18 @@ async fn ensure_dict(espeak_voice: &str, voices_dir: &Path, base_url: &str) -> R
     let espeak_dir = voices_dir.join("espeak");
     fetch_asset(&dict.asset, &dict.release_tag, base_url, &espeak_dir).await?;
     Ok(())
+}
+
+/// Extract the declared `phoneme_type` from a Piper `.onnx.json` config.
+fn read_phoneme_type(config_bytes: &[u8]) -> Option<String> {
+    #[derive(Deserialize)]
+    struct ConfigPhonemeType {
+        phoneme_type: Option<String>,
+    }
+    serde_json::from_slice::<ConfigPhonemeType>(config_bytes)
+        .ok()
+        .and_then(|c| c.phoneme_type)
+        .filter(|v| !v.is_empty())
 }
 
 /// Extract the `espeak.voice` code from a Piper `.onnx.json` config, if any.
@@ -532,6 +588,48 @@ mod tests {
             asset_url("https://example.test/dl", "ort-1.24.2", "v.ort"),
             "https://example.test/dl/ort-1.24.2/v.ort"
         );
+    }
+
+    #[test]
+    fn catalog_declares_the_pinyin_asset() {
+        let p = pinyin_asset().unwrap().expect("pinyin asset in catalog");
+        assert_eq!(p.asset.file, crate::pinyin::TABLE_FILE);
+        assert_eq!(p.release_tag, "pinyin-1");
+        assert_eq!(p.asset.sha256.len(), 64);
+        assert!(p.asset.size > 100_000);
+    }
+
+    #[test]
+    fn phoneme_type_is_read_from_the_sidecar() {
+        assert_eq!(read_phoneme_type(br#"{"phoneme_type":"pinyin"}"#), Some("pinyin".into()));
+        assert_eq!(read_phoneme_type(br#"{"espeak":{"voice":"ro"}}"#), None);
+    }
+
+    /// A cached table whose hash matches the catalog is returned without any
+    /// network access, mirroring the voice-asset cache test.
+    #[tokio::test]
+    async fn cached_pinyin_asset_with_matching_hash_skips_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = b"FZPY\x01\x00fake table bytes";
+        let sha = {
+            use sha2::{Digest, Sha256};
+            let mut h = Sha256::new();
+            h.update(body);
+            hex::encode(h.finalize())
+        };
+        std::fs::write(dir.path().join(crate::pinyin::TABLE_FILE), body).unwrap();
+        let pinyin = PinyinAsset {
+            release_tag: "pinyin-1".into(),
+            asset: Asset {
+                file: crate::pinyin::TABLE_FILE.into(),
+                sha256: sha,
+                size: body.len() as u64,
+            },
+        };
+        let got = ensure_pinyin_asset(&pinyin, dir.path(), "http://127.0.0.1:1/never")
+            .await
+            .expect("cache hit must succeed without network");
+        assert_eq!(got, dir.path().join(crate::pinyin::TABLE_FILE));
     }
 
     /// A cached file whose hash matches the catalog is returned without any

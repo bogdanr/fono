@@ -1093,5 +1093,11 @@
       "sha256": "2a2f6e06d39b14c8bbe875f8d3c1ab2701e23b6455f2bd998f7ab728fc51de8b",
       "size": 52608
     }
-  ]
+  ],
+  "pinyin": {
+    "release_tag": "pinyin-1",
+    "file": "zh_pinyin.bin",
+    "sha256": "b87b2f7acd78401872c4e3b7486e98cc248e65bbd75a6d9f92c6e5b726b17361",
+    "size": 341093
+  }
 }
