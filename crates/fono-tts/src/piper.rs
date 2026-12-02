@@ -47,6 +47,10 @@ pub struct PiperConfig {
     pub espeak: EspeakConfig,
     #[serde(default)]
     pub inference: InferenceConfig,
+    /// Declared front-end kind. Piper's Chinese voices carry `"pinyin"`;
+    /// older sidecars omit the field entirely.
+    #[serde(default)]
+    pub phoneme_type: Option<String>,
     /// Maps each phoneme (an IPA grapheme, or a special token) to its model
     /// input id(s). Values are sequences because a handful of phonemes map
     /// to more than one id.
@@ -101,6 +105,43 @@ impl PiperConfig {
         let has_tone_digits = (1..=5).all(|d| self.phoneme_id_map.contains_key(&d.to_string()));
         has_syllable && has_tone_digits
     }
+
+    /// True when the voice takes pinyin tokens: the declared `phoneme_type`
+    /// wins, and sidecars without it fall back to the vocabulary heuristic.
+    pub fn is_pinyin(&self) -> bool {
+        self.phoneme_type
+            .as_deref()
+            .map_or_else(|| self.is_pinyin_vocabulary(), |kind| kind == "pinyin")
+    }
+
+    /// Encode pinyin token strings into model input ids.
+    ///
+    /// One PAD follows each group end (tone digit, punctuation or space) and
+    /// no PAD separates the tokens within a syllable — the layout the Chinese
+    /// voices were trained with.
+    pub fn pinyin_ids(&self, tokens: &[String]) -> Vec<i64> {
+        let mut ids = Vec::with_capacity(tokens.len() * 2 + 3);
+        match self.phoneme_id_map.get(BOS) {
+            Some(bos) => ids.extend_from_slice(bos),
+            None => return Vec::new(),
+        }
+        for token in tokens {
+            if let Some(mapped) = self.phoneme_id_map.get(token) {
+                ids.extend_from_slice(mapped);
+                if crate::pinyin::is_group_end(token) {
+                    if let Some(pad) = self.phoneme_id_map.get(PAD) {
+                        ids.extend_from_slice(pad);
+                    }
+                }
+            } else {
+                tracing::warn!(token = %token, "voice map has no id for a pinyin token; skipping it");
+            }
+        }
+        if let Some(eos) = self.phoneme_id_map.get(EOS) {
+            ids.extend_from_slice(eos);
+        }
+        ids
+    }
 }
 
 impl PiperConfig {
@@ -154,6 +195,8 @@ impl PiperConfig {
 pub struct PiperVoice {
     config: PiperConfig,
     data_dir: PathBuf,
+    /// Pinyin readings for a Chinese voice; `None` for every IPA voice.
+    pinyin: Option<Arc<crate::pinyin::PinyinTable>>,
 }
 
 impl PiperVoice {
@@ -165,10 +208,14 @@ impl PiperVoice {
     /// there. The matching per-language `<lang>_dict` is **not** written here —
     /// it downloads on demand (see [`crate::voices`]) into the same directory
     /// and must be present before [`Self::phonemize`] runs.
-    pub fn new(config: PiperConfig, data_dir: impl Into<PathBuf>) -> Result<Self> {
+    pub fn new(
+        config: PiperConfig,
+        data_dir: impl Into<PathBuf>,
+        pinyin: Option<Arc<crate::pinyin::PinyinTable>>,
+    ) -> Result<Self> {
         let data_dir = data_dir.into();
         crate::espeak::install_core(&data_dir)?;
-        Ok(Self { config, data_dir })
+        Ok(Self { config, data_dir, pinyin })
     }
 
     /// Native output sample rate of this voice, in Hz.
@@ -203,15 +250,18 @@ impl PiperVoice {
         // Reject here rather than in `new`: failing at load would take the whole
         // local TTS backend down, and a user dictating in two languages still
         // needs their other voices to work.
-        if self.config.is_pinyin_vocabulary() {
-            return Err(anyhow::anyhow!(
-                "this Piper voice ({:?}) takes Mandarin pinyin syllables \
-                 (ai/an/ch + tone digits), not IPA. Fono's Piper front end is espeak-ng \
-                 IPA for every voice, so every phoneme would be dropped and the audio \
-                 would be noise. Use a cloud TTS backend for Chinese, or a voice whose \
-                 phoneme map is IPA.",
-                self.config.espeak.voice
-            ));
+        if self.config.is_pinyin() {
+            let Some(table) = self.pinyin.as_ref() else {
+                return Err(anyhow::anyhow!(
+                    "this Piper voice ({:?}) takes Mandarin pinyin syllables \
+                     (ai/an/ch + tone digits), but its pinyin table ({}) is not loaded. \
+                     Re-download the local voice assets, or use a cloud TTS backend for \
+                     Chinese.",
+                    self.config.espeak.voice,
+                    crate::pinyin::TABLE_FILE
+                ));
+            };
+            return Ok(self.config.pinyin_ids(&crate::pinyin::expand(&table.readings(text))));
         }
         Ok(self.config.phoneme_ids(&self.phonemize(text)?))
     }
@@ -247,12 +297,13 @@ impl PiperLocal {
         model_path: impl AsRef<Path>,
         config: PiperConfig,
         espeak_data_dir: impl Into<PathBuf>,
+        pinyin: Option<Arc<crate::pinyin::PinyinTable>>,
     ) -> Result<Self> {
         // Ensure the process-wide ONNX Runtime environment exists before the
         // first session is built (idempotent; see `local::ensure_runtime`).
         crate::local::ensure_runtime();
         let sample_rate = config.audio.sample_rate;
-        let voice = PiperVoice::new(config, espeak_data_dir)?;
+        let voice = PiperVoice::new(config, espeak_data_dir, pinyin)?;
         let model_path = model_path.as_ref();
         // `ort`'s builder methods return a generic `Error<SessionBuilder>` that
         // is not `StdError + Send + Sync`, so map via `Display` rather than `?`.
@@ -369,6 +420,41 @@ mod tests {
         PiperConfig::from_json(SAMPLE_JSON.as_bytes()).unwrap()
     }
 
+    /// The shape a Chinese sidecar uses: declared `pinyin` front end and the
+    /// initials/finals/tone-digit keys the tests exercise.
+    fn pinyin_sample() -> PiperConfig {
+        let json = r#"{ "audio": {"sample_rate": 22050}, "espeak": {"voice":"zh"},
+            "phoneme_type": "pinyin",
+            "phoneme_id_map": {"_":[0],"^":[1],"$":[2],"Ø":[3],
+                "n":[4],"i":[5],"3":[6],"h":[7],"ao":[8]} }"#;
+        PiperConfig::from_json(json.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn phoneme_type_pinyin_is_recognised() {
+        let mut cfg = sample();
+        assert!(!cfg.is_pinyin(), "a sidecar without the field is not pinyin");
+        cfg.phoneme_type = Some("pinyin".into());
+        assert!(cfg.is_pinyin());
+        cfg.phoneme_type = Some("espeak".into());
+        assert!(!cfg.is_pinyin());
+    }
+
+    #[test]
+    fn pinyin_ids_pad_once_per_group() {
+        let cfg = pinyin_sample();
+        let tokens: Vec<String> = ["n", "i", "3", "h", "ao", "3"].map(String::from).to_vec();
+        assert_eq!(cfg.pinyin_ids(&tokens), vec![1, 4, 5, 6, 0, 7, 8, 6, 0, 2]);
+    }
+
+    #[test]
+    fn pinyin_voice_refuses_without_a_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let voice = PiperVoice::new(pinyin_sample(), dir.path(), None).unwrap();
+        let err = voice.text_to_ids("你好").unwrap_err().to_string();
+        assert!(err.contains("pinyin"), "{err}");
+    }
+
     #[test]
     fn parses_real_sidecar_shape() {
         let c = sample();
@@ -406,7 +492,7 @@ mod tests {
         let c = PiperConfig::from_json(json.as_bytes()).unwrap();
         let dir = tempfile::tempdir().unwrap();
         // Loading succeeds: the backend must stay usable for other languages.
-        let voice = PiperVoice::new(c, dir.path()).expect("pinyin voice still loads");
+        let voice = PiperVoice::new(c, dir.path(), None).expect("pinyin voice still loads");
         let err = voice.text_to_ids("你好").expect_err("pinyin voice must refuse to synthesise");
         let msg = err.to_string();
         assert!(msg.contains("pinyin"), "error must name the cause: {msg}");
@@ -466,7 +552,7 @@ mod tests {
         // Stage the dictionary the way the voice mirror would, then build the
         // voice (which writes the embedded core alongside it).
         std::fs::copy(&dict, dir.join("ro_dict")).expect("stage ro_dict");
-        let voice = PiperVoice::new(sample(), &dir).expect("build ro voice");
+        let voice = PiperVoice::new(sample(), &dir, None).expect("build ro voice");
 
         let ipa = voice.phonemize("Bună ziua").expect("phonemize");
         assert!(!ipa.is_empty(), "espeak produced empty IPA");
@@ -500,7 +586,7 @@ mod tests {
         // Stage the dictionary the way the voice mirror would; `PiperLocal::load`
         // writes the embedded core alongside it.
         std::fs::copy(&dict, dir.join("ro_dict")).expect("stage ro_dict");
-        let engine = PiperLocal::load(model, config, &dir).expect("load PiperLocal");
+        let engine = PiperLocal::load(model, config, &dir, None).expect("load PiperLocal");
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let audio = rt

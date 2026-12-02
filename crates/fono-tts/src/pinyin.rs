@@ -35,6 +35,9 @@ pub struct PinyinTable {
     max_phrase_chars: usize,
 }
 
+/// File name of the downloaded table inside the voice cache directory.
+pub const TABLE_FILE: &str = "zh_pinyin.bin";
+
 /// The token a zero-initial syllable emits. The model's map carries it;
 /// omitting it would hand the model a bare final.
 const ZERO_INITIAL: &str = "Ø";

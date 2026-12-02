@@ -374,7 +374,13 @@ pub fn load_engine(voices_dir: &Path, voice: &Voice) -> Result<Arc<dyn TextToSpe
     let cfg_bytes = std::fs::read(&config_path)
         .map_err(|e| anyhow!("read voice config {}: {e}", config_path.display()))?;
     let piper_cfg = PiperConfig::from_json(&cfg_bytes)?;
-    let engine = PiperLocal::load(&model_path, piper_cfg, espeak_dir)?;
+    let pinyin = if piper_cfg.is_pinyin() {
+        let table = voices_dir.join(crate::pinyin::TABLE_FILE);
+        Some(Arc::new(crate::pinyin::PinyinTable::load(&table)?))
+    } else {
+        None
+    };
+    let engine = PiperLocal::load(&model_path, piper_cfg, espeak_dir, pinyin)?;
     Ok(Arc::new(engine))
 }
 
