@@ -37,7 +37,7 @@ configurable (default 2) so a short custom phrase can fire on one confident
 hop; it needs a rebuilt binary to take effect. `hey_lucy` stays a personal
 custom id: not registered, not hosted.
 
-### Second-stage verification (built, needs the new binary)
+### Second-stage verification (live-tested)
 
 The classifier alone cannot separate "hey lucy" from ordinary speech with one
 speaker's data. Debug logs from the live daemon showed what the offline tests
@@ -47,18 +47,22 @@ Chinese sentences ("最近上映了什么电影", "最近天气怎么样"), not 
 the last 3 s of PCM, blocks on the active STT backend, and only synthesizes
 the hotkey action when the transcript contains the phrase's final token
 (`hey_lucy` → `lucy`). Unit tests cover the accept and reject paths and the
-token extraction; it takes effect only in a rebuilt binary.
+token extraction.
+
+Live test with a rebuilt binary (`verify_with_stt = true`, sensitivity 0.6):
+13 verifications across roughly six minutes of speech. All 11 ordinary
+Chinese/English utterances were rejected with `verified=false` (scores up to
+0.99), and both "hey lucy" utterances were accepted and started dictation.
+The cost is the transcription latency before the session starts and one STT
+call per candidate that crosses the threshold.
 
 ### Next
 
-1. Build + install the new binary, set `verify_with_stt = true`, and test
-   with the user: the phrase should start dictation, Chinese sentences should
-   not. The transcription stage costs a few hundred milliseconds.
-2. Re-tune sensitivity/trigger level against the continuous recordings once
-   verification is filtering; a permissive detector is now affordable.
-3. Other speakers need their own recordings or a much broader synthetic
+1. Install the rebuilt binary system-wide (`fono install`), then keep the
+   sensitivity at 0.6; raise it only if the verification calls feel costly.
+2. Other speakers need their own recordings or a much broader synthetic
    voice set; one person's positives do not generalize to a household.
-4. Chinese wake phrases still lack clean Mandarin positives (no local
+3. Chinese wake phrases still lack clean Mandarin positives (no local
    Mandarin TTS).
 
 ## 2026-12-01 — A custom wake phrase can finally find its model
