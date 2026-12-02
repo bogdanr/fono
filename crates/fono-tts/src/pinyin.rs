@@ -28,18 +28,10 @@ pub enum Reading {
 /// polyphone phrases that differ from those defaults.
 #[derive(Debug)]
 pub struct PinyinTable {
-    /// Read by the reading pass to resolve ids; kept here so loading and
-    /// reading share one structure.
-    #[allow(dead_code)]
     syllables: Vec<String>,
-    /// Read by the reading pass to resolve a character's syllable id.
-    #[allow(dead_code)]
     single: HashMap<char, u16>,
-    /// Read by the reading pass for polyphone words.
-    #[allow(dead_code)]
     phrases: HashMap<String, Vec<u16>>,
     /// Longest phrase, bounding the longest-match search.
-    #[allow(dead_code)]
     max_phrase_chars: usize,
 }
 
@@ -221,6 +213,213 @@ pub fn expand(readings: &[Reading]) -> Vec<String> {
     out
 }
 
+/// Chinese number reading, enough for the numbers assistant replies carry.
+///
+/// Dates and times keep upstream's TODO: a four-digit year is read digit by
+/// digit because that is how a year is spoken, everything else is a quantity.
+pub mod numbers {
+    const DIGITS: [char; 10] = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    const UNITS: [(&str, u32); 4] = [("千", 1000), ("百", 100), ("十", 10), ("", 1)];
+
+    /// Replace digit runs in `text` with the words a Mandarin speaker says.
+    pub fn expand(text: &str) -> String {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = String::with_capacity(text.len() * 2);
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            let numeric = c.is_ascii_digit()
+                || (c == '-' && chars.get(i + 1).is_some_and(char::is_ascii_digit));
+            if !numeric {
+                out.push(c);
+                i += 1;
+                continue;
+            }
+
+            let negative = c == '-';
+            if negative {
+                i += 1;
+            }
+            let int_start = i;
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                i += 1;
+            }
+            let int_digits: String = chars[int_start..i].iter().collect();
+            let fraction = if chars.get(i) == Some(&'.')
+                && chars.get(i + 1).is_some_and(char::is_ascii_digit)
+            {
+                i += 1;
+                let frac_start = i;
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
+                Some(chars[frac_start..i].iter().collect::<String>())
+            } else {
+                None
+            };
+            let percent = chars.get(i) == Some(&'%');
+            if percent {
+                i += 1;
+            }
+            // A four-digit year is spoken digit by digit (二零二六), not as the
+            // quantity 两千零二十六.
+            let year = chars.get(i) == Some(&'年')
+                && fraction.is_none()
+                && !percent
+                && !negative
+                && int_digits.len() == 4;
+
+            let mut words = String::new();
+            if negative {
+                words.push('负');
+            }
+            if percent {
+                words.push_str("百分之");
+            }
+            match int_digits.parse::<u64>() {
+                Ok(n) if !year => words.push_str(&integer_words(n)),
+                _ => words.push_str(&digit_words(&int_digits)),
+            }
+            if let Some(frac) = fraction {
+                words.push('点');
+                words.push_str(&digit_words(&frac));
+            }
+            out.push_str(&words);
+        }
+        out
+    }
+
+    fn digit_words(digits: &str) -> String {
+        digits.chars().filter_map(|c| c.to_digit(10).map(|d| DIGITS[d as usize])).collect()
+    }
+
+    fn integer_words(n: u64) -> String {
+        if n == 0 {
+            return "零".to_string();
+        }
+        // Beyond 亿 the grouping stops being worth code; Chinese TTS rarely
+        // sees such numbers, and digit-by-digit is still intelligible.
+        if n >= 100_000_000_000 {
+            return digit_words(&n.to_string());
+        }
+        let yi = (n / 100_000_000) as u32;
+        let wan = ((n / 10_000) % 10_000) as u32;
+        let ge = (n % 10_000) as u32;
+        let mut out = String::new();
+
+        if yi > 0 {
+            out.push_str(&under_10k(yi, true));
+            out.push('亿');
+        }
+        if wan > 0 {
+            if !out.is_empty() && wan < 1000 {
+                out.push('零');
+            }
+            let leading = out.is_empty();
+            out.push_str(&under_10k(wan, leading));
+            out.push('万');
+        } else if !out.is_empty() && ge > 0 && ge < 1000 {
+            out.push('零');
+        }
+        if ge > 0 {
+            if !out.is_empty() && !out.ends_with('零') && ge < 1000 {
+                out.push('零');
+            }
+            let leading = out.is_empty();
+            out.push_str(&under_10k(ge, leading));
+        }
+        out
+    }
+
+    /// Read 1–9999. `leading` drops the `一` before a leading `十` (15 → 十五)
+    /// and only applies to the first group of the whole number.
+    fn under_10k(v: u32, leading: bool) -> String {
+        let mut out = String::new();
+        let mut zero_pending = false;
+        for (unit, div) in UNITS {
+            let d = (v / div) % 10;
+            if d == 0 {
+                if !out.is_empty() {
+                    zero_pending = true;
+                }
+                continue;
+            }
+            if zero_pending {
+                out.push('零');
+                zero_pending = false;
+            }
+            if d == 1 && unit == "十" && leading && out.is_empty() {
+                out.push('十');
+                continue;
+            }
+            // Spoken Chinese uses 两 before 百/千 (两千零二十六).
+            out.push(if d == 2 && (unit == "百" || unit == "千") {
+                '两'
+            } else {
+                DIGITS[d as usize]
+            });
+            out.push_str(unit);
+        }
+        out
+    }
+}
+
+/// Warn at most once per process about text the table cannot read.
+static UNKNOWN_HAN: std::sync::Once = std::sync::Once::new();
+
+fn is_han(c: char) -> bool {
+    ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c)
+}
+
+impl PinyinTable {
+    /// Turn text into readings: pinyin syllables for Han, literals otherwise.
+    pub fn readings(&self, text: &str) -> Vec<Reading> {
+        let text = numbers::expand(text);
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            if is_han(c) {
+                let max_len = self.max_phrase_chars.min(chars.len() - i);
+                let mut hit: Option<(usize, &Vec<u16>)> = None;
+                for len in (2..=max_len).rev() {
+                    let key: String = chars[i..i + len].iter().collect();
+                    if let Some(ids) = self.phrases.get(&key) {
+                        hit = Some((len, ids));
+                        break;
+                    }
+                }
+                if let Some((len, ids)) = hit {
+                    for &idx in ids {
+                        out.push(Reading::Syllable(self.syllable(idx).to_string()));
+                    }
+                    i += len;
+                    continue;
+                }
+                match self.single.get(&c) {
+                    Some(&idx) => out.push(Reading::Syllable(self.syllable(idx).to_string())),
+                    None => UNKNOWN_HAN.call_once(|| {
+                        tracing::warn!(
+                            "pinyin table has no reading for a Han character; skipping it"
+                        );
+                    }),
+                }
+            } else if c.is_ascii_alphabetic() {
+                out.push(Reading::Literal(c.to_ascii_lowercase().to_string()));
+            } else if c.is_whitespace() || GROUP_END_PUNCT.contains(&c) {
+                out.push(Reading::Literal(c.to_string()));
+            }
+            i += 1;
+        }
+        out
+    }
+
+    fn syllable(&self, idx: u16) -> &str {
+        self.syllables.get(idx as usize).map_or("", String::as_str)
+    }
+}
+
 /// Whether a token ends a pinyin group, so the caller pads after it.
 pub fn is_group_end(token: &str) -> bool {
     if GROUP_END.contains(&token) {
@@ -316,5 +515,92 @@ mod tests {
         for t in ["n", "ang", "Ø", "o"] {
             assert!(!is_group_end(t), "{t}");
         }
+    }
+
+    fn table() -> PinyinTable {
+        let syls: &[&str] = &[
+            "yin2", "hang2", "chang2", "cheng2", "zhang3", "de5", "nian2", "er4", "ling2", "liu4",
+            "yi1", "san1", "wu3", "shi2", "bai3", "dian3", "fen1", "zhi1", "qi1",
+        ];
+        let singles: &[(char, u16)] = &[
+            ('银', 0),
+            ('行', 1),
+            ('长', 2),
+            ('城', 3),
+            ('得', 5),
+            ('年', 6),
+            ('二', 7),
+            ('零', 8),
+            ('六', 9),
+            ('一', 10),
+            ('三', 11),
+            ('五', 12),
+            ('十', 13),
+            ('百', 14),
+            ('点', 15),
+            ('分', 16),
+            ('之', 17),
+            ('七', 18),
+        ];
+        PinyinTable::from_bytes(&fixture_bytes(
+            syls,
+            singles,
+            &[
+                ("银行", &[0, 1]),
+                ("长城", &[2, 3]),
+                ("长得", &[4, 5]),
+                ("一百零五", &[10, 14, 8, 12]),
+            ],
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn phrase_table_wins_polyphones() {
+        let t = table();
+        assert_eq!(
+            t.readings("银行"),
+            vec![Reading::Syllable("yin2".into()), Reading::Syllable("hang2".into())]
+        );
+        assert_eq!(
+            t.readings("长城"),
+            vec![Reading::Syllable("chang2".into()), Reading::Syllable("cheng2".into())]
+        );
+    }
+
+    #[test]
+    fn latin_punctuation_and_unknown_chars_do_not_panic() {
+        assert_eq!(
+            table().readings("OK"),
+            vec![Reading::Literal("o".into()), Reading::Literal("k".into())]
+        );
+        assert_eq!(table().readings("，"), vec![Reading::Literal("，".into())]);
+        assert_eq!(table().readings("🦀"), vec![]);
+    }
+
+    #[test]
+    fn chinese_numbers_are_read_as_words() {
+        for (input, want) in [
+            ("2026", "两千零二十六"),
+            ("2026年", "二零二六年"),
+            ("15", "十五"),
+            ("25度", "二十五度"),
+            ("105", "一百零五"),
+            ("3.5", "三点五"),
+            ("70%", "百分之七十"),
+            ("-7", "负七"),
+        ] {
+            assert_eq!(numbers::expand(input), want, "{input}");
+        }
+    }
+
+    #[test]
+    fn digits_inside_sentences_become_syllables() {
+        let t = table();
+        let got = expand(&t.readings("2026年"));
+        assert_eq!(
+            got,
+            vec!["Ø", "er", "4", "l", "ing", "2", "Ø", "er", "4", "l", "iu", "4", "n", "ian", "2"]
+        );
     }
 }
