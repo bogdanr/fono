@@ -62,6 +62,8 @@ pub mod local;
 #[cfg(feature = "tts-local")]
 pub mod local_router;
 #[cfg(feature = "tts-local")]
+pub mod pinyin;
+#[cfg(feature = "tts-local")]
 pub mod piper;
 #[cfg(feature = "tts-local")]
 pub mod supertonic;
