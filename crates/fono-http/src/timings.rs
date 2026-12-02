@@ -154,10 +154,10 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(3));
         t.mark_decode_done();
         let sum = t.headers_ms() + t.ttfb_ms() + t.body_ms() + t.decode_ms();
-        // Total should equal the sum of the stages within 2 ms slack
-        // (instant-to-instant arithmetic is exact; the slack is for
-        // millisecond truncation across four boundaries).
+        // Instant-to-instant arithmetic is exact, but each of the four
+        // stages is truncated to whole milliseconds, losing under 1 ms
+        // apiece. So the sum can trail the total by up to 3 ms.
         let total = t.total_ms();
-        assert!(total.abs_diff(sum) <= 2, "total {total} vs sum {sum}");
+        assert!(total.abs_diff(sum) <= 3, "total {total} vs sum {sum}");
     }
 }
