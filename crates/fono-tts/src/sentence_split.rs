@@ -39,6 +39,26 @@
 /// last sentence in practice.
 const MIN_EMIT_CHARS: usize = 24;
 
+/// Threshold for a full-width terminator (`。！？`). Chinese has no
+/// period-bearing abbreviations, so the English threshold would hold a whole
+/// short sentence until the stream ends and defeat streaming.
+const MIN_EMIT_CHARS_CJK: usize = 4;
+
+/// Byte length of a full-width sentence terminator at the start of `bytes`.
+fn cjk_terminator_len(bytes: &[u8]) -> Option<usize> {
+    match bytes {
+        [0xE3, 0x80, 0x82, ..] => Some(3), // 。
+        [0xEF, 0xBC, 0x81, ..] => Some(3), // ！
+        [0xEF, 0xBC, 0x9F, ..] => Some(3), // ？
+        _ => None,
+    }
+}
+
+/// Whether the byte starts a multi-byte (CJK) character.
+fn starts_cjk(byte: Option<u8>) -> bool {
+    byte.is_some_and(|b| b >= 0xE0)
+}
+
 /// State for the streaming sentence splitter.
 ///
 /// Pushes are append-only into an internal buffer; emissions consume
@@ -169,6 +189,18 @@ impl SentenceSplitter {
                 continue;
             }
 
+            // Full-width terminators are boundaries on their own: Chinese
+            // sentences do not put a space after the period.
+            if !in_inline_code {
+                if let Some(len) = cjk_terminator_len(&bytes[i..]) {
+                    if emit_chars >= MIN_EMIT_CHARS_CJK {
+                        return Event::Boundary { end: i + len };
+                    }
+                    i += len;
+                    continue;
+                }
+            }
+
             // Paragraph-break flush — outside fences only (we already
             // bailed out of fence mode above).
             if c == b'\n' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' && !in_inline_code {
@@ -190,8 +222,12 @@ impl SentenceSplitter {
                     j += 1;
                 }
                 let after = bytes.get(j).copied();
-                let is_boundary = matches!(after, Some(b' ' | b'\t' | b'\n' | b'\r'));
-                if is_boundary && emit_chars >= MIN_EMIT_CHARS {
+                // A CJK character after the period also ends the sentence:
+                // mixed replies often use an ASCII period mid-Chinese.
+                let cjk_next = starts_cjk(after);
+                let is_boundary = matches!(after, Some(b' ' | b'\t' | b'\n' | b'\r')) || cjk_next;
+                let threshold = if cjk_next { MIN_EMIT_CHARS_CJK } else { MIN_EMIT_CHARS };
+                if is_boundary && emit_chars >= threshold {
                     let mut end = j;
                     while end < bytes.len() && matches!(bytes[end], b' ' | b'\t' | b'\n' | b'\r') {
                         end += 1;
@@ -248,6 +284,29 @@ mod tests {
             out.push(tail);
         }
         out
+    }
+
+    #[test]
+    fn splits_chinese_sentences() {
+        assert_eq!(
+            split_all("今天天气很好。我们出门吧。"),
+            vec!["今天天气很好。".to_string(), "我们出门吧。".to_string()]
+        );
+    }
+
+    #[test]
+    fn holds_a_very_short_chinese_sentence() {
+        let mut s = SentenceSplitter::new();
+        assert!(s.push("你好。").is_empty());
+        assert_eq!(s.flush().as_deref(), Some("你好。"));
+    }
+
+    #[test]
+    fn ascii_period_before_cjk_is_a_boundary() {
+        assert_eq!(
+            split_all("这是第一句.然后是第二句。"),
+            vec!["这是第一句.".to_string(), "然后是第二句。".to_string()]
+        );
     }
 
     #[test]
