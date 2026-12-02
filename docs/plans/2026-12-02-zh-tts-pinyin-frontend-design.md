@@ -171,8 +171,9 @@ New module `crates/fono-tts/src/pinyin.rs`:
   `iou→iu`, `uei→ui`, and returns `Ø` for an empty initial.
 - `number_reader` (`an2cn` subset): integers read as quantities with
   十/百/千/万/亿 (`2026` → 两千零二十六, `105` → 一百零五, `15` → 十五),
-  decimals with 点, `百分之` for `%`, negative `负` only when the minus starts
-  a word (so `3-5天` is a range, not "three minus five"). A four-digit run
+  decimals with 点, `百分之` for `%` (with full-width digits and `％` accepted
+  too), negative `负` only when the minus starts a word (so `3-5天` is a range,
+  not "three minus five"). A four-digit run
   immediately followed by `年` is read digit by digit (`2026年` → 二零二六年),
   matching how Chinese reads years. Times, ordinals and `°C` stay on the TODO
   list that upstream also carries.

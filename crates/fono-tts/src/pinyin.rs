@@ -74,7 +74,9 @@ impl PinyinTable {
         }
 
         let count = r.u32().context("read single count")? as usize;
-        let mut single = HashMap::with_capacity(count);
+        // No capacity hint from the file: a corrupt count must not drive a huge
+        // allocation before the truncation check rejects the table.
+        let mut single = HashMap::new();
         for _ in 0..count {
             let cp = r.u32().context("read single codepoint")?;
             let idx = r.u16().context("read single syllable")?;
@@ -83,7 +85,7 @@ impl PinyinTable {
         }
 
         let count = r.u32().context("read phrase count")? as usize;
-        let mut phrases = HashMap::with_capacity(count);
+        let mut phrases = HashMap::new();
         let mut max_phrase_chars = 0;
         for _ in 0..count {
             let len = r.u8().context("read phrase length")? as usize;
@@ -220,10 +222,12 @@ pub fn expand(readings: &[Reading]) -> Vec<String> {
                     out.push(final_part);
                     out.push(tone.to_string());
                 } else {
-                    tracing::warn!(
-                        syllable = %syllable,
-                        "pinyin table holds a syllable that is not TONE3; skipping it"
-                    );
+                    WARN_SYLLABLE.call_once(|| {
+                        tracing::warn!(
+                            "pinyin table holds a syllable that is not TONE3; \
+                             skipping such syllables (logged once)"
+                        );
+                    });
                 }
             }
             Reading::Literal(token) => out.push(token.clone()),
@@ -240,6 +244,32 @@ pub mod numbers {
     const DIGITS: [char; 10] = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
     const UNITS: [(&str, u32); 4] = [("千", 1000), ("百", 100), ("十", 10), ("", 1)];
 
+    // Assistant replies can arrive with full-width digits and percent from a
+    // Chinese model; treat them exactly like their ASCII forms.
+    fn digit_value(c: char) -> Option<u32> {
+        match c {
+            '0'..='9' => Some(c as u32 - '0' as u32),
+            '\u{FF10}'..='\u{FF19}' => Some(c as u32 - '\u{FF10}' as u32),
+            _ => None,
+        }
+    }
+
+    fn is_digit(c: char) -> bool {
+        digit_value(c).is_some()
+    }
+
+    fn is_minus(c: char) -> bool {
+        c == '-' || c == '\u{FF0D}'
+    }
+
+    fn is_point(c: char) -> bool {
+        c == '.' || c == '\u{FF0E}'
+    }
+
+    fn is_percent(c: char) -> bool {
+        c == '%' || c == '\u{FF05}'
+    }
+
     /// Replace digit runs in `text` with the words a Mandarin speaker says.
     pub fn expand(text: &str) -> String {
         let chars: Vec<char> = text.chars().collect();
@@ -247,15 +277,15 @@ pub mod numbers {
         let mut i = 0;
         while i < chars.len() {
             let c = chars[i];
-            let numeric = c.is_ascii_digit()
-                || (c == '-' && chars.get(i + 1).is_some_and(char::is_ascii_digit));
+            let numeric =
+                is_digit(c) || (is_minus(c) && chars.get(i + 1).is_some_and(|n| is_digit(*n)));
             if !numeric {
                 out.push(c);
                 i += 1;
                 continue;
             }
 
-            let negative = c == '-';
+            let negative = is_minus(c);
             if negative {
                 // Only a word-start minus is a sign. `3-5天` and `2026-12-02`
                 // are ranges/dates: drop the hyphen and read the digits.
@@ -267,23 +297,23 @@ pub mod numbers {
                 i += 1;
             }
             let int_start = i;
-            while i < chars.len() && chars[i].is_ascii_digit() {
+            while i < chars.len() && is_digit(chars[i]) {
                 i += 1;
             }
             let int_digits: String = chars[int_start..i].iter().collect();
-            let fraction = if chars.get(i) == Some(&'.')
-                && chars.get(i + 1).is_some_and(char::is_ascii_digit)
+            let fraction = if chars.get(i).copied().is_some_and(is_point)
+                && chars.get(i + 1).is_some_and(|n| is_digit(*n))
             {
                 i += 1;
                 let frac_start = i;
-                while i < chars.len() && chars[i].is_ascii_digit() {
+                while i < chars.len() && is_digit(chars[i]) {
                     i += 1;
                 }
                 Some(chars[frac_start..i].iter().collect::<String>())
             } else {
                 None
             };
-            let percent = chars.get(i) == Some(&'%');
+            let percent = chars.get(i).copied().is_some_and(is_percent);
             if percent {
                 i += 1;
             }
@@ -293,7 +323,7 @@ pub mod numbers {
                 && fraction.is_none()
                 && !percent
                 && !negative
-                && int_digits.len() == 4;
+                && int_digits.chars().count() == 4;
 
             let mut words = String::new();
             if negative {
@@ -302,7 +332,11 @@ pub mod numbers {
             if percent {
                 words.push_str("百分之");
             }
-            match int_digits.parse::<u64>() {
+            let int_ascii: String = int_digits
+                .chars()
+                .filter_map(|c| digit_value(c).map(|d| char::from(b'0' + d as u8)))
+                .collect();
+            match int_ascii.parse::<u64>() {
                 Ok(n) if !year => words.push_str(&integer_words(n)),
                 _ => words.push_str(&digit_words(&int_digits)),
             }
@@ -316,7 +350,7 @@ pub mod numbers {
     }
 
     fn digit_words(digits: &str) -> String {
-        digits.chars().filter_map(|c| c.to_digit(10).map(|d| DIGITS[d as usize])).collect()
+        digits.chars().filter_map(|c| digit_value(c).map(|d| DIGITS[d as usize])).collect()
     }
 
     fn integer_words(n: u64) -> String {
@@ -392,6 +426,9 @@ pub mod numbers {
 
 /// Warn at most once per process about text the table cannot read.
 static UNKNOWN_HAN: std::sync::Once = std::sync::Once::new();
+
+/// Warn at most once per process about syllables the table cannot split.
+static WARN_SYLLABLE: std::sync::Once = std::sync::Once::new();
 
 fn is_han(c: char) -> bool {
     ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c)
@@ -633,6 +670,20 @@ mod tests {
         ] {
             assert_eq!(numbers::expand(input), want, "{input}");
         }
+    }
+
+    #[test]
+    fn a_huge_declared_count_is_rejected_without_allocating() {
+        let mut b = b"FZPY\x01\x00".to_vec();
+        b.extend_from_slice(&0u16.to_le_bytes()); // no syllables
+        b.extend_from_slice(&u32::MAX.to_le_bytes()); // corrupt single count
+        assert!(PinyinTable::from_bytes(&b).is_err());
+    }
+
+    #[test]
+    fn full_width_digits_and_percent_are_read() {
+        assert_eq!(numbers::expand("９５％"), "百分之九十五");
+        assert_eq!(numbers::expand("２０２６年"), "二零二六年");
     }
 
     #[test]

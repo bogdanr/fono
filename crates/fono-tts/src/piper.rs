@@ -134,7 +134,13 @@ impl PiperConfig {
                     }
                 }
             } else {
-                tracing::warn!(token = %token, "voice map has no id for a pinyin token; skipping it");
+                static WARN_TOKEN: std::sync::Once = std::sync::Once::new();
+                WARN_TOKEN.call_once(|| {
+                    tracing::warn!(
+                        "voice map has no id for a pinyin token; skipping unmapped tokens \
+                         (logged once)"
+                    );
+                });
             }
         }
         if let Some(eos) = self.phoneme_id_map.get(EOS) {
