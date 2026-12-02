@@ -435,9 +435,11 @@ pub async fn ensure_local_tts_route(
     let base_url = &local.base_url;
     let base = (!base_url.is_empty()).then_some(base_url.as_str());
     // Supertonic is a single shared pack outside the per-language catalog, so
-    // when the user pins that engine we ensure the pack instead of catalog
-    // voices (mirroring the voice-ensure flow).
-    if local.engine == fono_core::config::TtsLocalEngine::Supertonic {
+    // when it is the effective engine we ensure the pack instead of catalog
+    // voices (mirroring the voice-ensure flow). The same language-aware
+    // fallback as `fono_tts::factory` applies: a language Supertonic cannot
+    // speak means catalog voices, never the pack.
+    if fono_tts::factory::local_engine_filter(local.engine, languages).is_none() {
         let dir = fono_tts::supertonic::supertonic_dir(voices_dir);
         let already = dir.join(fono_tts::supertonic::CONFIG.file).is_file();
         if !already {
@@ -480,7 +482,7 @@ fn resolve_local_tts_voices(
     local: &fono_core::config::TtsLocal,
     languages: &[String],
 ) -> Result<Vec<fono_tts::voices::Voice>> {
-    let engine_filter = local.engine.catalog_filter();
+    let engine_filter = fono_tts::factory::local_engine_filter(local.engine, languages);
     // Honour an explicit voice only when it belongs to the pinned engine (if
     // any); a cross-engine voice is ignored so the engine selection wins and
     // we download *that* engine's assets (mirrors `fono_tts::factory`).
@@ -547,7 +549,9 @@ pub fn local_tts_pending_mb(paths: &Paths, config: &Config) -> Option<u32> {
     // catalog, so size it by pack presence rather than catalog voices. The
     // pack has no per-asset size metadata; report its documented approximate
     // download (~140 MiB int8 pack) only when it is not yet cached.
-    if config.tts.local.engine == fono_core::config::TtsLocalEngine::Supertonic {
+    if fono_tts::factory::local_engine_filter(config.tts.local.engine, &config.general.languages)
+        .is_none()
+    {
         let dir = fono_tts::supertonic::supertonic_dir(&voices_dir);
         let present = dir.join(fono_tts::supertonic::CONFIG.file).is_file();
         return (!present).then_some(140);
@@ -656,6 +660,31 @@ pub fn local_llm_size_mb(model_name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The daemon's ensure path must apply the same language-aware engine
+    /// fallback as `fono_tts::factory`: a Chinese config on the default engine
+    /// pends the catalog's Chinese voice, not the unused Supertonic pack.
+    #[cfg(feature = "tts-local")]
+    #[test]
+    fn supertonic_config_with_chinese_pends_the_catalog_voice() {
+        use fono_core::config::TtsLocalEngine;
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config_dir: tmp.path().into(),
+            data_dir: tmp.path().into(),
+            cache_dir: tmp.path().into(),
+            state_dir: tmp.path().into(),
+        };
+        let mut config = Config::default();
+        config.general.languages = vec!["zh".into()];
+        config.tts.local = fono_core::config::TtsLocal::default();
+        config.tts.local.engine = TtsLocalEngine::Supertonic;
+
+        let mb = local_tts_pending_mb(&paths, &config);
+        assert!(mb.is_some(), "a clean cache must report a pending voice");
+        assert_ne!(mb, Some(140), "must not pend the Supertonic pack: {mb:?}");
+        assert!(mb.unwrap() > 50, "expected the Piper Chinese voice size: {mb:?}");
+    }
 
     /// Would this download be announced, given the rate measured by the
     /// decision point? Mirrors [`notify_download_started`]; `spent_secs` is

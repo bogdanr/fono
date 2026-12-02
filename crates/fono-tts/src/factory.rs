@@ -140,7 +140,7 @@ fn build_local(
 /// pass through unchanged. `supertonic` serialises to "no field", so an
 /// explicit pin of it is indistinguishable from the default.
 #[cfg(feature = "tts-local")]
-fn local_engine_filter(
+pub fn local_engine_filter(
     engine: fono_core::config::TtsLocalEngine,
     languages: &[String],
 ) -> Option<&'static str> {

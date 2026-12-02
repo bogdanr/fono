@@ -54,6 +54,19 @@ fn cjk_terminator_len(bytes: &[u8]) -> Option<usize> {
     }
 }
 
+/// Byte length of a closing quote or bracket that belongs to the sentence it
+/// follows (`”`, `」`, `』`, `）`, `】`).
+fn cjk_closing_len(bytes: &[u8]) -> Option<usize> {
+    match bytes {
+        [0xE2, 0x80, 0x9D, ..] => Some(3), // ”
+        [0xE3, 0x80, 0x8D, ..] => Some(3), // 」
+        [0xE3, 0x80, 0x8F, ..] => Some(3), // 』
+        [0xEF, 0xBC, 0x89, ..] => Some(3), // ）
+        [0xE3, 0x80, 0x91, ..] => Some(3), // 】
+        _ => None,
+    }
+}
+
 /// Whether the byte starts a multi-byte (CJK) character.
 fn starts_cjk(byte: Option<u8>) -> bool {
     byte.is_some_and(|b| b >= 0xE0)
@@ -194,7 +207,16 @@ impl SentenceSplitter {
             if !in_inline_code {
                 if let Some(len) = cjk_terminator_len(&bytes[i..]) {
                     if emit_chars >= MIN_EMIT_CHARS_CJK {
-                        return Event::Boundary { end: i + len };
+                        // Collapse a run (`？！`) and take one closing quote
+                        // with the sentence, mirroring the ASCII branch.
+                        let mut j = i + len;
+                        while let Some(run) = cjk_terminator_len(&bytes[j..]) {
+                            j += run;
+                        }
+                        if let Some(close) = cjk_closing_len(&bytes[j..]) {
+                            j += close;
+                        }
+                        return Event::Boundary { end: j };
                     }
                     i += len;
                     continue;
@@ -299,6 +321,22 @@ mod tests {
         let mut s = SentenceSplitter::new();
         assert!(s.push("你好。").is_empty());
         assert_eq!(s.flush().as_deref(), Some("你好。"));
+    }
+
+    #[test]
+    fn collapses_chinese_terminator_runs() {
+        assert_eq!(
+            split_all("今天天气很好？！我们走吧。"),
+            vec!["今天天气很好？！".to_string(), "我们走吧。".to_string()]
+        );
+    }
+
+    #[test]
+    fn absorbs_a_closing_quote_after_a_chinese_terminator() {
+        assert_eq!(
+            split_all("他说：“你好。”我们走吧。"),
+            vec!["他说：“你好。”".to_string(), "我们走吧。".to_string()]
+        );
     }
 
     #[test]

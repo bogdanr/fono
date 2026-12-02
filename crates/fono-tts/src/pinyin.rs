@@ -119,6 +119,22 @@ impl PinyinTable {
             std::fs::read(path).with_context(|| format!("read pinyin table {}", path.display()))?;
         Self::from_bytes(&bytes).with_context(|| format!("parse pinyin table {}", path.display()))
     }
+
+    /// Load the cached table, or log and return `None`.
+    ///
+    /// A missing or corrupt table must not take the whole local router down:
+    /// the pinyin voice then fails per utterance with an actionable message,
+    /// while the user's other languages keep working.
+    pub fn load_cached(voices_dir: &Path) -> Option<std::sync::Arc<Self>> {
+        let path = voices_dir.join(TABLE_FILE);
+        match Self::load(&path) {
+            Ok(table) => Some(std::sync::Arc::new(table)),
+            Err(e) => {
+                tracing::warn!(table = %path.display(), "pinyin table unavailable: {e:#}");
+                None
+            }
+        }
+    }
 }
 
 /// A bounds-checked little-endian reader over the table bytes.
@@ -241,6 +257,13 @@ pub mod numbers {
 
             let negative = c == '-';
             if negative {
+                // Only a word-start minus is a sign. `3-5天` and `2026-12-02`
+                // are ranges/dates: drop the hyphen and read the digits.
+                let prev = i.checked_sub(1).and_then(|p| chars.get(p)).copied();
+                if prev.is_some_and(char::is_alphanumeric) {
+                    i += 1;
+                    continue;
+                }
                 i += 1;
             }
             let int_start = i;
@@ -582,6 +605,21 @@ mod tests {
     }
 
     #[test]
+    fn missing_table_is_not_fatal() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(PinyinTable::load_cached(dir.path()).is_none());
+    }
+
+    #[test]
+    fn cached_table_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let singles = [('你', 0u16)];
+        let bytes = fixture_bytes(&["ni3"], &singles, &[]);
+        std::fs::write(dir.path().join(TABLE_FILE), bytes).unwrap();
+        assert!(PinyinTable::load_cached(dir.path()).is_some());
+    }
+
+    #[test]
     fn chinese_numbers_are_read_as_words() {
         for (input, want) in [
             ("2026", "两千零二十六"),
@@ -595,6 +633,13 @@ mod tests {
         ] {
             assert_eq!(numbers::expand(input), want, "{input}");
         }
+    }
+
+    #[test]
+    fn a_hyphen_inside_a_number_is_not_a_minus() {
+        assert_eq!(numbers::expand("3-5天"), "三五天");
+        assert!(!numbers::expand("2026-12-02").contains('负'));
+        assert_eq!(numbers::expand("-7度"), "负七度");
     }
 
     #[test]
