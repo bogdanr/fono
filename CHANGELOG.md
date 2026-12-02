@@ -5,7 +5,7 @@ All notable changes to Fono are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.21.0] — 2026-12-01
+## [0.21.0] — 2026-12-02
 
 ### Added
 
@@ -75,6 +75,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or a network failure it stays local for 60 seconds. Nothing is downloaded
   for this: with no local model on disk, the error is reported as before.
   Live (streaming) dictation, cleanup and the assistant are not covered yet.
+- **Two security advisories in bundled libraries are closed.** SQLite could
+  return uninitialised memory when opening a database next to a crafted
+  `-wal` file (RUSTSEC-2026-0459), and the `url` library could overflow the
+  stack on nested `blob:` URLs (RUSTSEC-2026-0592). Both libraries are
+  updated.
 
 ## [0.20.1] — 2026-11-07
 

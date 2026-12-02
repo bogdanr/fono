@@ -94,7 +94,7 @@ http-body-util = "0.1"
 bytes = "1.7"
 
 # Persistence
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
 
 # Audio
 cpal = "0.15"

@@ -1,10 +1,16 @@
 # Fono — Project Status
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
-## 2026-12-01 — 0.21.0 prepared, not tagged
+## 2026-12-02 — 0.21.0 tagged again after two advisory fixes
 
-Version, `CHANGELOG.md` and `ROADMAP.md` are set for 0.21.0. Not done: the
-tag and the push. Not tested by hand: the wizard prompt and the welcome
+The first `v0.21.0` tag published nothing: the Linux x86_64 release job
+failed downloading `libonnxruntime`, and `cargo deny` failed on two
+advisories published after 0.20.1. `url` moves 2.5.8 to 2.5.9
+(RUSTSEC-2026-0592) and `rusqlite` 0.32 to 0.43 with `libsqlite3-sys` 0.40.0
+(RUSTSEC-2026-0459), no code changes. New in `Cargo.lock`: `foldhash` 0.2.0
+(linked), `syn` 3 (build time), `rsqlite-vfs` and `sqlite-wasm-rs`
+(WebAssembly only). Size gate: 24,623,664 B (23.48 MiB), up 56,096 B. The
+tag was moved to the fixed commit. Not tested by hand: the wizard prompt and the welcome
 screen with several keys, and the cloud-to-local fallback against a live
 provider outage.
 
