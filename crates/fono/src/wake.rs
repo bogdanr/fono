@@ -431,7 +431,7 @@ impl WakeRuntime {
                 if first_pcm {
                     first_pcm = false;
                     let peak = pcm.iter().fold(0.0_f32, |acc, s| acc.max(s.abs()));
-                    trace!("wake: first PCM received samples={} peak={:.3}", pcm.len(), peak);
+                    debug!("wake: first PCM received samples={} peak={:.3}", pcm.len(), peak);
                 }
                 if pcm_tx.try_send(pcm.to_vec()).is_err() {
                     warn!("wake: PCM queue full; dropping {} samples", pcm.len());

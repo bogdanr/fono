@@ -889,6 +889,9 @@ fn run_install_desktop() -> Result<()> {
         SetupOutcome::Completed => {
             println!("Setup wizard completed.");
         }
+        SetupOutcome::ExistingConfig => {
+            println!("Existing configuration kept (setup wizard skipped).");
+        }
         SetupOutcome::SkippedByEnv => {
             println!("Run `fono setup` to choose your STT/LLM/TTS backends and hotkeys.");
         }
@@ -924,6 +927,9 @@ enum AutostartOutcome {
 enum SetupOutcome {
     Completed,
     SkippedByEnv,
+    /// The user already has a config; the wizard is not run so a reinstall
+    /// cannot overwrite backend, wake-word, or other user settings.
+    ExistingConfig,
     NotInteractive,
     SpawnFailed,
 }
@@ -1194,6 +1200,15 @@ fn try_run_setup_for_sudo_user() -> SetupOutcome {
     let Some(user) = resolve_target_user() else {
         return SetupOutcome::SpawnFailed;
     };
+    // Reinstalling must not reset an existing configuration. The wizard builds
+    // a fresh Config from defaults, so running it here would wipe wake-word
+    // phrases, backend choices, and hotkeys every time the binary is updated.
+    if let Some(home) = caller_home_dir() {
+        let config = home.join(".config").join("fono").join("config.toml");
+        if config.is_file() {
+            return SetupOutcome::ExistingConfig;
+        }
+    }
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return SetupOutcome::NotInteractive;
     }
