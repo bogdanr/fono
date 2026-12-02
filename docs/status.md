@@ -1,6 +1,46 @@
 # Fono — Project Status
 Last updated: 2026-12-02
 
+## 2026-12-02 — Dictation no longer repeats the same sentence
+
+A Chinese dictation came back four times in a row, with drifting
+half-sentences after it. The raw history row already contained the
+repetition, so it was not polish. `[overlay].style = "fft"` also means
+the batch path ran, not streaming aggregation. Reproduced on a 5.55 s
+Mandarin clip: `fono transcribe` returned the sentence twice.
+
+Cause: the `set_audio_ctx()` speed optimisation truncated Whisper's
+encoder window to `ceil((duration + 1 s) × 50)` frames. Short windows
+destabilise decoding — the sentence repeats, or the text wanders into
+another language. The bad band moves with the audio (328–400 frames on
+the test clip, 900–1000 on an 11 s English clip), so no shortened value
+is safe.
+
+- Batch and streaming-finalize decodes go through `decode_committed`.
+  GPU builds (`GPU_ENCODER`, same switch as `GPU_PREWARM`) always use the
+  full 1500-frame window; measured 0.53–0.67 s vs 0.50 s, so the trim
+  bought nothing there.
+- CPU builds keep the trimmed window for speed. If the text contains a
+  verbatim repeated phrase (`looks_like_repetition_loop`), the clip is
+  decoded again at the full window and that result is committed. The
+  detector flagged all 7 looped rows in the author's `history.sqlite`
+  and none of the 61 clean rows; those raw strings are now unit-test
+  fixtures.
+- Preview lanes keep the trim and never retry; their text is transient.
+- Removed the debug-only `FONO_WHISPER_AUDIO_CTX` escape hatch; the
+  batch path goes through the shared `decode_with_params` instead.
+- Regression tests: `committed_decodes_keep_the_full_audio_context`,
+  `detects_the_repetition_loops_from_real_history`,
+  `clean_transcripts_do_not_look_like_loops`.
+- ADR 0027 gained a 2026-12-02 amendment recording the per-variant
+  policy, the measured costs, and the residual risk (a CPU fast-path
+  decode can still differ from the full window without looping).
+
+The existing accuracy fixtures could not catch this: their multilingual
+rows sit at the model's quality floor, which is why the original
+"no measurable regression" gate passed. Raising those fixtures above
+the floor is still a follow-up.
+
 ## 2026-12-02 — A wake phrase trained on the user's actual voice
 
 `hey_lucy` fired from TTS clips but not reliably from the user's own voice at

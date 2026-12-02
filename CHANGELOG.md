@@ -9,14 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`[tts.local].engine = "auto"` now speaks English with Kokoro and every
-  other language with Piper.** The docs already listed `auto`, but the config
+- **`[tts.local].engine = "auto"` now speaks English with Kokoro and every  other language with Piper.** The docs already listed `auto`, but the config
   parser rejected it, so a Chinese-and-English user had to pin one engine:
   Piper for everything (losing Kokoro's English voices) or Supertonic, which
   has no Chinese voice and dropped replies with "unsupported Supertonic
   language 'zh'". With `auto`, each reply uses the voice for its own language.
 
 ### Fixed
+
+- **Dictation no longer types the same sentence several times.** Whisper's
+  encoder window was shortened on short recordings for speed, and that
+  shortcut could turn clean speech into a repetition loop: a single spoken
+  Chinese sentence came out four times, followed by drifting half-sentences.
+  GPU builds now always use the full window, which costs almost nothing
+  there. CPU builds keep the faster window and re-decode the same audio with
+  the full window only when the result is detected as a repetition loop, so
+  normal dictation stays as fast as before and looped output is replaced
+  before it reaches the document.
 
 - **Chinese (and other non-ASCII) dictation lands intact in Electron and
   Chromium apps.** Fono typed every transcript as synthetic keystrokes, and

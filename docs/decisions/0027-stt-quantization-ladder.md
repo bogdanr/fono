@@ -174,3 +174,62 @@ The exported policy walk in
 `docs/bench/calibration/summary/auto-select.html` is updated in the same
 session (`QUANT_RANK = { q8: 0, q5: 1, fp16: 2 }`) so the JSON download
 matches the registry default rule.
+
+## 2026-12-02 amendment — `set_audio_ctx()` is gated to CPU, with a loop retry
+
+The "no measurable quality regression" finding above did not hold
+outside English. Truncating `set_audio_ctx()` to
+`ceil((duration + 1 s) × 50)` frames on a committed decode can turn
+clean audio into a repetition loop: a 5.55 s Mandarin clip decoded as
+"欢迎大家来体验达摩院推出的语音识别模型" twice at 328 frames, and
+four times in the user report that prompted this. The same clip decoded
+once at the full 1500-frame window.
+
+The failure is not a fixed threshold. Sweeping the value on one clip
+gives:
+
+| frames | result |
+| --- | --- |
+| 300 | correct |
+| 328 | sentence twice |
+| 400 | sentence twice |
+| 450–1300 | correct |
+| 1500 (full) | correct |
+
+On an 11 s English clip the loop appears at 900 and 1000 frames but not
+at 600, 750 or 1500; a 10 s Mandarin fixture returns a language-mixed
+fragment at 300 frames. The bad band moves with the audio, so no
+shortened value is reliably safe.
+
+Measured cost of dropping the trim:
+
+- **GPU variant (Vulkan):** 0.50 s → 0.53–0.67 s on the same clip.
+  Within noise; the encoder is not the bottleneck.
+- **CPU variant, two languages configured:** 4.4–5.1 s → 7.2–7.9 s
+  end-to-end (`fono transcribe`). Not 5×: `resolve_language` already
+  runs a full-window `lang_detect` encoder pass before the decode.
+- **CPU variant, forced single language or auto:** decode alone
+  0.65 s → 3.6 s, because there is no `lang_detect` pass to hide the
+  window.
+
+Decision:
+
+- **GPU builds always use the full 30 s window.** The trim buys them
+  nothing, so `audio_ctx_frames()` returns `None` whenever `GPU_ENCODER`
+  (the same build switch as `GPU_PREWARM`) is set.
+- **CPU builds keep the trim on committed decodes, with a loop retry.**
+  `decode_committed()` decodes once at the trimmed window; if
+  `looks_like_repetition_loop()` sees a verbatim repeated phrase, it
+  re-decodes the same audio at the full window and commits that result.
+  A legitimate repeat only costs one extra decode.
+- **Preview lanes keep the trim and never retry.** Their text is
+  transient and never committed.
+- The detector was validated against every row in the author's
+  `history.sqlite`: it flagged the 7 looped rows and none of the 61
+  clean ones. Those raw strings are the unit-test fixtures.
+
+Residual risk: a CPU fast-path decode can still differ from the full
+window without looping (observed: a homophone in a 10 s Mandarin
+fixture). The retry fixes corruption, not every small accuracy
+difference. Raising the accuracy harness's multilingual fixtures above
+the model's quality floor is the follow-up that would catch both.

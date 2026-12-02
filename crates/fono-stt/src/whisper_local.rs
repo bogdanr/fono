@@ -16,7 +16,7 @@ use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Once;
-use tracing::debug;
+use tracing::{debug, warn};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 /// Whether this build links a GPU-accelerated `ggml` backend whose first
@@ -204,71 +204,15 @@ impl SpeechToText for WhisperLocal {
         // letting Whisper drift into unrelated languages.
         let resolved = resolve_language(ctx, &selection, pcm, threads)?;
 
-        let mut state = ctx.create_state().context("create whisper state")?;
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_n_threads(threads);
-        params.set_translate(false);
-        // Audio-context sizing: whisper.cpp encodes a fixed 30 s window
-        // (1500 mel frames = 50 fps) regardless of clip duration. For
-        // shorter clips we tell the encoder to only attend to the
-        // first ceil((duration + 1 s) * 50) frames, which roughly
-        // halves encoder time on a 10–15 s dictation. The +1 s padding
-        // is a safety margin; below ~200 frames quality degrades, so
-        // we clamp the minimum and skip entirely for clips ≥ 30 s.
-        // Validated by the 2026-05-19 perf-pass sweeps: +70–160 %
-        // batch RTF on CPU with no measurable accuracy regression.
-        // Always on in production; the bench harness keeps the
-        // undocumented `FONO_WHISPER_AUDIO_CTX=0` escape hatch behind
-        // `cfg(debug_assertions)` for ablation runs only.
-        let audio_ctx_enabled = if cfg!(debug_assertions) {
-            std::env::var("FONO_WHISPER_AUDIO_CTX").map(|v| v != "0").unwrap_or(true)
-        } else {
-            true
-        };
-        if audio_ctx_enabled {
-            let duration_s = pcm.len() as f32 / 16_000.0;
-            if duration_s > 0.0 && duration_s < 30.0 {
-                let frames = (((duration_s + 1.0) * 50.0).ceil() as i32).clamp(200, 1500);
-                params.set_audio_ctx(frames);
-            }
-        }
-        if let Some(code) = resolved.code.as_deref() {
-            params.set_language(Some(code));
-        }
-        // Hallucination guards. `whisper-rs::FullParams::new()` leaves
-        // these disabled even though canonical whisper.cpp enables them
-        // by default. Without these, Whisper-large/turbo readily
-        // hallucinate "Thank you" / "Bye" / "you you you" on silent or
-        // low-volume tails. Values match whisper.cpp defaults.
-        params.set_no_speech_thold(0.6);
-        params.set_logprob_thold(-1.0);
-        params.set_temperature_inc(0.2);
-        // Resolve initial prompt by language for the active call.
         let prompt = self.resolve_prompt(resolved.code.as_deref(), None);
-        if let Some(p) = prompt.as_deref() {
-            params.set_initial_prompt(p);
-        }
-        params.set_print_special(false);
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
-
-        state.full(params, pcm).context("whisper full()")?;
-        let segments = state.full_n_segments();
-        let mut text = String::new();
-        for i in 0..segments {
-            if let Some(seg) = state.get_segment(i) {
-                if let Ok(s) = seg.to_str_lossy() {
-                    text.push_str(&s);
-                }
-            }
-        }
+        let (text, post_lang) =
+            decode_committed(ctx, pcm, threads, resolved.code.as_deref(), prompt.as_deref())?;
         // Surface the language whisper actually decoded against —
         // either our resolved pick or, for unconstrained auto, the
         // post-hoc lang id from the state. A pick we could not make
         // confidently is reported as no language at all.
-        let detected = resolved.reported().or_else(|| post_hoc_lang(&state));
-        Ok(Transcription { text: text.trim().to_string(), language: detected, duration_ms: None })
+        let detected = resolved.reported().or(post_lang);
+        Ok(Transcription { text, language: detected, duration_ms: None })
     }
 
     /// Context-aware override: routes `opts.context_hint` into
@@ -289,53 +233,15 @@ impl SpeechToText for WhisperLocal {
 
         let resolved = resolve_language(ctx, &selection, pcm, threads)?;
 
-        let mut state = ctx.create_state().context("create whisper state")?;
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_n_threads(threads);
-        params.set_translate(false);
-        let audio_ctx_enabled = if cfg!(debug_assertions) {
-            std::env::var("FONO_WHISPER_AUDIO_CTX").map(|v| v != "0").unwrap_or(true)
-        } else {
-            true
-        };
-        if audio_ctx_enabled {
-            let duration_s = pcm.len() as f32 / 16_000.0;
-            if duration_s > 0.0 && duration_s < 30.0 {
-                let frames = (((duration_s + 1.0) * 50.0).ceil() as i32).clamp(200, 1500);
-                params.set_audio_ctx(frames);
-            }
-        }
-        if let Some(code) = resolved.code.as_deref() {
-            params.set_language(Some(code));
-        }
-        params.set_no_speech_thold(0.6);
-        params.set_logprob_thold(-1.0);
-        params.set_temperature_inc(0.2);
         // Resolve prompt with context_hint + keyword terms merged in.
         // Whisper has no keyword field; `initial_prompt` is the
         // spelling-bias channel, so the terms ride there.
         let hint = opts.folded_hint();
         let prompt = self.resolve_prompt(resolved.code.as_deref(), hint.as_deref());
-        if let Some(p) = prompt.as_deref() {
-            params.set_initial_prompt(p);
-        }
-        params.set_print_special(false);
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
-
-        state.full(params, pcm).context("whisper full()")?;
-        let segments = state.full_n_segments();
-        let mut text = String::new();
-        for i in 0..segments {
-            if let Some(seg) = state.get_segment(i) {
-                if let Ok(s) = seg.to_str_lossy() {
-                    text.push_str(&s);
-                }
-            }
-        }
-        let detected = resolved.reported().or_else(|| post_hoc_lang(&state));
-        Ok(Transcription { text: text.trim().to_string(), language: detected, duration_ms: None })
+        let (text, post_lang) =
+            decode_committed(ctx, pcm, threads, resolved.code.as_deref(), prompt.as_deref())?;
+        let detected = resolved.reported().or(post_lang);
+        Ok(Transcription { text, language: detected, duration_ms: None })
     }
 
     fn name(&self) -> &'static str {
@@ -389,6 +295,186 @@ impl SpeechToText for WhisperLocal {
         .await
         .context("whisper prewarm join")?
     }
+}
+
+/// True when this build sends Whisper to a GPU. Those decodes are fast
+/// enough that the full encoder window costs almost nothing (measured
+/// on a Vulkan build: 0.53–0.67 s vs 0.50 s for a 5.5 s clip), so they
+/// always use it and never need the repetition fallback below. Shares
+/// the build switch with [`GPU_PREWARM`].
+const GPU_ENCODER: bool = GPU_PREWARM;
+
+/// Encoder audio context (in mel frames) for one decode, or `None` to
+/// leave Whisper's full 1500-frame (30 s) window in place.
+///
+/// Truncating the encoder window is a tempting speed win on short
+/// clips, but it pushes decoding out of the distribution the model was
+/// trained on. The same audio that transcribes cleanly at the full
+/// window can come back as a repetition loop ("…语音识别模型…语音识别
+/// 模型…"), a language-mixed fragment, or a hallucinated ending. The
+/// failure band moves with the audio and the value chosen, so no
+/// shortened setting is reliably safe; observed on Chinese and English
+/// alike.
+///
+/// Policy:
+/// * GPU builds always use the full window — the trim buys them nothing.
+/// * A committed decode on a CPU build starts trimmed for speed, and
+///   `decode_committed` re-decodes at the full window if the result
+///   shows the loop (`looks_like_repetition_loop`).
+/// * Only the transient preview lane trims and never retries; its text
+///   is never committed.
+///
+/// ADR 0027 records the measurements behind this.
+fn audio_ctx_frames(pcm_len: usize, committed: bool) -> Option<i32> {
+    if committed || GPU_ENCODER {
+        return None;
+    }
+    let duration_s = pcm_len as f32 / 16_000.0;
+    if duration_s <= 0.0 || duration_s >= 30.0 {
+        return None;
+    }
+    Some((((duration_s + 1.0) * 50.0).ceil() as i32).clamp(200, 1500))
+}
+
+/// One Whisper decode with the shared parameter set. Returns the text
+/// and the post-hoc language id (used by the `Auto` path for history
+/// rows).
+fn decode_with_params(
+    ctx: &WhisperContext,
+    pcm: &[f32],
+    threads: i32,
+    lang: Option<&str>,
+    prompt: Option<&str>,
+    audio_ctx: Option<i32>,
+) -> Result<(String, Option<String>)> {
+    let mut state = ctx.create_state().context("create whisper state")?;
+    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+    params.set_n_threads(threads);
+    params.set_translate(false);
+    if let Some(frames) = audio_ctx {
+        params.set_audio_ctx(frames);
+    }
+    if let Some(l) = lang.filter(|l| *l != "auto") {
+        params.set_language(Some(l));
+    }
+    // Hallucination guards. `whisper-rs::FullParams::new()` leaves these
+    // disabled even though canonical whisper.cpp enables them by
+    // default. Without these, Whisper-large/turbo readily hallucinate
+    // "Thank you" / "Bye" / "you you you" on silent or low-volume
+    // tails. Values match whisper.cpp defaults.
+    params.set_no_speech_thold(0.6);
+    params.set_logprob_thold(-1.0);
+    params.set_temperature_inc(0.2);
+    if let Some(p) = prompt {
+        params.set_initial_prompt(p);
+    }
+    params.set_print_special(false);
+    params.set_print_progress(false);
+    params.set_print_realtime(false);
+    params.set_print_timestamps(false);
+
+    state.full(params, pcm).context("whisper full()")?;
+    let segments = state.full_n_segments();
+    let mut text = String::new();
+    for i in 0..segments {
+        if let Some(seg) = state.get_segment(i) {
+            if let Ok(s) = seg.to_str_lossy() {
+                text.push_str(&s);
+            }
+        }
+    }
+    Ok((text.trim().to_string(), post_hoc_lang(&state)))
+}
+
+/// Decode a clip whose text can be committed.
+///
+/// CPU builds start with the trimmed window for speed. If the result
+/// shows a repetition loop — the failure mode a trimmed window can
+/// produce — the clip is decoded again with Whisper's full 30 s window,
+/// and that second result is what gets committed. GPU builds skip the
+/// trimmed window and the check entirely: the full window is already
+/// their fast path.
+fn decode_committed(
+    ctx: &WhisperContext,
+    pcm: &[f32],
+    threads: i32,
+    lang: Option<&str>,
+    prompt: Option<&str>,
+) -> Result<(String, Option<String>)> {
+    let first =
+        decode_with_params(ctx, pcm, threads, lang, prompt, audio_ctx_frames(pcm.len(), false))?;
+    if GPU_ENCODER || !looks_like_repetition_loop(&first.0) {
+        return Ok(first);
+    }
+    warn!(
+        target: "fono_stt::whisper",
+        "whisper repetition loop on a trimmed window; re-decoding {} samples with the full context",
+        pcm.len()
+    );
+    decode_with_params(ctx, pcm, threads, lang, prompt, None)
+}
+
+/// Units compared for the repetition check: words for alphabetic
+/// scripts, characters for CJK (which Whisper writes without spaces,
+/// and sometimes with stray spaces that must not split the comparison).
+fn repetition_units(text: &str) -> (Vec<String>, usize) {
+    if text.chars().any(is_cjk_char) {
+        let chars =
+            text.chars().filter(|c| c.is_alphanumeric()).map(|c| c.to_lowercase().to_string());
+        (chars.collect(), 8)
+    } else {
+        let words = text
+            .split_whitespace()
+            .filter(|w| w.chars().any(char::is_alphanumeric))
+            .map(|w| {
+                w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+            })
+            .collect();
+        (words, 4)
+    }
+}
+
+fn is_cjk_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3040}'..='\u{30FF}'      // kana
+            | '\u{3400}'..='\u{4DBF}' // CJK extension A
+            | '\u{4E00}'..='\u{9FFF}' // CJK unified ideographs
+            | '\u{F900}'..='\u{FAFF}' // CJK compatibility ideographs
+    )
+}
+
+/// True when `text` repeats a phrase verbatim, the signature of
+/// Whisper's repetition loop. A `true` result means "re-decode this
+/// clip at the full window", not "the speaker repeated themselves": a
+/// legitimate repeat only costs one extra decode, because the full
+/// window returns the same words.
+fn looks_like_repetition_loop(text: &str) -> bool {
+    let (units, n) = repetition_units(text);
+    if units.len() < 2 * n {
+        return false;
+    }
+    // One pass with a hash map keeps this cheap enough to run on every
+    // committed decode; the slice comparison rules out a collision.
+    let mut seen: HashMap<u64, usize> = HashMap::new();
+    for i in 0..=units.len() - n {
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            units[i..i + n].hash(&mut h);
+            h.finish()
+        };
+        match seen.get(&hash) {
+            Some(&first) if i >= first + n && units[first..first + n] == units[i..i + n] => {
+                return true;
+            }
+            Some(_) => {}
+            None => {
+                seen.insert(hash, i);
+            }
+        }
+    }
+    false
 }
 
 /// Drive a single short, silent decode through the loaded
@@ -717,6 +803,7 @@ mod streaming_impl {
                                         &preview_pcm,
                                         sample_rate,
                                         lang.as_deref(),
+                                        false,
                                     )
                                 })
                                 .await;
@@ -738,33 +825,20 @@ mod streaming_impl {
                             }
                         }
                         StreamFrame::SegmentBoundary | StreamFrame::Eof => {
-                            // Dual-pass finalize: run twice on the
-                            // accumulated segment audio and use
-                            // LocalAgreement to keep only the prefix
-                            // both passes agreed on. Plan R3.
+                            // Dual-pass finalize: decode twice and keep
+                            // the prefix both passes agreed on.
                             if !segment_pcm.is_empty() {
                                 if segment_lang.is_none() {
                                     segment_lang =
                                         resolve_segment_lang(&stt, &selection_seed, &segment_pcm);
                                 }
-                                let mut la_final = LocalAgreement::new();
-                                let mut last_text = String::new();
-                                for _ in 0..2 {
-                                    let pcm = segment_pcm.clone();
-                                    let lang = segment_lang.clone();
-                                    let stt2 = Arc::clone(&stt);
-                                    let res = tokio::task::spawn_blocking(move || {
-                                        decode_blocking(&stt2, &pcm, sample_rate, lang.as_deref())
-                                    })
-                                    .await;
-                                    if let Ok(Ok(text)) = res {
-                                        let toks = whitespace_tokens(&text);
-                                        la_final.observe(toks.iter().cloned());
-                                        last_text = text;
-                                    }
-                                }
-                                let stable = la_final.stable().join(" ");
-                                let final_text = if stable.is_empty() { last_text } else { stable };
+                                let final_text = finalize_segment(
+                                    &stt,
+                                    &segment_pcm,
+                                    sample_rate,
+                                    segment_lang.as_deref(),
+                                )
+                                .await;
                                 let upd = TranscriptUpdate::finalize(
                                     segment_index,
                                     final_text,
@@ -834,49 +908,69 @@ mod streaming_impl {
         }
     }
 
+    /// Dual-pass finalize for one segment: decode twice and keep the
+    /// longest common token prefix. Each pass goes through the
+    /// committed lane, so a repetition loop is re-decoded at the full
+    /// encoder window before it can reach the transcript.
+    async fn finalize_segment(
+        stt: &Arc<WhisperLocal>,
+        pcm: &[f32],
+        sample_rate: u32,
+        lang: Option<&str>,
+    ) -> String {
+        let mut agreement = LocalAgreement::new();
+        let mut last_text = String::new();
+        for _ in 0..2 {
+            let pcm = pcm.to_vec();
+            let lang = lang.map(str::to_string);
+            let stt2 = Arc::clone(stt);
+            let res = tokio::task::spawn_blocking(move || {
+                decode_blocking(&stt2, &pcm, sample_rate, lang.as_deref(), true)
+            })
+            .await;
+            if let Ok(Ok(text)) = res {
+                let toks = whitespace_tokens(&text);
+                agreement.observe(toks.iter().cloned());
+                last_text = text;
+            }
+        }
+        let stable = agreement.stable().join(" ");
+        if stable.is_empty() {
+            last_text
+        } else {
+            stable
+        }
+    }
+
     /// Helper used by the streaming task to invoke whisper from a
-    /// blocking thread. Returns plain `String` so the caller can decide
-    /// the lane / segment-index wrapping.
+    /// blocking thread. `committed` selects the retry policy: the
+    /// finalize lane gets `decode_committed` (trimmed window, re-decoded
+    /// at full context if it loops); the preview lane gets one trimmed
+    /// decode and never retries.
     fn decode_blocking(
         stt: &Arc<WhisperLocal>,
         pcm: &[f32],
         _sample_rate: u32,
         lang: Option<&str>,
+        committed: bool,
     ) -> anyhow::Result<String> {
         let guard = stt.ctx.lock().map_err(|_| anyhow!("whisper mutex poisoned"))?;
         let ctx = guard.as_ref().expect("ensure_ctx already called");
-        let mut state = ctx.create_state().context("create whisper state")?;
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_n_threads(stt.threads);
-        params.set_translate(false);
-        if let Some(l) = lang {
-            if l != "auto" {
-                params.set_language(Some(l));
-            }
-        }
-        // Same hallucination guards as the batch path.
-        params.set_no_speech_thold(0.6);
-        params.set_logprob_thold(-1.0);
-        params.set_temperature_inc(0.2);
         let lang_code = lang.filter(|l| *l != "auto");
         let prompt = stt.resolve_prompt(lang_code, None);
-        if let Some(p) = prompt.as_deref() {
-            params.set_initial_prompt(p);
-        }
-        params.set_print_special(false);
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
-        state.full(params, pcm).context("whisper full()")?;
-        let segments = state.full_n_segments();
-        let mut text = String::new();
-        for i in 0..segments {
-            if let Some(seg) = state.get_segment(i) {
-                if let Ok(s) = seg.to_str_lossy() {
-                    text.push_str(&s);
-                }
-            }
-        }
+        let text = if committed {
+            decode_committed(ctx, pcm, stt.threads, lang, prompt.as_deref())?.0
+        } else {
+            decode_with_params(
+                ctx,
+                pcm,
+                stt.threads,
+                lang,
+                prompt.as_deref(),
+                audio_ctx_frames(pcm.len(), false),
+            )?
+            .0
+        };
         Ok(strip_whisper_artifacts(text.trim()))
     }
 
@@ -1010,5 +1104,84 @@ mod streaming_impl {
         fn unmatched_bracket_is_preserved() {
             assert_eq!(strip_whisper_artifacts("hello ["), "hello [");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{audio_ctx_frames, looks_like_repetition_loop, GPU_ENCODER};
+
+    /// The bug this guards: a decode whose text is committed must never
+    /// run on a trimmed window unless it is re-decoded on a loop. The
+    /// `committed` flag forces the full 30 s window.
+    #[test]
+    fn committed_decodes_keep_the_full_audio_context() {
+        assert_eq!(audio_ctx_frames(16_000 * 6, true), None);
+        assert_eq!(audio_ctx_frames(16_000 * 29, true), None);
+    }
+
+    /// Preview text is transient, so that lane may still trim the
+    /// window for latency — on CPU builds, where the trim buys speed.
+    #[test]
+    fn preview_decodes_size_the_window_to_the_clip() {
+        if GPU_ENCODER {
+            // GPU builds always use the full window, even for previews.
+            assert_eq!(audio_ctx_frames(16_000 * 555 / 100, false), None);
+            return;
+        }
+        // 5.55 s + 1 s margin ≈ 328 mel frames at 50 fps.
+        assert_eq!(audio_ctx_frames(16_000 * 555 / 100, false), Some(328));
+        // Very short clips clamp at the 200-frame floor.
+        assert_eq!(audio_ctx_frames(1, false), Some(200));
+        // 30 s and longer already span the whole window.
+        assert_eq!(audio_ctx_frames(16_000 * 30, false), None);
+    }
+
+    /// Real corrupted rows from `history.sqlite` (the raw text, before
+    /// polish). Every one of these looped; the check must catch them.
+    #[test]
+    fn detects_the_repetition_loops_from_real_history() {
+        // A single Chinese sentence repeated four times.
+        assert!(looks_like_repetition_loop(
+            "今天天气怎么样帮我查一下今天的天气预报今天天气怎么样帮我查一下今天的天气预报\
+             今天天气怎么样帮我查一下今天的天气预报今天天气怎么样帮我查一下今天的天气预报\
+             今天天气怎么样帮我查一下今天的天气预报今天天气怎么样帮我查一下今天的天气预报\
+             今天天气怎么样帮我查一下今天的天气预报今天天气预报帮我查一下今天的天气预报\
+             今天天气预报帮我查一下今天的天气预报今天天气预报今天天气预报今天天气预报\
+             帮我查一下今天的天气预报"
+        ));
+        // Short clause repeated twice.
+        assert!(looks_like_repetition_loop("查询一下明天的天气查询一下明天的天气"));
+        // Same, with stray spaces inserted by Whisper: still character mode.
+        assert!(looks_like_repetition_loop("查询一下明天的天气 查询一下明天的天气"));
+        assert!(looks_like_repetition_loop(
+            "告诉我今天天气怎么样今天天气不好雾霾大的很到现在还没有散掉\
+             今天天气不好雾霾大的很到现在还没有散掉"
+        ));
+        // English wake-phrase loop.
+        assert!(looks_like_repetition_loop(
+            "hey, Lucy, hey, Lucy, hey, Lucy, hey, Lucy, hey, Lucy, hey, Lucy,"
+        ));
+        // Full English sentence repeated twice.
+        assert!(looks_like_repetition_loop(
+            "And so my fellow Americans, ask not what your country can do for you, \
+             ask what you can do for your country. And so my fellow Americans, ask not \
+             what your country can do for you, ask what you can do for your country."
+        ));
+    }
+
+    /// Clean rows from the same database: no false positives.
+    #[test]
+    fn clean_transcripts_do_not_look_like_loops() {
+        assert!(!looks_like_repetition_loop(
+            "好消息,现在似乎已经没有通知误报的情况了,看起来你的修复起了作用。"
+        ));
+        assert!(!looks_like_repetition_loop(
+            "测完,告诉我,我在同日志,确认拒绝通过的比例,看是否需要把灵敏度调高一点,减少stt调用。"
+        ));
+        assert!(!looks_like_repetition_loop("明天的天气怎么样帮我查询一下明天是上海市的天气预报"));
+        assert!(!looks_like_repetition_loop("好 好 好 好 好"));
+        assert!(!looks_like_repetition_loop(""));
+        assert!(!looks_like_repetition_loop("yes"));
     }
 }
