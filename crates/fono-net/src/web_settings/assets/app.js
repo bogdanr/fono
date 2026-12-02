@@ -631,6 +631,8 @@ const FONO_SECTIONS = [
         + '<div><input class="input mono" data-bind="wakeword.phrases.model" data-idx="' + i + '" data-kind="text" value="' + esc(p.model) + '" style="width:170px" /></div>'
         + '<div class="ctl"><span class="hint sens">' + Number(p.sensitivity).toFixed(2) + '</span>'
         + '<input type="range" class="slider" min="0" max="1" step="0.01" data-bind="wakeword.phrases.sensitivity" data-idx="' + i + '" data-kind="float" value="' + p.sensitivity + '" /></div>'
+        + '<div class="ctl"><span class="hint">level</span>'
+        + '<input class="input sm mono" type="number" min="1" max="9" step="1" data-bind="wakeword.phrases.trigger_level" data-idx="' + i + '" data-kind="num" value="' + (p.trigger_level || 2) + '" style="width:52px" /></div>'
         + '<div class="radio-pair">'
         + '<label><input type="radio" name="wk' + i + '" value="dictation" data-bind="wakeword.phrases.target" data-idx="' + i + '" data-kind="radio"' + (p.target === 'dictation' ? ' checked' : '') + ' />Dictation</label>'
         + '<label><input type="radio" name="wk' + i + '" value="assistant" data-bind="wakeword.phrases.target" data-idx="' + i + '" data-kind="radio"' + (p.target === 'assistant' ? ' checked' : '') + ' />Assistant</label></div>'
@@ -640,6 +642,7 @@ const FONO_SECTIONS = [
         + keycapRow('Cancel key', 'Discard the current recording.', 'hotkeys.cancel')
         + row('Wake word', 'Listen for a spoken phrase to start recording.', toggle('wakeword.enabled', false, 'hotkeys'), 'master')
         + '<div' + (wakeOn ? '' : ' class="section-off"') + '>'
+        + row('Verify with speech recognition', 'Transcribe a detection and act only if the phrase really matches. Safer, but slower to fire.', toggle('wakeword.verify_with_stt', false))
         + rows
         + '<div class="row master" style="border:0;padding-top:10px;"><div class="ctl"><button class="btn" type="button" data-wake-add>+ Add wake phrase</button></div></div>'
         + '</div>';
