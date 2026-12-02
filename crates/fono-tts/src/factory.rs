@@ -112,15 +112,14 @@ fn build_local(
     languages: &[String],
     voices_dir: &Path,
 ) -> Result<Arc<dyn TextToSpeech>> {
-    use fono_core::config::TtsLocalEngine;
     // Supertonic is a single shared pack outside the catalog router, so it is
     // built directly from the cached pack dir. The daemon ensures the pack at
     // startup when the engine is pinned to Supertonic (mirroring the voice
     // ensure flow); a missing pack yields an actionable error here.
-    if cfg.local.engine == TtsLocalEngine::Supertonic {
+    let Some(filter) = local_engine_filter(cfg.local.engine, languages) else {
         return build_supertonic(cfg, voices_dir);
-    }
-    let engine_filter = cfg.local.engine.catalog_filter().map(str::to_string);
+    };
+    let engine_filter = Some(filter.to_string());
     let (default_voice, pinned) = resolve_local_voice(cfg, languages, engine_filter.as_deref())?;
     let router = crate::local_router::LocalRouter::new(
         voices_dir,
@@ -130,6 +129,32 @@ fn build_local(
         engine_filter,
     )?;
     Ok(Arc::new(router))
+}
+
+/// The catalog filter for the local backend, or `None` for Supertonic.
+///
+/// Supertonic is the default and speaks 31 languages; when a configured
+/// language is outside that set (Chinese, Japanese, Welsh, …) an unset engine
+/// falls back to the catalog router (`auto`: Kokoro for English, Piper for the
+/// rest) instead of erroring. Pins to `piper`/`kokoro`/`auto` are explicit and
+/// pass through unchanged. `supertonic` serialises to "no field", so an
+/// explicit pin of it is indistinguishable from the default.
+#[cfg(feature = "tts-local")]
+fn local_engine_filter(
+    engine: fono_core::config::TtsLocalEngine,
+    languages: &[String],
+) -> Option<&'static str> {
+    if !matches!(engine, fono_core::config::TtsLocalEngine::Supertonic) {
+        return engine.catalog_filter();
+    }
+    let covered = languages.iter().all(|language| {
+        crate::supertonic::frontend::is_supported_lang(&crate::local_router::base_lang(language))
+    });
+    if covered {
+        None
+    } else {
+        Some("auto")
+    }
 }
 
 /// Build the Supertonic engine from the cached pack under
@@ -690,6 +715,44 @@ mod tests {
             strip_cartesia_default_voice(voice).is_none(),
             "catalogue default UUID must NOT pin the voice"
         );
+    }
+
+    #[cfg(feature = "tts-local")]
+    #[test]
+    fn supertonic_keeps_languages_it_speaks() {
+        use fono_core::config::TtsLocalEngine;
+        assert_eq!(
+            local_engine_filter(TtsLocalEngine::Supertonic, &["en".into(), "ro".into()]),
+            None
+        );
+        assert_eq!(local_engine_filter(TtsLocalEngine::Supertonic, &[]), None);
+    }
+
+    #[cfg(feature = "tts-local")]
+    #[test]
+    fn supertonic_falls_back_for_chinese() {
+        use fono_core::config::TtsLocalEngine;
+        assert_eq!(
+            local_engine_filter(TtsLocalEngine::Supertonic, &["zh".into(), "en".into()]),
+            Some("auto")
+        );
+    }
+
+    #[cfg(feature = "tts-local")]
+    #[test]
+    fn explicit_engine_pins_are_untouched() {
+        use fono_core::config::TtsLocalEngine;
+        assert_eq!(local_engine_filter(TtsLocalEngine::Piper, &["zh".into()]), Some("piper"));
+        assert_eq!(local_engine_filter(TtsLocalEngine::Kokoro, &["zh".into()]), Some("kokoro"));
+        assert_eq!(local_engine_filter(TtsLocalEngine::Auto, &["zh".into()]), Some("auto"));
+    }
+
+    #[cfg(feature = "tts-local")]
+    #[test]
+    fn auto_routes_english_to_kokoro_and_chinese_to_piper() {
+        use crate::voices::for_language_auto;
+        assert_eq!(for_language_auto("zh").unwrap().unwrap().engine, "piper");
+        assert_eq!(for_language_auto("en").unwrap().unwrap().engine, "kokoro");
     }
 
     #[cfg(feature = "tts-local")]
