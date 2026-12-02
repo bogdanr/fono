@@ -56,13 +56,26 @@ Chinese/English utterances were rejected with `verified=false` (scores up to
 The cost is the transcription latency before the session starts and one STT
 call per candidate that crosses the threshold.
 
+### Installer no longer resets the configuration
+
+`fono install --desktop` ran the setup wizard unconditionally, and the wizard
+rebuilds the config from defaults. Every reinstall therefore wiped the
+wake-word phrases, backend choices, and hotkeys — and the wizard's probe of
+the free cloud services produced the recurring `STT/Polish key rejected
+(groq)` desktop notifications even though no Groq key was configured.
+Installing now skips the wizard when the target user already has a config.
+
 ### Next
 
-1. Install the rebuilt binary system-wide (`fono install`), then keep the
-   sensitivity at 0.6; raise it only if the verification calls feel costly.
-2. Other speakers need their own recordings or a much broader synthetic
+1. Live-test completed at sensitivity 0.6 with `trigger_level = 1` and
+   `verify_with_stt`; independent utterances fired 3/3 and ordinary speech
+   was rejected. Keep these values unless a different voice is trained.
+2. Fix the new dictation bug: one spoken sentence was emitted four times
+   (plus fragment repeats) by the local streaming path. Recorded in
+   `dev/docs/open-issues.zh-CN.md` for the next session.
+3. Other speakers need their own recordings or a much broader synthetic
    voice set; one person's positives do not generalize to a household.
-3. Chinese wake phrases still lack clean Mandarin positives (no local
+4. Chinese wake phrases still lack clean Mandarin positives (no local
    Mandarin TTS).
 
 ## 2026-12-01 — A custom wake phrase can finally find its model
