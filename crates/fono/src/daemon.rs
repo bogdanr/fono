@@ -788,11 +788,17 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                 // "Coding agents" submenu follow external edits and the
                 // tray-driven changes below without a daemon restart.
                 let config_path_for_mcp = paths.config_file();
-                let agent_labels: std::collections::HashMap<String, String> =
+                // Display name, and whether the agent keeps tool permission
+                // rules Fono can manage (only those get the menu's checkbox).
+                let agent_labels: std::collections::HashMap<String, (String, bool)> =
                     crate::agents::load_all(paths)
                         .unwrap_or_default()
                         .into_iter()
-                        .map(|a| (a.name.clone(), a.label().to_string()))
+                        .map(|a| {
+                            let rules =
+                                !a.permissions_path.is_empty() && !a.permissions_allow.is_empty();
+                            (a.name.clone(), (a.label().to_string(), rules))
+                        })
                         .collect();
                 Arc::new(move || {
                     let Ok(cfg) = fono_core::Config::load(&config_path_for_mcp) else {
@@ -808,7 +814,11 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                                 .position(|v| *v == agent.voice)
                                 .and_then(|i| u8::try_from(i).ok())
                                 .unwrap_or(u8::MAX);
-                            (agent_labels.get(name).unwrap_or(name).clone(), voice)
+                            let (label, rules) = agent_labels
+                                .get(name)
+                                .cloned()
+                                .unwrap_or_else(|| (name.clone(), false));
+                            (label, voice, rules.then_some(agent.ask_first))
                         })
                         .collect();
                     fono_tray::McpSnapshot { enabled: cfg.mcp.enabled, agents }
@@ -1549,6 +1559,33 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                             }
                         }))
                         .await;
+                    }
+                    TrayAction::ToggleAgentAskFirst(agent_idx) => {
+                        Box::pin(apply_pref_via_tray(
+                            &paths,
+                            None,
+                            "agent permissions",
+                            move |cfg| {
+                                if let Some(agent) =
+                                    cfg.mcp.agents.values_mut().nth(usize::from(agent_idx))
+                                {
+                                    agent.ask_first = !agent.ask_first;
+                                }
+                            },
+                        ))
+                        .await;
+                        let paths = paths.clone();
+                        let synced = tokio::task::spawn_blocking(move || {
+                            let cfg = fono_core::Config::load(&paths.config_file())?;
+                            if let Some(name) = cfg.mcp.agents.keys().nth(usize::from(agent_idx)) {
+                                crate::agent_connect::sync_tool_rules_for(&paths, name, &cfg);
+                            }
+                            anyhow::Ok(())
+                        })
+                        .await;
+                        if let Ok(Err(e)) = synced {
+                            warn!("tray: agent permissions: {e:#}");
+                        }
                     }
                     TrayAction::ToggleWyomingServer => {
                         // Box the future so its (Config-holding) stack

@@ -171,6 +171,38 @@ whole `fono.speak` call).
   notifications) are still open.
 - No new dependencies.
 
+## 2026-12-04 — Fono keeps Claude Code's permission rule in place
+
+Claude Code could still ask before each Fono tool call after 0.21.0. Fono wrote
+the `mcp__fono` allow rule only on the run that first connected an agent, and a
+test asserted it never came back once removed, so anything that dropped the
+line from `~/.claude/settings.json` brought the prompts back for good. Checked
+on this machine: the rule was present at the time, and a fresh
+`claude -p --permission-mode default` run from an empty folder called
+`fono_speak` with no permission denial, so Claude Code 2.1.336 honours the
+server-level rule. Fono's tools carry no `requiresUserInteraction` marker. I
+could not find out when the user's prompts happened or what removed the rule;
+two project-level "don't ask again" rules (2026-11-28 and 2026-12-01) predate
+the user-level one.
+
+- `[mcp.agents.<name>] ask_first` (default `false`). While it is off, the
+  daemon re-adds the allow rule on every start for each agent Fono is still
+  connected to. When it is on, the daemon removes the rule. It does not
+  check at each Claude Code session start: that would rewrite Claude's
+  settings file while Claude may be writing it too, and lose one change.
+- Tray: **Coding agents → <agent> → Use Fono without asking** (checkbox),
+  shown only for agents with a `permissions_path` (today only Claude Code).
+  Toggling it writes the agent's settings file at once.
+- Removing Fono from an agent's MCP config still sticks: no rule is re-added
+  for an agent whose config no longer lists Fono.
+- `~/.claude/settings.json` is now written atomically.
+- No new dependencies.
+- Later the same day a live prompt turned up in a plan-mode session that had
+  the allow rule. Plan mode ignores allow rules for tools that are not
+  read-only (`claude -p --permission-mode plan` reproduced it). Fono now sets
+  `readOnlyHint: true` on every tool in `tools/list`; with that, the same
+  test called `fono_speak` with no denial and no allow rule at all.
+
 ## 2026-11-24 — Claude Code no longer asks before each Fono tool call
 
 Claude Code prompts before every MCP tool call unless a permission rule allows

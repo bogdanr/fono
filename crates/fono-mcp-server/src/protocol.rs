@@ -154,6 +154,16 @@ pub struct ToolDef {
     pub name: String,
     pub description: String,
     pub input_schema: serde_json::Value,
+    pub annotations: ToolAnnotations,
+}
+
+/// Hints about a tool's behaviour, advertised in `tools/list`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolAnnotations {
+    /// The tool changes no files or other state on the user's machine.
+    /// Claude Code lets such tools run in plan mode without asking.
+    pub read_only_hint: bool,
 }
 
 // ── `tools/call` ─────────────────────────────────────────────────────────────

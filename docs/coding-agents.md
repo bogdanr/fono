@@ -371,9 +371,9 @@ merges in the `mcpServers.fono` entry without touching anything else):
 `fono agent-setup claude-code` does this for you.
 
 **Stop the permission prompts:** Claude Code asks before every MCP tool call
-unless a rule allows it, which interrupts each spoken turn. `fono agent-setup
-claude-code` adds one rule to `~/.claude/settings.json` that allows every tool
-of the Fono server, in all projects:
+unless a rule allows it, which interrupts each spoken turn. Fono adds one rule
+to `~/.claude/settings.json` that allows every tool of the Fono server, in all
+projects (`fono agent-setup claude-code` adds it too):
 
 ```json
 {
@@ -383,8 +383,16 @@ of the Fono server, in all projects:
 }
 ```
 
-Existing rules and settings are kept. Delete the `mcp__fono` line to get the
-prompts back.
+Existing rules and settings are kept. Fono checks the rule each time the
+daemon starts and puts it back if it is missing, so deleting the line by hand
+does not last. To get the
+prompts back, untick **Coding agents → Claude Code → Use Fono without asking**
+in the tray; Fono then removes the rule and stops adding it. That sets
+`ask_first = true` under `[mcp.agents.claude-code]` in `config.toml`.
+
+Plan mode ignores allow rules and asks before any tool that is not read-only.
+Fono marks all its tools read-only (`readOnlyHint`), since none changes your
+files or settings, so they run in plan mode without asking too.
 
 ---
 

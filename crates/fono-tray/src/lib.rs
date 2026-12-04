@@ -142,9 +142,11 @@ pub type PreferencesProvider = Arc<dyn Fn() -> PreferencesSnapshot + Send + Sync
 pub struct McpSnapshot {
     /// `[mcp] enabled`: the "MCP (local)" checkmark under Servers.
     pub enabled: bool,
-    /// One `(display name, voice)` pair per agent Fono has added itself
-    /// to, in `[mcp.agents]` order. `voice` indexes [`menu::AGENT_VOICES`].
-    pub agents: Vec<(String, u8)>,
+    /// One `(display name, voice, ask first)` row per agent Fono has added
+    /// itself to, in `[mcp.agents]` order. `voice` indexes
+    /// [`menu::AGENT_VOICES`]. `ask first` is `None` for an agent that never
+    /// asks before tool calls, which gets no permission row in the menu.
+    pub agents: Vec<(String, u8, Option<bool>)>,
 }
 
 /// Provider returning the [`McpSnapshot`]. Polled on the same ~2 s
@@ -353,6 +355,10 @@ pub enum TrayAction {
     /// indexes [`menu::AGENT_VOICES`]. Running agent sessions follow on
     /// their next tool call.
     SetAgentVoice(u8, u8),
+    /// Flip whether one coding agent asks before each Fono tool call. The
+    /// `u8` indexes [`McpSnapshot::agents`] at the time of the click. The
+    /// daemon adds or removes Fono's allow rule in the agent's settings.
+    ToggleAgentAskFirst(u8),
     /// Toggle `[server.wyoming].enabled` from the tray. The daemon
     /// writes the change to `config.toml` and hot-reloads the LAN
     /// listener in place — no restart required. The one switch governs

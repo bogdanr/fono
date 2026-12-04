@@ -155,10 +155,12 @@ pub fn ensure_at(format: &str, path: &Path, launch: &Launch, dry_run: bool) -> R
 /// Add Fono to every installed agent it has not been added to before, and
 /// return the display names of the agents whose config was changed.
 ///
-/// An agent is handled once: after that it has a `[mcp.agents.<name>]` row
-/// in Fono's config and is never touched again, so a user who removes Fono
-/// from an agent's config does not see it come back. An agent whose config
-/// could not be edited gets no row and is retried at the next start.
+/// An agent is added once: after that it has a `[mcp.agents.<name>]` row
+/// in Fono's config and its MCP config is never touched again, so a user who
+/// removes Fono from an agent's config does not see it come back. An agent
+/// whose config could not be edited gets no row and is retried at the next
+/// start. While Fono is still in an agent's config, its tool permission rule
+/// is checked on every start (see [`sync_tool_rules`]).
 pub fn connect_new_agents(paths: &fono_core::Paths) -> Result<Vec<String>> {
     connect_agents(&crate::agents::load_all(paths)?, &paths.config_file(), &fono_command())
 }
@@ -174,16 +176,25 @@ fn connect_agents(
     }
     let (mut rows, mut changed) = (Vec::new(), Vec::new());
     for entry in entries {
-        if entry.mcp_config_path.is_empty() || cfg.mcp.agents.contains_key(&entry.name) {
+        if entry.mcp_config_path.is_empty() {
             continue;
         }
         let path = resolve_config_path(&entry.mcp_config_path);
+        if let Some(row) = cfg.mcp.agents.get(&entry.name) {
+            let launch = Launch::new(command, &entry.name);
+            if let Ok(Outcome::AlreadyOk | Outcome::LeftAlone) =
+                ensure_at(&entry.mcp_format, &path, &launch, true)
+            {
+                sync_tool_rules(entry, row.ask_first);
+            }
+            continue;
+        }
         if !looks_installed(&path) {
             continue;
         }
         match ensure_at(&entry.mcp_format, &path, &Launch::new(command, &entry.name), false) {
             Ok(outcome @ (Outcome::Changed | Outcome::AlreadyOk)) => {
-                allow_tools(entry);
+                sync_tool_rules(entry, false);
                 if matches!(outcome, Outcome::Changed) {
                     changed.push(entry.label().to_string());
                 }
@@ -211,16 +222,38 @@ fn connect_agents(
     Ok(changed)
 }
 
-/// Let the agent call Fono's tools without asking first, where the agent
-/// keeps such rules in a settings file. A failure only costs the user the
-/// agent's own permission prompt, so it is logged and not retried.
-fn allow_tools(entry: &AgentEntry) {
+/// Bring the agent's tool permission rules in line with `ask_first`: when
+/// off, Fono's allow rules are added to the agent's settings file (again, if
+/// something removed them); when on, they are taken out, so the agent asks
+/// before each Fono tool call. Agents without such a file are skipped. A
+/// failure only costs the user the agent's own permission prompt, so it is
+/// logged and retried at the next daemon start.
+pub fn sync_tool_rules(entry: &AgentEntry, ask_first: bool) {
     if entry.permissions_path.is_empty() || entry.permissions_allow.is_empty() {
         return;
     }
     let path = resolve_config_path(&entry.permissions_path);
-    if let Err(e) = crate::agent_setup::step_allow_tools(&path, &entry.permissions_allow, false) {
-        tracing::warn!(agent = %entry.name, "allowing Fono's tools in this agent failed: {e:#}");
+    let rules = &entry.permissions_allow;
+    let result = if ask_first {
+        crate::agent_setup::remove_allowed_tools(&path, rules)
+    } else {
+        crate::agent_setup::step_allow_tools(&path, rules, false)
+    };
+    match result {
+        Ok(crate::agent_setup::StepResult::Written) => {
+            tracing::info!(agent = %entry.name, ask_first, "updated Fono tool permissions");
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(agent = %entry.name, "updating Fono tool permissions: {e:#}"),
+    }
+}
+
+/// [`sync_tool_rules`] for one agent by name, with `ask_first` read from
+/// Fono's config.
+pub fn sync_tool_rules_for(paths: &fono_core::Paths, agent: &str, cfg: &fono_core::Config) {
+    let Ok(entries) = crate::agents::load_all(paths) else { return };
+    if let Some(entry) = entries.iter().find(|e| e.name == agent) {
+        sync_tool_rules(entry, cfg.mcp.agents.get(agent).is_some_and(|a| a.ask_first));
     }
 }
 
@@ -246,7 +279,7 @@ fn read_if_exists(path: &Path) -> Result<Option<String>> {
 /// directory, so a crash never leaves the agent with half a config. A
 /// symlinked config is written through to its target, and an existing file
 /// keeps its permissions.
-fn write_atomic(path: &Path, contents: &str) -> Result<()> {
+pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<()> {
     use std::io::Write;
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir =
@@ -800,12 +833,51 @@ mod tests {
         assert!(!dir.path().join("nope").exists());
         assert!(fs::read_to_string(&settings_file).unwrap().contains("mcp__fono"));
 
-        // The user removes Fono from the agent: it must not come back.
+        // The user removes Fono from the agent: neither it nor its
+        // permission rule may come back.
         fs::write(&codex_file, "").unwrap();
         fs::write(&settings_file, "{}").unwrap();
         assert!(connect_agents(&entries, &config_file, "fono").unwrap().is_empty());
         assert_eq!(fs::read_to_string(&codex_file).unwrap(), "");
         assert_eq!(fs::read_to_string(&settings_file).unwrap(), "{}");
+    }
+
+    #[test]
+    fn keeps_the_permission_rule_in_line_with_ask_first() {
+        let dir = TempDir::new().unwrap();
+        let config_file = dir.path().join("fono.toml");
+        let mcp_file = dir.path().join("claude.json");
+        let settings_file = dir.path().join("settings.json");
+        fs::write(&mcp_file, "{}").unwrap();
+        let entries = [AgentEntry {
+            name: "claude-code".into(),
+            mcp_config_path: mcp_file.to_str().unwrap().into(),
+            mcp_format: "json-mcp-servers".into(),
+            permissions_path: settings_file.to_str().unwrap().into(),
+            permissions_allow: vec!["mcp__fono".into()],
+            ..AgentEntry::default()
+        }];
+        let allow = || -> Value {
+            let v: Value =
+                serde_json::from_str(&fs::read_to_string(&settings_file).unwrap()).unwrap();
+            v["permissions"]["allow"].clone()
+        };
+        connect_agents(&entries, &config_file, "fono").unwrap();
+        assert_eq!(allow(), json!(["mcp__fono"]));
+
+        // Something drops the rule while Fono is still connected: it comes back.
+        fs::write(&settings_file, r#"{"permissions":{"allow":["Read"]}}"#).unwrap();
+        assert!(connect_agents(&entries, &config_file, "fono").unwrap().is_empty());
+        assert_eq!(allow(), json!(["Read", "mcp__fono"]));
+
+        // The user asks to be asked: the rule goes, and stays gone.
+        let mut cfg = fono_core::Config::load(&config_file).unwrap();
+        cfg.mcp.agents.get_mut("claude-code").unwrap().ask_first = true;
+        cfg.save(&config_file).unwrap();
+        connect_agents(&entries, &config_file, "fono").unwrap();
+        assert_eq!(allow(), json!(["Read"]));
+        connect_agents(&entries, &config_file, "fono").unwrap();
+        assert_eq!(allow(), json!(["Read"]));
     }
 
     #[test]

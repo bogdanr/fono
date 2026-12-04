@@ -266,16 +266,24 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
             agent_items.push(MenuNode::info("All agents are off — turn on MCP under Servers"));
             agent_items.push(MenuNode::Separator);
         }
-        for (i, (label, voice)) in t.mcp.agents.iter().enumerate() {
+        for (i, (label, voice, ask_first)) in t.mcp.agents.iter().enumerate() {
             let Ok(i) = u8::try_from(i) else { break };
             let state = AGENT_VOICES.get(usize::from(*voice)).map_or("?", |v| v.0);
-            let rows = (0u8..)
+            let mut rows: Vec<MenuNode> = (0u8..)
                 .zip(AGENT_VOICES)
                 .map(|(m, (_, text))| {
                     let prefix = if m == *voice { "● " } else { "  " };
                     MenuNode::item(format!("{prefix}{text}"), TrayAction::SetAgentVoice(i, m))
                 })
                 .collect();
+            if let Some(ask_first) = ask_first {
+                rows.push(MenuNode::Separator);
+                rows.push(MenuNode::check(
+                    "Use Fono without asking",
+                    !ask_first,
+                    TrayAction::ToggleAgentAskFirst(i),
+                ));
+            }
             agent_items
                 .push(MenuNode::menu(format!("{} — {state}", truncate_label(label, 40)), rows));
         }
@@ -680,7 +688,7 @@ mod tests {
         let (empty, prefs) = (Vec::new(), PreferencesSnapshot::default());
         let mcp = McpSnapshot {
             enabled: true,
-            agents: vec![("Claude Code".into(), 1), ("Codex".into(), 2)],
+            agents: vec![("Claude Code".into(), 1, Some(false)), ("Codex".into(), 2, None)],
         };
         let mut inputs = full_inputs(&empty, &empty, &empty, &prefs);
         assert!(!build(&inputs)
@@ -711,8 +719,18 @@ mod tests {
                 action: Some(TrayAction::SetAgentVoice(0, 0)),
             }
         );
-        let MenuNode::Menu { label, .. } = &children[1] else { panic!() };
+        assert_eq!(rows[3], MenuNode::Separator);
+        assert_eq!(
+            rows[4],
+            MenuNode::Check {
+                label: "Use Fono without asking".into(),
+                checked: true,
+                action: TrayAction::ToggleAgentAskFirst(0),
+            }
+        );
+        let MenuNode::Menu { label, children: rows } = &children[1] else { panic!() };
         assert_eq!(label, "Codex — muted");
+        assert_eq!(rows.len(), 3, "an agent that never asks gets no permission row");
     }
 
     #[test]

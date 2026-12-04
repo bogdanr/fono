@@ -2157,6 +2157,11 @@ pub struct McpServer {
 #[serde(default)]
 pub struct McpAgent {
     pub voice: AgentVoice,
+    /// Let the agent ask before each Fono tool call. Off by default: Fono
+    /// adds an allow rule for its own tools to the agent's settings file,
+    /// and puts it back if it goes missing. On removes that rule.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ask_first: bool,
 }
 
 /// How much voice one coding agent gets. Read on every tool call, so a

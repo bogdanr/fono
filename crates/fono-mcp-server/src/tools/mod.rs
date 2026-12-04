@@ -236,6 +236,9 @@ impl ToolRegistry {
                 name: t.name().to_string(),
                 description: t.description().to_string(),
                 input_schema: t.input_schema(),
+                // Every Fono tool speaks, listens, reads the screen or
+                // summarises; none changes the user's files or settings.
+                annotations: crate::protocol::ToolAnnotations { read_only_hint: true },
             })
             .collect()
     }
@@ -370,7 +373,7 @@ mod tests {
 
     fn mcp_with(agent: &str, voice: AgentVoice) -> McpServer {
         let mut mcp = McpServer::default();
-        mcp.agents.insert(agent.to_string(), McpAgent { voice });
+        mcp.agents.insert(agent.to_string(), McpAgent { voice, ..McpAgent::default() });
         mcp
     }
 
@@ -383,6 +386,14 @@ mod tests {
         let r = run_all(Some("codex"), mcp_with("codex", AgentVoice::TwoWay)).await;
         assert_eq!(ran(&r), [true; 5]);
         assert_eq!(r[0].1, serde_json::json!({"spoken": true, "voice": "two-way"}));
+    }
+
+    #[test]
+    fn every_tool_is_advertised_read_only() {
+        let mut reg = ToolRegistry::new();
+        reg.register(Counting("fono.speak", Arc::default()));
+        let defs = serde_json::to_value(reg.tool_defs()).unwrap();
+        assert_eq!(defs[0]["annotations"], serde_json::json!({"readOnlyHint": true}));
     }
 
     /// Stands in for `fono.speak` finding the floor taken.

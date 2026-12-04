@@ -215,27 +215,47 @@ pub fn step_allow_tools(
     rules: &[String],
     dry_run: bool,
 ) -> Result<StepResult> {
+    edit_allow_list(settings_path, rules, true, dry_run)
+}
+
+/// Take `rules` out of `permissions.allow` in the agent's JSON settings
+/// file, so the agent asks before Fono tool calls again. A missing file or
+/// list needs no change; every other rule and key is kept.
+pub fn remove_allowed_tools(settings_path: &Path, rules: &[String]) -> Result<StepResult> {
+    edit_allow_list(settings_path, rules, false, false)
+}
+
+fn edit_allow_list(
+    settings_path: &Path,
+    rules: &[String],
+    add: bool,
+    dry_run: bool,
+) -> Result<StepResult> {
     let mut root: serde_json::Value = if settings_path.exists() {
         let raw = std::fs::read_to_string(settings_path)
             .with_context(|| format!("reading {}", settings_path.display()))?;
         serde_json::from_str(&raw)
             .with_context(|| format!("parsing JSON in {}", settings_path.display()))?
-    } else {
+    } else if add {
         serde_json::json!({})
+    } else {
+        return Ok(StepResult::AlreadyDone);
     };
 
     let manual = || {
         anyhow::anyhow!(
-            "{} does not have the expected shape — cannot safely add the Fono tool \
-             permissions. Add these rules to `permissions.allow` by hand: {}",
+            "{} does not have the expected shape — cannot safely change the Fono tool \
+             permissions. Edit these rules in `permissions.allow` by hand: {}",
             settings_path.display(),
             rules.join(", ")
         )
     };
 
-    let allow = root
-        .as_object_mut()
-        .ok_or_else(manual)?
+    let obj = root.as_object_mut().ok_or_else(manual)?;
+    if !add && obj.get("permissions").and_then(|p| p.get("allow")).is_none() {
+        return Ok(StepResult::AlreadyDone);
+    }
+    let allow = obj
         .entry("permissions")
         .or_insert_with(|| serde_json::json!({}))
         .as_object_mut()
@@ -245,21 +265,26 @@ pub fn step_allow_tools(
         .as_array_mut()
         .ok_or_else(manual)?;
 
-    let missing: Vec<&String> =
-        rules.iter().filter(|r| !allow.iter().any(|a| a.as_str() == Some(r.as_str()))).collect();
-    if missing.is_empty() {
-        return Ok(StepResult::AlreadyDone);
+    let listed = |r: &serde_json::Value| rules.iter().any(|rule| r.as_str() == Some(rule));
+    if add {
+        let missing: Vec<&String> = rules
+            .iter()
+            .filter(|r| !allow.iter().any(|a| a.as_str() == Some(r.as_str())))
+            .collect();
+        if missing.is_empty() {
+            return Ok(StepResult::AlreadyDone);
+        }
+        allow.extend(missing.into_iter().map(|r| serde_json::Value::String(r.clone())));
+    } else {
+        if !allow.iter().any(listed) {
+            return Ok(StepResult::AlreadyDone);
+        }
+        allow.retain(|r| !listed(r));
     }
-    allow.extend(missing.into_iter().map(|r| serde_json::Value::String(r.clone())));
 
     if !dry_run {
-        if let Some(parent) = settings_path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating directory {}", parent.display()))?;
-        }
         let pretty = serde_json::to_string_pretty(&root)?;
-        std::fs::write(settings_path, pretty + "\n")
-            .with_context(|| format!("writing {}", settings_path.display()))?;
+        agent_connect::write_atomic(settings_path, &(pretty + "\n"))?;
     }
     Ok(StepResult::Written)
 }
@@ -559,6 +584,29 @@ mod tests {
         fs::write(&p, original).unwrap();
         assert!(step_allow_tools(&p, &fono_rule(), false).is_err());
         assert_eq!(fs::read_to_string(&p).unwrap(), original);
+    }
+
+    #[test]
+    fn remove_takes_out_only_fono_rules() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("settings.json");
+        assert_eq!(remove_allowed_tools(&p, &fono_rule()).unwrap(), StepResult::AlreadyDone);
+        assert!(!p.exists());
+        fs::write(&p, r#"{"theme":"auto","permissions":{"allow":["Read","mcp__fono"]}}"#).unwrap();
+        assert_eq!(remove_allowed_tools(&p, &fono_rule()).unwrap(), StepResult::Written);
+        let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(v["theme"], "auto");
+        assert_eq!(v["permissions"]["allow"], serde_json::json!(["Read"]));
+        assert_eq!(remove_allowed_tools(&p, &fono_rule()).unwrap(), StepResult::AlreadyDone);
+    }
+
+    #[test]
+    fn remove_leaves_a_file_without_an_allow_list_alone() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("settings.json");
+        fs::write(&p, r#"{"theme":"auto"}"#).unwrap();
+        assert_eq!(remove_allowed_tools(&p, &fono_rule()).unwrap(), StepResult::AlreadyDone);
+        assert_eq!(fs::read_to_string(&p).unwrap(), r#"{"theme":"auto"}"#);
     }
 
     // ── step_inject_preset ────────────────────────────────────────────────────
