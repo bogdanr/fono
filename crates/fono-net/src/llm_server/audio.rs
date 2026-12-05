@@ -49,7 +49,7 @@ pub async fn speech(
     };
     let bytes = match read_body_bytes(req).await {
         Ok(b) => b,
-        Err(e) => return openai_error(StatusCode::BAD_REQUEST, &e),
+        Err(e) => return openai_error(e.status, &e.message),
     };
     let body: serde_json::Value = match serde_json::from_slice(&bytes) {
         Ok(v) => v,
@@ -86,7 +86,7 @@ pub async fn transcriptions(
     };
     let bytes = match read_body_bytes(req).await {
         Ok(b) => b,
-        Err(e) => return openai_error(StatusCode::BAD_REQUEST, &e),
+        Err(e) => return openai_error(e.status, &e.message),
     };
     let parts = parse_multipart(&bytes, &boundary);
     let field = |name: &str| parts.iter().find(|(n, _)| n == name).map(|(_, v)| v);

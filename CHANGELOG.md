@@ -5,6 +5,27 @@ All notable changes to Fono are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Requests through the LLM server reach the cloud provider exactly as your
+  client wrote them.** Fono used to rewrite the request on the way through,
+  which sorted the keys of every JSON object: a tool whose parameters a coding
+  agent declared as `oldString`, `newString` reached the model as `newString`,
+  `oldString`. The request body is now forwarded byte for byte. Only `model`
+  is changed, and only when the client left it out or named a model the
+  provider does not offer.
+- **Errors from the LLM server show their reason in OpenAI clients.** Under
+  `/v1/` Fono now answers in the OpenAI error shape, so a client shows "missing
+  or invalid API key" instead of a bare "Unauthorized".
+- **A request over the 4 MiB limit is refused with 413 and a message naming
+  the limit**, instead of a 400 that said "length limit exceeded".
+- **Streamed replies no longer arrive in bursts on a client elsewhere on the
+  network.**
+- **A rate-limited client is told how long to wait.** The provider's
+  `retry-after` header is passed on.
+
 ## [0.21.0] — 2026-12-02
 
 ### Added

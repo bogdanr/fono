@@ -228,7 +228,7 @@ struct ChatResponse {
 pub async fn chat(req: Request<Incoming>, ctx: &ServerCtx, log: &mut ReqLog) -> Response<ResBody> {
     let body: ChatRequest = match read_json(req).await {
         Ok(b) => b,
-        Err(e) => return error_response(StatusCode::BAD_REQUEST, &e),
+        Err(e) => return error_response(e.status, &e.message),
     };
     let split = match split_messages(&body.messages) {
         Ok(s) => s,

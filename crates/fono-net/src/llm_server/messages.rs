@@ -12,13 +12,13 @@
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use fono_assistant::history::{ChatRole, ChatTurn, ToolCall};
 use fono_assistant::traits::{Assistant, AssistantContext};
 use futures::StreamExt;
-use http_body_util::{BodyExt, Limited, StreamBody};
+use http_body_util::{BodyExt, StreamBody};
 use hyper::body::{Frame, Incoming};
-use hyper::Request;
+use hyper::{Request, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
@@ -252,19 +252,67 @@ pub fn read_reply(text: String, tools_offered: bool) -> Reply {
     }
 }
 
-/// Read a request body into bytes (size-capped). Returns a
-/// human-readable error string for a 400 response.
-pub async fn read_body_bytes(req: Request<Incoming>) -> Result<Bytes, String> {
-    let limited = Limited::new(req.into_body(), MAX_BODY_BYTES);
-    let collected = limited.collect().await.map_err(|e| format!("reading request body: {e}"))?;
-    Ok(collected.to_bytes())
+/// Why a request body was refused, and the status that says so.
+pub struct BodyError {
+    pub status: StatusCode,
+    pub message: String,
 }
 
-/// Read + JSON-parse a request body (size-capped). Returns a
-/// human-readable error string for a 400 response.
-pub async fn read_json<T: DeserializeOwned>(req: Request<Incoming>) -> Result<T, String> {
+impl BodyError {
+    fn bad_request(message: String) -> Self {
+        Self { status: StatusCode::BAD_REQUEST, message }
+    }
+}
+
+/// How much of an oversized body is read and thrown away before giving
+/// up on it. A client is still sending when Fono decides the body is too
+/// big; answering before it finishes makes most clients report a broken
+/// connection instead of the refusal, so the rest is drained first. The
+/// bound keeps a hostile peer from streaming forever.
+const DRAIN_LIMIT: usize = 8 * MAX_BODY_BYTES;
+
+/// Read a request body into bytes. A body over [`MAX_BODY_BYTES`] is
+/// refused with 413 and a message naming the limit.
+pub async fn read_body_bytes(req: Request<Incoming>) -> Result<Bytes, BodyError> {
+    let declared = req
+        .headers()
+        .get(hyper::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok()?.parse::<usize>().ok())
+        .unwrap_or(0);
+    let mut buf = BytesMut::with_capacity(declared.min(MAX_BODY_BYTES));
+    let mut total = 0usize;
+    let mut body = req.into_body();
+    while let Some(frame) = body.frame().await {
+        let frame =
+            frame.map_err(|e| BodyError::bad_request(format!("reading request body: {e}")))?;
+        let Ok(data) = frame.into_data() else { continue };
+        total += data.len();
+        if total > DRAIN_LIMIT {
+            break;
+        }
+        if total > MAX_BODY_BYTES {
+            buf = BytesMut::new();
+        } else {
+            buf.extend_from_slice(&data);
+        }
+    }
+    if total > MAX_BODY_BYTES {
+        return Err(BodyError {
+            status: StatusCode::PAYLOAD_TOO_LARGE,
+            message: format!(
+                "request body is over the {} MiB limit",
+                MAX_BODY_BYTES / (1024 * 1024)
+            ),
+        });
+    }
+    Ok(buf.freeze())
+}
+
+/// Read + JSON-parse a request body (size-capped).
+pub async fn read_json<T: DeserializeOwned>(req: Request<Incoming>) -> Result<T, BodyError> {
     let bytes = read_body_bytes(req).await?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("invalid JSON body: {e}"))
+    serde_json::from_slice(&bytes)
+        .map_err(|e| BodyError::bad_request(format!("invalid JSON body: {e}")))
 }
 
 /// Drive a full reply to completion, concatenating every text delta.

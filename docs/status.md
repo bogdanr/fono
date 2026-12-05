@@ -1,5 +1,35 @@
 # Fono — Project Status
-Last updated: 2026-12-02
+Last updated: 2026-12-05
+
+## 2026-12-05 — LLM server fixes for a coding agent on the network
+
+Review of `[server.llm]` as the endpoint for a coding agent on another
+machine, forwarding to a cloud provider. Vision already works on that path
+(the request is forwarded, images included); four defects fixed in
+`crates/fono-net/src/llm_server/`:
+
+- `proxy.rs`: the body was parsed to `serde_json::Value` and written back,
+  which sorts object keys (no `preserve_order`), so tool parameters reached
+  the provider reordered. It is now forwarded byte for byte; `model` is the
+  one field replaced, through `serde_json`'s `raw_value` feature (no new
+  crate).
+- Errors under `/v1/` use the OpenAI shape, including the 401 and 404 from
+  the router. The Ollama surface keeps `{"error": "…"}`.
+- A body over 4 MiB gets 413 with the limit named. The rest of the body is
+  drained (up to 32 MiB) first so the client receives the refusal. The limit
+  itself is unchanged.
+- `TCP_NODELAY` on accepted connections; `retry-after` and `retry-after-ms`
+  relayed from the provider.
+
+Size gate: 24,665,776 B (23.52 MiB) of 25 MiB, `NEEDED` clean. That is
+42,112 B above the 2026-12-02 figure, which also covers the tray-switch
+commit made in between.
+
+Not done, by decision: resizing images in transit (needs an image library in
+the binary), vision on the adapter path (local model, Anthropic), raising the
+4 MiB limit. Not tested by hand: a real coding agent against a real provider.
+Open: the Anthropic assistant backend never sends a screenshot although the
+wizard shows a Vision badge for it.
 
 ## 2026-12-02 — 0.21.0 tagged again after two advisory fixes
 

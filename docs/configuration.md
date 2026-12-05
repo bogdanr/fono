@@ -205,7 +205,10 @@ and every request parameter, work exactly as if you called the provider
 directly; there is nothing to configure and no per-feature gaps. `GET
 /v1/models` lists the provider's full catalogue, and the `model` your
 client requests is honoured verbatim (the `model` override above is only
-the *default* used when a client omits it). Backends that are not
+the *default* used when a client omits it). The request body is forwarded
+byte for byte, so a coding agent's tool definitions arrive as it wrote them.
+A request may be up to 4 MiB, images included; a larger one is refused with
+413. Backends that are not
 OpenAI-shaped — the local llama.cpp engine, Anthropic, and the
 Ollama-native `/api/*` surface — are served through Fono's built-in
 adapter instead. `fono doctor` shows which path is in effect.

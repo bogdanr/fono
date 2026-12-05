@@ -372,6 +372,14 @@ async fn handle_upstream(req: Request<Incoming>) -> Result<Response<Full<Bytes>>
             let bytes = req.into_body().collect().await.unwrap().to_bytes();
             let sent: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
             let model = sent["model"].as_str().unwrap_or("<none>").to_owned();
+            if sent["user"] == "rate-limit-me" {
+                return Ok(Response::builder()
+                    .status(429)
+                    .header("content-type", "application/json")
+                    .header("retry-after", "7")
+                    .body(Full::new(Bytes::from_static(b"{\"error\":{\"message\":\"slow down\"}}")))
+                    .unwrap());
+            }
             // Echo the received model back so the test can assert what
             // Fono forwarded (verbatim vs. default-injected).
             let body = serde_json::json!({
@@ -384,6 +392,7 @@ async fn handle_upstream(req: Request<Incoming>) -> Result<Response<Full<Bytes>>
                     "finish_reason": "stop",
                 }],
                 "echo_auth": auth,
+                "echo_body": String::from_utf8_lossy(&bytes),
             });
             Ok(json_resp(&body, &auth))
         }
@@ -518,4 +527,108 @@ async fn proxy_models_surfaces_upstream_catalogue() {
 
     handle.shutdown().await;
     up_join.abort();
+}
+
+/// What the client wrote is what the provider reads: same bytes, so the
+/// same spacing and the same order of every tool parameter.
+#[tokio::test]
+async fn proxy_chat_forwards_the_body_byte_for_byte() {
+    let (up_join, up_base) = start_mock_upstream().await;
+    let (handle, base) = start_server_with_upstream(&up_base, "sk-key").await;
+    let client = reqwest::Client::new();
+
+    let sent = r#"{ "tools": [{"oldString": 1,  "newString": 2}], "model": "up-model-a",
+        "messages": [{"role": "user", "content": "hi"}] }"#;
+    let resp = client
+        .post(format!("{base}/v1/chat/completions"))
+        .header("content-type", "application/json")
+        .body(sent)
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(resp.status(), 200);
+    let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+    assert_eq!(body["echo_body"], sent);
+
+    handle.shutdown().await;
+    up_join.abort();
+}
+
+/// A rate-limited client is told how long to wait, not just refused.
+#[tokio::test]
+async fn proxy_chat_relays_the_providers_retry_after() {
+    let (up_join, up_base) = start_mock_upstream().await;
+    let (handle, base) = start_server_with_upstream(&up_base, "sk-key").await;
+    let client = reqwest::Client::new();
+
+    for stream in [false, true] {
+        let req = serde_json::json!({ "user": "rate-limit-me", "stream": stream, "messages": [] });
+        let resp = client
+            .post(format!("{base}/v1/chat/completions"))
+            .header("content-type", "application/json")
+            .body(req.to_string())
+            .send()
+            .await
+            .expect("request");
+        assert_eq!(resp.status(), 429, "stream={stream}");
+        assert_eq!(resp.headers()["retry-after"], "7", "stream={stream}");
+        let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+        assert_eq!(body["error"]["message"], "slow down");
+    }
+
+    handle.shutdown().await;
+    up_join.abort();
+}
+
+/// Fono's own refusals read as OpenAI errors under `/v1/` — the reason in
+/// `error.message` — and as Ollama errors elsewhere.
+#[tokio::test]
+async fn errors_take_the_shape_of_the_surface_they_are_on() {
+    // Auth on with no key store: any presented key is refused.
+    let (handle, base) = start_server().await;
+    let client = reqwest::Client::new();
+    let post =
+        |path: &str| client.post(format!("{base}{path}")).bearer_auth("wrong").body("{}").send();
+
+    for path in ["/v1/chat/completions", "/v1/responses"] {
+        let resp = post(path).await.expect("request");
+        assert_eq!(resp.status(), 401, "{path}");
+        let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+        assert_eq!(body["error"]["message"], "missing or invalid API key", "{path}");
+    }
+    let resp = post("/api/chat").await.expect("request");
+    assert_eq!(resp.status(), 401);
+    let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+    assert_eq!(body["error"], "missing or invalid API key");
+
+    // No key from loopback is trusted, so this reaches the router.
+    let resp = client.post(format!("{base}/v1/responses")).body("{}").send().await.unwrap();
+    assert_eq!(resp.status(), 404);
+    let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+    assert_eq!(body["error"]["message"], "not found");
+
+    handle.shutdown().await;
+}
+
+/// A body over the limit is refused with a reason the client can show,
+/// and the refusal arrives even though the client was still sending.
+#[tokio::test]
+async fn an_oversized_request_is_refused_with_the_limit_named() {
+    let (handle, base) = start_server().await;
+    let client = reqwest::Client::new();
+
+    let image = "A".repeat(5 * 1024 * 1024);
+    let req = serde_json::json!({ "messages": [{ "role": "user", "content": image }] });
+    let resp = client
+        .post(format!("{base}/v1/chat/completions"))
+        .header("content-type", "application/json")
+        .body(req.to_string())
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(resp.status(), 413);
+    let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+    assert_eq!(body["error"]["message"], "request body is over the 4 MiB limit");
+
+    handle.shutdown().await;
 }

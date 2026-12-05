@@ -64,8 +64,8 @@ use crate::auth::{AuthVerifier, UsageSink};
 /// Assistant's Ollama conversation agent) point at Fono unchanged.
 pub const DEFAULT_PORT: u16 = 11_434;
 
-/// Defensive cap on request-body size. Chat payloads are tiny; this only
-/// stops a hostile peer streaming an unbounded body.
+/// Cap on request-body size. Enough for a long agent conversation with a
+/// few screenshots in it; a larger body is refused with 413.
 pub(crate) const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 /// Response body type used across the server.
@@ -316,6 +316,11 @@ impl LlmServer {
                                     drop(sock);
                                     continue;
                                 }
+                                // A streamed reply is many small writes; without
+                                // this the kernel holds each one back waiting for
+                                // the last to be acknowledged, and a client on the
+                                // network sees the reply arrive in bursts.
+                                sock.set_nodelay(true).ok();
                                 tokio::spawn(serve_conn(sock, peer, ctx.clone()));
                             }
                             Err(e) => {
@@ -422,7 +427,8 @@ async fn route(req: Request<Incoming>, peer: SocketAddr, ctx: ServerCtx) -> Resp
                 }
             }
             crate::auth::AuthDecision::Deny => {
-                let resp = error_response(StatusCode::UNAUTHORIZED, "missing or invalid API key");
+                let resp =
+                    surface_error(&path, StatusCode::UNAUTHORIZED, "missing or invalid API key");
                 log.finish(resp.status().as_u16());
                 return resp;
             }
@@ -442,7 +448,7 @@ async fn route(req: Request<Incoming>, peer: SocketAddr, ctx: ServerCtx) -> Resp
         ("POST", "/api/chat") => ollama::chat(req, &ctx, &mut log).await,
         ("GET", "/api/version") => ollama::version(&ctx),
         ("GET" | "HEAD", "/") => text_response(StatusCode::OK, "Fono LLM server\n"),
-        _ => error_response(StatusCode::NOT_FOUND, "not found"),
+        _ => surface_error(&path, StatusCode::NOT_FOUND, "not found"),
     };
     // Streaming handlers emit from their body task once it drains.
     if !log.deferred {
@@ -493,10 +499,12 @@ pub(crate) fn error_response(status: StatusCode, msg: &str) -> Response<ResBody>
 }
 
 /// OpenAI-shaped error body (`{"error": {"message", "type"}}`) for the
-/// `/v1/audio/*` routes so off-the-shelf OpenAI clients parse failures.
+/// `/v1/*` routes. OpenAI clients read the reason from `error.message`;
+/// handed the Ollama shape they show only the bare status.
 pub(crate) fn openai_error(status: StatusCode, msg: &str) -> Response<ResBody> {
+    let kind = if status.is_server_error() { "api_error" } else { "invalid_request_error" };
     let body = serde_json::to_vec(&serde_json::json!({
-        "error": { "message": msg, "type": "invalid_request_error" }
+        "error": { "message": msg, "type": kind }
     }))
     .unwrap_or_default();
     Response::builder()
@@ -504,6 +512,16 @@ pub(crate) fn openai_error(status: StatusCode, msg: &str) -> Response<ResBody> {
         .header(hyper::header::CONTENT_TYPE, "application/json")
         .body(full(Bytes::from(body)))
         .expect("static response builder")
+}
+
+/// An error in the shape the surface `path` belongs to speaks: OpenAI's
+/// under `/v1/`, Ollama's elsewhere.
+fn surface_error(path: &str, status: StatusCode, msg: &str) -> Response<ResBody> {
+    if path.starts_with("/v1/") {
+        openai_error(status, msg)
+    } else {
+        error_response(status, msg)
+    }
 }
 
 pub(crate) fn text_response(status: StatusCode, body: &str) -> Response<ResBody> {

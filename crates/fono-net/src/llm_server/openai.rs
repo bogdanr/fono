@@ -17,7 +17,7 @@ use super::messages::{
     collect_reply, gen_id, make_context, read_body_bytes, read_reply, split_messages, stream_body,
     unix_secs, Reply, WireMessage,
 };
-use super::{error_response, json_ok, sse_response, ResBody, ServerCtx};
+use super::{json_ok, openai_error, sse_response, ResBody, ServerCtx};
 use hyper::Response;
 
 // --- GET /v1/models ------------------------------------------------------
@@ -133,7 +133,7 @@ fn out_calls(calls: &[fono_assistant::history::ToolCall]) -> Vec<OutToolCall> {
 pub async fn chat(req: Request<Incoming>, ctx: &ServerCtx, log: &mut ReqLog) -> Response<ResBody> {
     let bytes = match read_body_bytes(req).await {
         Ok(b) => b,
-        Err(e) => return error_response(StatusCode::BAD_REQUEST, &e),
+        Err(e) => return openai_error(e.status, &e.message),
     };
     // Proxy fast-lane: forward verbatim to the OpenAI-compat cloud
     // upstream (full tool/vision/parameter fidelity, ADR 0036).
@@ -144,16 +144,14 @@ pub async fn chat(req: Request<Incoming>, ctx: &ServerCtx, log: &mut ReqLog) -> 
     // Adapter path: drive the `Assistant` trait.
     let body: ChatRequest = match serde_json::from_slice(&bytes) {
         Ok(b) => b,
-        Err(e) => {
-            return error_response(StatusCode::BAD_REQUEST, &format!("invalid JSON body: {e}"))
-        }
+        Err(e) => return openai_error(StatusCode::BAD_REQUEST, &format!("invalid JSON body: {e}")),
     };
     let split = match split_messages(&body.messages) {
         Ok(s) => s,
-        Err(e) => return error_response(StatusCode::BAD_REQUEST, &e),
+        Err(e) => return openai_error(StatusCode::BAD_REQUEST, &e),
     };
     let Some(assistant) = (ctx.assistant)() else {
-        return error_response(StatusCode::SERVICE_UNAVAILABLE, "no assistant backend configured");
+        return openai_error(StatusCode::SERVICE_UNAVAILABLE, "no assistant backend configured");
     };
     let ctx_obj = make_context(&split, body.max_tokens, &body.tools);
     let model = ctx.cfg.model_name.clone();
@@ -169,7 +167,7 @@ pub async fn chat(req: Request<Incoming>, ctx: &ServerCtx, log: &mut ReqLog) -> 
     }
     let text = match collect_reply(assistant, split.user_text, ctx_obj).await {
         Ok(t) => t,
-        Err(e) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+        Err(e) => return openai_error(StatusCode::INTERNAL_SERVER_ERROR, &e),
     };
     let reply = read_reply(text, !body.tools.is_empty());
     if body.stream {
