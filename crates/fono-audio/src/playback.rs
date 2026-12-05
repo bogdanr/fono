@@ -52,6 +52,9 @@ pub struct AudioPlayback {
     tx: tokio::sync::mpsc::UnboundedSender<Cmd>,
     pending: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
+    /// Whether [`Self::enqueue`] prepends [`LEAD_IN_MS`] of silence. Only the
+    /// local device needs waking; a network speaker would just start late.
+    lead_in: bool,
 }
 
 /// Milliseconds of digital silence prepended to every enqueued utterance.
@@ -84,27 +87,21 @@ fn with_lead_in(pcm: Vec<f32>, sample_rate: u32) -> Vec<f32> {
     out
 }
 
-// Without a backend (e.g. macOS with default features) the worker that
-// reads the PCM payloads is compiled out, so the fields are written but
-// never read.
-#[cfg_attr(not(any(target_os = "linux", feature = "cpal-backend")), allow(dead_code))]
-enum Cmd {
-    Play {
-        pcm: Vec<f32>,
-        sample_rate: u32,
-    },
+/// One instruction from an [`AudioPlayback`] handle to its worker. Public so
+/// a worker outside this crate (a network speaker) can serve the same handle;
+/// see [`AudioPlayback::with_worker`].
+pub enum PlaybackCmd {
+    /// Play one complete utterance. Counts as one pending unit.
+    Play { pcm: Vec<f32>, sample_rate: u32 },
     /// Open a gapless streaming session. The worker plays subsequent
-    /// [`Cmd::StreamChunk`]s of the same utterance back-to-back without the
-    /// drain-between-`Play` gap, then closes on [`Cmd::StreamEnd`]. Counts as a
+    /// [`Self::StreamChunk`]s of the same utterance back-to-back without the
+    /// drain-between-`Play` gap, then closes on [`Self::StreamEnd`]. Counts as a
     /// single pending unit (incremented when the session opens, decremented
     /// when it ends or is aborted). The output device / resampler is created
     /// lazily from the first chunk's sample rate.
     StreamBegin,
     /// One slice of the open streaming session's utterance.
-    StreamChunk {
-        pcm: Vec<f32>,
-        sample_rate: u32,
-    },
+    StreamChunk { pcm: Vec<f32>, sample_rate: u32 },
     /// Close the open streaming session: flush remaining audio, then mark the
     /// pending unit done.
     StreamEnd,
@@ -114,6 +111,24 @@ enum Cmd {
     /// [`AudioPlayback`] handle (which drops the sender; the worker
     /// then exits on the next `recv()`).
     Drain,
+}
+
+use PlaybackCmd as Cmd;
+
+/// What [`AudioPlayback::with_worker`] hands to an external worker.
+pub struct PlaybackWorker {
+    /// Commands from every clone of the handle. Closes when the last handle
+    /// is dropped.
+    pub commands: tokio::sync::mpsc::UnboundedReceiver<PlaybackCmd>,
+    /// Units queued or playing. The handle adds one per [`PlaybackCmd::Play`]
+    /// and per [`PlaybackCmd::StreamBegin`]; the worker subtracts one when
+    /// that unit has finished playing. [`AudioPlayback::stop`] resets it to
+    /// zero, so subtract with saturation.
+    pub pending: Arc<AtomicUsize>,
+    /// Set by [`AudioPlayback::stop`] just before it sends
+    /// [`PlaybackCmd::Drain`]. The worker cuts playback as soon as it sees
+    /// the flag, discards commands up to the `Drain`, then clears the flag.
+    pub stop: Arc<AtomicBool>,
 }
 
 impl AudioPlayback {
@@ -127,7 +142,18 @@ impl AudioPlayback {
 
         spawn_worker(rx, pending.clone(), stop.clone(), device.map(str::to_string))?;
 
-        Ok(Self { tx, pending, stop })
+        Ok(Self { tx, pending, stop, lead_in: true })
+    }
+
+    /// Construct a handle served by a worker the caller starts, so speech can
+    /// go somewhere other than this computer's audio device. `start` receives
+    /// the command queue and the two shared flags and must spawn the worker.
+    pub fn with_worker(start: impl FnOnce(PlaybackWorker) -> Result<()>) -> Result<Self> {
+        let (tx, commands) = tokio::sync::mpsc::unbounded_channel();
+        let pending = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        start(PlaybackWorker { commands, pending: pending.clone(), stop: stop.clone() })?;
+        Ok(Self { tx, pending, stop, lead_in: false })
     }
 
     /// Enqueue one utterance for playback. Returns immediately —
@@ -140,7 +166,7 @@ impl AudioPlayback {
         if pcm.is_empty() {
             return Ok(());
         }
-        let pcm = with_lead_in(pcm, sample_rate);
+        let pcm = if self.lead_in { with_lead_in(pcm, sample_rate) } else { pcm };
         self.pending.fetch_add(1, Ordering::SeqCst);
         self.tx
             .send(Cmd::Play { pcm, sample_rate })

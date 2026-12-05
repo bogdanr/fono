@@ -3399,6 +3399,7 @@ impl SessionOrchestrator {
                 active_window_context,
             };
             let state_for_task = self.assistant_session.clone();
+            state_for_task.lock().await.set_speak_on(Some(&cfg.tts));
             let notify_for_task = notify.clone();
             let turn_fut = Box::pin(run_realtime_turn(state_for_task, inputs, notify_for_task));
             self.spawn_assistant_pump(turn_fut, notify, thinking_task, overlay_for_task);
@@ -3547,6 +3548,7 @@ impl SessionOrchestrator {
             vocabulary: self.load_vocabulary(),
         };
         let state_for_task = self.assistant_session.clone();
+        state_for_task.lock().await.set_speak_on(Some(&cfg.tts));
         let notify_for_task = notify.clone();
         let turn_fut = Box::pin(run_assistant_turn(state_for_task, inputs, notify_for_task));
         self.spawn_assistant_pump(turn_fut, notify, thinking_task, overlay_for_task);
@@ -3794,6 +3796,10 @@ impl SessionOrchestrator {
             warn!("live session already open; ignoring duplicate enter");
             return;
         }
+        // A live conversation always plays on this computer: its microphone
+        // stays open while the reply plays, and a network speaker starts too
+        // late and cannot be echo-cancelled.
+        s.set_speak_on(None);
         let task = tokio::spawn(crate::assistant::run_live_session(
             self.assistant_session.clone(),
             inputs,

@@ -1051,7 +1051,7 @@ async fn ipc_simple(paths: &Paths, req: Request) -> Result<()> {
             println!("{t}");
             Ok(())
         }
-        Ok(Response::Discovered(_)) => Ok(()),
+        Ok(Response::Discovered(_) | Response::SpeakOn(_)) => Ok(()),
         Ok(Response::Error(e)) => Err(anyhow::anyhow!(e)),
         Ok(Response::McpListenCancelled | Response::McpFloorBusy) => Ok(()),
         Err(e) => Err(e),
@@ -1474,17 +1474,18 @@ async fn discover_cmd(paths: &Paths, json: bool) -> Result<()> {
         return Ok(());
     }
     println!(
-        "KIND     HOST                         PORT   PROTO          MODEL                    AUTH"
+        "KIND     HOST                         PORT   PROTO          MODEL                    AUTH   NAME"
     );
     for p in &peers {
         println!(
-            "{:<8} {:<28} {:<6} {:<14} {:<24} {}",
+            "{:<8} {:<28} {:<6} {:<14} {:<24} {:<6} {}",
             p.kind,
             p.hostname,
             p.port,
-            p.proto,
+            if p.proto.is_empty() { "-" } else { &p.proto },
             p.model.as_deref().unwrap_or("-"),
             if p.auth_required { "token" } else { "none" },
+            p.name,
         );
     }
     Ok(())
@@ -2457,7 +2458,9 @@ async fn use_cmd(paths: &Paths, action: UseCmd) -> Result<()> {
         Ok(fono_ipc::Response::Text(t)) => println!("daemon: {t}"),
         Ok(fono_ipc::Response::Ok) => println!("daemon: reloaded"),
         Ok(fono_ipc::Response::Error(e)) => println!("daemon reload error: {e}"),
-        Ok(fono_ipc::Response::Discovered(_)) => println!("daemon: reloaded"),
+        Ok(fono_ipc::Response::Discovered(_) | fono_ipc::Response::SpeakOn(_)) => {
+            println!("daemon: reloaded");
+        }
         Ok(fono_ipc::Response::McpListenCancelled | fono_ipc::Response::McpFloorBusy) => {
             println!("daemon: reloaded");
         }

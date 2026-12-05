@@ -210,6 +210,16 @@ pub struct PreferencesSnapshot {
     /// every other language. The tray surfaces this as a CheckmarkItem
     /// list so users can toggle individual languages on/off.
     pub languages: Vec<String>,
+    /// Network speakers Fono can talk through, by display name: the ones
+    /// found on the LAN plus the chosen one if it is not found right now.
+    /// Empty hides the "Speak on" submenu.
+    pub speak_on_choices: Vec<String>,
+    /// Where Fono speaks: `0` is this computer, `n` is
+    /// `speak_on_choices[n - 1]`.
+    pub speak_on: u8,
+    /// Volume on the network speaker while Fono speaks, in percent. `0`
+    /// leaves the speaker's own volume alone.
+    pub speak_on_volume: u8,
 }
 
 /// Re-export of the canonical curated language shortlist. The wizard,
@@ -320,6 +330,12 @@ pub enum TrayAction {
     /// Multi-select multi-language allow-list — picking two languages
     /// produces `general.languages = ["en", "ro"]` and so on.
     ToggleLanguage(u8),
+    /// Choose where Fono speaks: `0` is this computer, `n` is the n-th row
+    /// of [`PreferencesSnapshot::speak_on_choices`] at the time of the click.
+    SetSpeakOn(u8),
+    /// Set the volume Fono speaks at on the network speaker, in percent.
+    /// `0` leaves the speaker's own volume alone.
+    SetSpeakOnVolume(u8),
     /// Clear `general.languages` so STT runs in unconstrained
     /// auto-detect mode. The tray's "Auto-detect" entry fires this.
     ClearLanguages,
@@ -336,7 +352,6 @@ pub enum TrayAction {
     /// key, or switch to the on-device model. Same lazy start as
     /// [`TrayAction::OpenSettingsWeb`].
     OpenWelcome,
-    OpenConfig,
     /// Wipe the rolling assistant conversation history. Independent
     /// of the playback state; intended as a "fresh start" entry.
     AssistantForget,

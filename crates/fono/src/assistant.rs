@@ -197,6 +197,12 @@ pub struct AssistantSessionState {
     pub last_turn: TurnRecord,
     pub current_turn: Option<Arc<Notify>>,
     pub playback: Option<AudioPlayback>,
+    /// The network speaker replies play on, or `None` for this computer.
+    /// Change it with [`Self::set_speak_on`], which also drops `playback` so
+    /// the next reply opens the right one.
+    speak_on: Option<fono_core::config::NetworkSpeaker>,
+    /// The volume to speak at on that speaker (`[tts].speak_on_volume`).
+    speak_on_volume: Option<u8>,
     /// Active full-duplex live-conversation session, when one is open.
     /// `Some` between the F8-tap that entered live mode and the teardown
     /// (second tap / Escape / idle / cap / provider-close). Distinct
@@ -224,9 +230,44 @@ impl AssistantSessionState {
             last_turn: TurnRecord::default(),
             current_turn: None,
             playback: None,
+            speak_on: None,
+            speak_on_volume: None,
             #[cfg(feature = "realtime")]
             live: None,
         }
+    }
+
+    /// Choose where replies play, from `[tts]`: a network speaker and the
+    /// volume to speak at there, or this computer for `None`. A no-op when
+    /// nothing changed, so it is cheap to call before every turn.
+    pub fn set_speak_on(&mut self, tts: Option<&fono_core::config::Tts>) {
+        let speak_on = tts.and_then(|tts| tts.speak_on.clone());
+        let volume = tts.and_then(|tts| tts.speak_on_volume);
+        if self.speak_on != speak_on || self.speak_on_volume != volume {
+            self.speak_on = speak_on;
+            self.speak_on_volume = volume;
+            self.playback = None;
+        }
+    }
+
+    /// Open the playback handle if there is none yet. Returns whether one
+    /// is available; without one the reply is shown but not heard.
+    fn ensure_playback(&mut self) -> bool {
+        if self.playback.is_none() {
+            match fono_net::network_speaker::open_playback(
+                self.speak_on.as_ref(),
+                self.speak_on_volume,
+                None,
+            ) {
+                Ok(pb) => self.playback = Some(pb),
+                Err(e) => warn!(
+                    target: "fono::assistant",
+                    error = %e,
+                    "audio playback init failed; the reply will not be audible"
+                ),
+            }
+        }
+        self.playback.is_some()
     }
 
     /// Notify the active pump to abort and ask the playback handle to
@@ -861,18 +902,7 @@ pub async fn run_assistant_turn(
     {
         let playback_started = std::time::Instant::now();
         let mut s = state.lock().await;
-        if s.playback.is_none() {
-            match AudioPlayback::new(None) {
-                Ok(pb) => s.playback = Some(pb),
-                Err(e) => {
-                    warn!(
-                        target: "fono::assistant",
-                        error = %e,
-                        "audio playback init failed; assistant reply will not be audible"
-                    );
-                }
-            }
-        }
+        s.ensure_playback();
         if let Some(t) = &trace {
             t.duration_between(
                 "playback.ensure",
@@ -2263,16 +2293,7 @@ pub async fn run_realtime_turn(
     // Lazily ensure playback exists (mirrors the staged path).
     {
         let mut s = state.lock().await;
-        if s.playback.is_none() {
-            match AudioPlayback::new(None) {
-                Ok(pb) => s.playback = Some(pb),
-                Err(e) => warn!(
-                    target: "fono::assistant",
-                    error = %e,
-                    "audio playback init failed; realtime reply will not be audible"
-                ),
-            }
-        }
+        s.ensure_playback();
     }
 
     // Stream the captured mic audio in (frame-by-frame), then close
@@ -2577,16 +2598,7 @@ pub async fn run_live_session(
     // Lazily ensure playback exists (mirrors the PTT path).
     {
         let mut s = state.lock().await;
-        if s.playback.is_none() {
-            match AudioPlayback::new(None) {
-                Ok(pb) => s.playback = Some(pb),
-                Err(e) => warn!(
-                    target: "fono::assistant",
-                    error = %e,
-                    "audio playback init failed; live reply will not be audible"
-                ),
-            }
-        }
+        s.ensure_playback();
     }
 
     // Continuous mic capture with the mute-while-speaking gate. The

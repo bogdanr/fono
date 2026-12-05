@@ -651,6 +651,28 @@ today.
 voice_discovery = true
 ```
 
+### Speaking through a network speaker
+
+```toml
+[tts]
+# speak_on_volume = 40               # percent, while Fono speaks; the speaker
+                                     # gets its own volume back afterwards
+
+[tts.speak_on]                       # absent = speak on this computer
+kind = "cast"                        # "cast": Google Nest / Cast device or group
+                                     # "upnp": UPnP (DLNA) media renderer
+name = "Kitchen display"
+id = "8e04d56bcccfecb875228ffd6a2b340f"
+address = "192.168.0.111:8009"       # for "upnp": the device description URL
+# members = ["192.168.0.111:8009", "192.168.0.162:8009"]   # speaker groups only
+```
+
+For a speaker group Fono fills in `members`: the devices it looks at before
+it starts the group, and speaks on one by one when the group cannot be
+used. Normally written by the tray's *Speak on* menu or the settings page,
+which list the devices Fono finds on the network. See
+[network-speakers.md](network-speakers.md).
+
 ## Hotkeys
 
 ```toml

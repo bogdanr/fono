@@ -19,6 +19,7 @@
 pub mod arm;
 pub mod fono;
 pub mod frame;
+pub mod protobuf;
 pub mod wyoming;
 
 pub use arm::Arm;

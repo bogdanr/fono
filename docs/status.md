@@ -1,5 +1,200 @@
 # Fono — Project Status
-Last updated: 2026-12-05
+Last updated: 2026-12-06
+
+## 2026-12-06 — Groups in sync, a volume for speech, UPnP speakers
+
+Reported with the new daemon: on the home group the two rooms were out of
+step, heard as an echo. Also asked for: a volume setting for "Speak on",
+and playing on a UPnP device (a Denon AVR, "Home Theater").
+
+**Groups.** Why a group played WAV on its leader only: a group passes a
+compressed stream on to its members and does not pass on PCM in a WAV. FLAC
+is passed on (an ffmpeg-made FLAC file through the group played on the
+Office member, all 12 test tones). So Cast speech is now FLAC with nothing
+compressed (`network_speaker/flac.rs`): the samples in "verbatim"
+subframes, about 100 lines, no encoder. One trap: with the sample rate left
+to the stream header (frame code `0000`) a Nest Hub plays everything and
+then reports error 104, 2.9 s before the end; found by bisecting the header
+fields. With the rate in every frame it finishes cleanly.
+
+- A group now plays through its own address (Google's sync). Before
+  starting an idle group Fono asks each member what it is doing; if one is
+  busy, or the group does not answer, it casts to the free members one by
+  one as before (`through_group`, `cast_members` in
+  `network_speaker/playback.rs`).
+- Measured on Kitchen + Office through the group, sound at the Office
+  microphone: 0.9 s after the request with the receiver loaded and the
+  audio arriving fast; 2.2 s when the audio arrives at twice real time;
+  about 5 s with the receiver not loaded.
+- Not measured: that the two rooms are in step. The one microphone is in
+  the Office. The user has to listen.
+
+**Volume.** `[tts].speak_on_volume` (percent). Set before a stream of
+speech, put back when it ends unless someone changed it meanwhile. Checked
+live on the group: 60 % before, 30 % on group and both members during
+speech, 60 % after. Settings page: *Voice* → *Volume there*. Not in the
+tray.
+
+**UPnP.** `crates/fono-net/src/upnp.rs` (SOAP, device description, SSDP
+search; HTTP and XML by hand) and `discovery/ssdp.rs` (search every 60 s
+into the mDNS registry as `PeerKind::Upnp`). The playback worker moved from
+`cast/` to `network_speaker/` and now drives both kinds; the Cast device
+code is `cast/receiver.rs`. WAV at 44.1 or 48 kHz. Live on the Denon
+AVR-X1600H with `fono speak stream`:
+
+- Switched on: "playing" 0.85 s after the request, volume set to 28 and
+  put back to 50.
+- From standby: first try took 27 s. Two causes, both fixed. The renderer
+  answers each request in 0.8 s while it wakes, and the worker's timer
+  could win over waiting audio, so the audio arrived one piece per round
+  (the run loop now takes audio first). And the first `Play` is dropped, so
+  Fono tells it again every 2 s. After the fix: 9.6 s, which is the
+  receiver's own wake-up time. `PLAY_TIMEOUT` went from 10 to 15 s for it.
+- A phrase so short that it starts and ends between two polls would have
+  been told again; a stream fetched to its end now counts as played.
+- Test sounds played on the AVR at low volume. It was found in standby on
+  the TV input at -29.5 dB and was put back to that.
+
+Not tested by hand: the new daemon paths (UPnP device in the tray and
+settings list, SSDP watcher, volume row in the settings page, agents
+through the group). No other UPnP renderer and no Cast device other than
+the Nest Hub has been tried. Never tested: a group with a busy member on
+real devices (the stand-in test covers it), a firewall blocking the audio
+port.
+
+Size gate: 24,886,448 B (23.73 MiB) of 25 MiB, `NEEDED` clean. That is
+61,440 B above the previous commit and 220,672 B above the build before
+Cast. By symbol: UPnP control and SSDP search about 28 KB, the rest in the
+playback worker (two kinds of device, the group route, volume) and the Cast
+device code. Boxing `Renderer::describe` and dropping a `HashMap` saved
+2,944 B of an earlier 64,384 B. Gates: fmt, clippy, 2,196 tests.
+
+**Later the same day.** The user confirmed by ear that the group sounds
+better through the new build. Agents kept the old behaviour until they were
+restarted: each `fono mcp serve` process plays speech itself, with the
+build it was started from. Then, on request: the volume choices are *the
+speaker's own*, 30 %, 50 % and 70 % in both the settings page and a new
+*Speak on* → *Volume* submenu in the tray (`TrayAction::SetSpeakOnVolume`),
+and the tray's *Edit config* entry is gone (`TrayAction::OpenConfig`,
+`open_path`). Size gate 24,886,704 B.
+
+**Satellite.** The ESPHome voice satellite is online: "Pulica", ESP32-S3,
+ESPHome 2026.9.1, 192.168.0.138:6053. Its API is encrypted and answers the
+Noise hello with its name and MAC. The key is not on this computer; nothing
+is built yet.
+
+**Remote web client.** Not built. Only the message types exist
+(`fono-net-codec/src/fono.rs`); there is no server for them and no browser
+page with a microphone.
+
+## 2026-12-05 — Speaker groups play in every room
+
+Reported after the first try with the new daemon: with "Home group" chosen,
+one utterance played on this computer and the next only in the kitchen.
+
+- Cause of "only the kitchen", reproduced: through a group's own address
+  only the leader plays WAV. The other member loads the player (app
+  `705D30C6`) and stays silent, with a chunked stream and with a plain WAV
+  file alike; an MP3 file plays on both, about 1.5 s late on the follower.
+- Fix (`crates/fono-net/src/cast/playback.rs`, ADR 0044 item 10): a session
+  now holds several devices. Fono casts to each member of the group, all
+  prepared at once, one HTTP port for all; the audio is held until every
+  member has asked for it (2 s at most) so the rooms start together.
+  `[tts.speak_on].members` carries the addresses; the daemon resolves them
+  from the group's multizone status and mDNS when the group is chosen, 5 s
+  after start, and every 5 minutes (`cast_group_members`,
+  `follow_network_speaker` in `daemon.rs`).
+- Live on the real Hubs with `fono speak stream`: Kitchen and Office both
+  played the whole sentence, "playing" reports 61 ms apart, 3.4 s from
+  request to sound with both receivers cold.
+- Cause of the utterance that played locally: not found. The daemon logged
+  the reason only to its terminal. A fallback after a fault now also shows a
+  desktop notification with the reason.
+- The group itself reports two members, Kitchen display and Office display.
+  Master bedroom and Garage are not in its member list; that is on the
+  Google Home side.
+- The receiver is now also closed 30 s after a failed attempt (it used to be
+  left on screen).
+
+Not tested by hand: the daemon paths for groups (choosing the group in the
+tray, the member refresh, an agent speaking through the group) because the
+running daemon is still the previous build.
+
+### Where the Cast size went, and what came back
+
+Compared symbol by symbol against the build before Cast (unstripped
+`release-slim` of both). With group support the binary was 205,184 B larger:
+about 84 KB the Cast module (async state machines for the worker, the
+connection and the HTTP stream), 45 KB daemon code around it (tray choice,
+spoken confirmation, group members, address following), 16 KB serialization
+of `[tts.speak_on]` for TOML, JSON and IPC, the rest spread over the MCP
+server, discovery and tray. No dependency code was added: `rustls` grew by
+3 KB.
+
+Trimmed 45,952 B without changing behaviour:
+
+- `apply_pref_via_tray` boxes its closure, so its body exists once and not
+  once per tray preference (79 symbols and 21 KB before).
+- The "Speak on" list is ordered with a hand-written insertion sort; the
+  standard sort added 7 KB for that one element type.
+- A small hand-written join replaces `futures::future::join_all`, and the
+  Cast connection is built from a boxed stream, not once per stream type.
+
+Size gate: 24,825,008 B (23.67 MiB) of 25 MiB, `NEEDED` clean. That is
+159,232 B above the build before Cast, groups included.
+
+Tried and dropped: `opt-level = "z"` for `fono-net` alone saved 13,696 B,
+too little for an exception to ADR 0022. Not tried: `"z"` for the `fono`
+binary crate (1.5 MB of code, so possibly 100 KB or more), which is a wider
+change and needs a decision.
+
+## 2026-12-05 — Speak through Google Nest Hubs and Cast speakers
+
+Fono can play its voice on a Cast device instead of this computer
+(`[tts.speak_on]`, ADR 0044, `docs/network-speakers.md`).
+
+- `crates/fono-net/src/cast/`: Cast sender with no Cast library. TLS socket
+  (certificate not verified, see the ADR), hand-encoded protobuf
+  (`fono-net-codec::protobuf`), Google's Default Media Receiver, speech
+  served as a WAV stream from a short-lived HTTP port.
+- `AudioPlayback::with_worker` (`fono-audio`) lets the Cast worker serve the
+  same handle the local device uses, so `fono.speak`, `fono.listen` prompts,
+  `fono.confirm`, `fono.summarize`, `fono speak stream` and assistant replies
+  follow the setting. A full-duplex live conversation stays on this computer.
+- Discovery now also browses `_googlecast._tcp` and `_esphomelib._tcp`;
+  `fono discover` lists both. ESPHome devices are listed only: nothing talks
+  to them yet.
+- Choosing the device: tray "Speak on" submenu (says a line on the new
+  device), and a "Speak on" picker under Voice in the settings page. An MCP
+  server asks the daemon for the current choice before each utterance
+  (`Request::SpeakOn`), so a change applies without restarting the agent.
+- If the device is busy, unreachable or does not fetch the audio, the speech
+  plays on this computer.
+
+Measured on a Google Nest Hub over Wi-Fi with the Gemini voice: connect
+30 ms; request to "playing" about 0.2 s with the receiver loaded, 1.4 to
+2.8 s without. The Hub buffers about 240 KB before it starts a stream that is
+still arriving, so speech is sent at 96 kHz stereo (0.6 s of buffer, not 5 s).
+
+Size gate: 24,843,184 B (23.69 MiB) of 25 MiB, `NEEDED` clean, up 177,408 B.
+No new crate; `tokio-rustls` and `getrandom` are new direct edges of
+`fono-net`.
+
+Tested: unit and integration tests against a stand-in receiver
+(`crates/fono-net/tests/cast_speaker.rs`); `fono speak stream` through a real
+Nest Hub; discovery against the real LAN (4 Hubs, 1 group, 7 ESPHome
+devices). Not tested by hand, because that needs the new daemon running in
+place of the installed one: the tray menu, the settings-page picker in the running page (`app.js` was
+parsed and the picker rendered on its own in headless Chromium), the
+confirmation line, assistant replies through a Hub, the daemon's answer to
+`Request::SpeakOn`, and following a device to a new address. Not tested at
+all: speaker groups, Cast devices other than the Nest Hub, a firewall that
+blocks the audio port.
+
+Not built yet: the ESPHome voice satellite (microphone and speaker over the
+ESPHome native API), and a Fono receiver app for captions and touch buttons
+on the Hub screen. A Hub's own microphones cannot be used: Cast apps have no
+access to them.
 
 ## 2026-12-05 — LLM server fixes for a coding agent on the network
 

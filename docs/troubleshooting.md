@@ -525,12 +525,6 @@ The reply is still complete and audible — only the visual cue is
 early. There's a `TODO` marker in `fono::assistant::run_assistant_turn`
 where the drain wait will land.
 
-## "Edit config" tray entry opens Dolphin / a file manager
-
-`xdg-open` defaults vary by distro. There is no in-app override today; edit
-`~/.config/fono/config.toml` directly, or change the system default for
-`text/plain` via `xdg-mime default <editor>.desktop text/plain`.
-
 ## Wake word doesn't trigger
 
 Run `fono doctor` — it shows whether the wake word is enabled, which

@@ -240,14 +240,27 @@ fn peer_from_info(kind: PeerKind, info: &ServiceInfo) -> Option<DiscoveredPeer> 
     let auth_required = info.get_property_val_str(KEY_AUTH).and_then(parse_auth).unwrap_or(false);
     let path = info.get_property_val_str(KEY_PATH).filter(|s| !s.is_empty()).map(str::to_owned);
     // Friendly instance name = fullname minus its `.<service-type>` tail.
-    let name = info
+    let instance = info
         .get_fullname()
         .strip_suffix(&format!(".{}", info.get_type()))
         .map_or_else(|| fullname.clone(), str::to_owned);
+    let txt = |key: &str| info.get_property_val_str(key).filter(|s| !s.is_empty());
+    // Cast and ESPHome devices carry the name the user chose in a TXT key;
+    // their instance names are ids (`Google-Nest-Hub-6474ac…`).
+    let (name, device_id, model) = match kind {
+        PeerKind::Cast => (txt("fn"), txt("id"), txt("md").map(str::to_owned)),
+        PeerKind::Esphome => (txt("friendly_name"), txt("mac"), txt("board").map(str::to_owned)),
+        PeerKind::Wyoming | PeerKind::Fono | PeerKind::Ollama | PeerKind::Upnp => {
+            (None, None, model)
+        }
+    };
+    let name = name.map_or(instance, str::to_owned);
+    let device_id = device_id.map(str::to_owned);
     Some(DiscoveredPeer {
         kind,
         fullname,
         name,
+        device_id,
         hostname,
         address,
         port,

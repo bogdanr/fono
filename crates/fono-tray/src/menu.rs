@@ -23,6 +23,14 @@ use crate::{
 /// device); the shared builder truncates longer device lists.
 pub const MIC_SLOTS: usize = 8;
 
+/// Most network speakers listed under "Speak on". A home with more than
+/// this many Cast devices sees the first ones by name.
+pub const SPEAK_ON_SLOTS: usize = 16;
+
+/// The volumes offered for speech on a network speaker, in percent. The
+/// settings page offers the same ones.
+pub const SPEAK_ON_VOLUMES: [u8; 3] = [30, 50, 70];
+
 /// Voice settings offered per coding agent, in the order
 /// `TrayAction::SetAgentVoice` indexes them: a short name for the submenu
 /// title and the full row text.
@@ -313,6 +321,36 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
         items.push(MenuNode::menu("Microphone", mic_items));
     }
 
+    // "Speak on" submenu — only when a network speaker is known.
+    if !t.prefs.speak_on_choices.is_empty() {
+        let row = |idx: usize, name: &str| {
+            let prefix = if usize::from(t.prefs.speak_on) == idx { "● " } else { "  " };
+            MenuNode::item(
+                format!("{prefix}{}", truncate_label(name, 60)),
+                TrayAction::SetSpeakOn(u8::try_from(idx).unwrap_or(u8::MAX)),
+            )
+        };
+        let mut speaker_items = vec![row(0, "This computer"), MenuNode::Separator];
+        for (i, name) in t.prefs.speak_on_choices.iter().take(SPEAK_ON_SLOTS).enumerate() {
+            speaker_items.push(row(i + 1, name));
+        }
+        // The volume applies to a network speaker only.
+        if t.prefs.speak_on != 0 {
+            let volume = t.prefs.speak_on_volume;
+            let level = |percent: u8, name: String| {
+                let prefix = if volume == percent { "● " } else { "  " };
+                MenuNode::item(format!("{prefix}{name}"), TrayAction::SetSpeakOnVolume(percent))
+            };
+            let mut levels = vec![level(0, "The speaker\u{2019}s own".into())];
+            levels.extend(SPEAK_ON_VOLUMES.iter().map(|v| level(*v, format!("{v}%"))));
+            let current =
+                if volume == 0 { "the speaker\u{2019}s own".into() } else { format!("{volume}%") };
+            speaker_items.push(MenuNode::Separator);
+            speaker_items.push(MenuNode::menu(format!("Volume: {current}"), levels));
+        }
+        items.push(MenuNode::menu("Speak on", speaker_items));
+    }
+
     // Preferences submenu — quick toggles + radio groups.
     items.push(preferences_submenu(t.prefs));
 
@@ -363,7 +401,6 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
 
     items.push(MenuNode::item("Connect a service…", TrayAction::OpenWelcome));
     items.push(MenuNode::item("Settings…", TrayAction::OpenSettingsWeb));
-    items.push(MenuNode::item("Edit config", TrayAction::OpenConfig));
     items.push(MenuNode::Separator);
     items.push(MenuNode::item("Quit", TrayAction::Quit));
 
@@ -496,7 +533,7 @@ fn preferences_submenu(p: &PreferencesSnapshot) -> MenuNode {
     }
     // Tail hint for users who want a language outside the shortlist.
     language_items.push(MenuNode::Separator);
-    language_items.push(MenuNode::info("(more languages — see Edit config)"));
+    language_items.push(MenuNode::info("(more languages — see Settings…)"));
     items.push(MenuNode::menu(format!("Language: {language_label}"), language_items));
 
     MenuNode::menu("Preferences", items)
@@ -676,7 +713,6 @@ mod tests {
                 "Update to v9.9.9",
                 "Connect a service…",
                 "Settings…",
-                "Edit config",
                 "---",
                 "Quit",
             ]
@@ -801,6 +837,62 @@ mod tests {
         // No mic submenu when the device list is empty; no update rows.
         assert!(!out.contains("> Microphone\n"));
         assert!(!out.contains("Update"));
+        // No network speaker known: nothing to choose between.
+        assert!(!out.contains("Speak on"));
+
+        let prefs = PreferencesSnapshot {
+            speak_on_choices: vec!["Kitchen display".into(), "Office display".into()],
+            speak_on: 2,
+            ..PreferencesSnapshot::default()
+        };
+        let tree = build(&MenuInputs { prefs: &prefs, ..inputs });
+        let speak_on = tree
+            .iter()
+            .find_map(|node| match node {
+                MenuNode::Menu { label, children } if label == "Speak on" => Some(children),
+                _ => None,
+            })
+            .expect("Speak on submenu");
+        let item = |label: &str, idx| MenuNode::Item {
+            label: label.into(),
+            action: Some(TrayAction::SetSpeakOn(idx)),
+        };
+        let level = |label: &str, percent| MenuNode::Item {
+            label: label.into(),
+            action: Some(TrayAction::SetSpeakOnVolume(percent)),
+        };
+        assert_eq!(
+            speak_on,
+            &vec![
+                item("  This computer", 0),
+                MenuNode::Separator,
+                item("  Kitchen display", 1),
+                item("● Office display", 2),
+                MenuNode::Separator,
+                MenuNode::menu(
+                    "Volume: the speaker\u{2019}s own",
+                    vec![
+                        level("● The speaker\u{2019}s own", 0),
+                        level("  30%", 30),
+                        level("  50%", 50),
+                        level("  70%", 70),
+                    ]
+                ),
+            ]
+        );
+
+        // A volume set by hand shows in the title; no row is marked.
+        let prefs = PreferencesSnapshot { speak_on_volume: 40, ..prefs };
+        let mut out = String::new();
+        render(&build(&MenuInputs { prefs: &prefs, ..inputs }), 0, &mut out);
+        assert!(out.contains("> Volume: 40%\n"), "{out}");
+        assert!(!out.contains("● 30%") && !out.contains("● The speaker"));
+
+        // On this computer there is no volume to choose.
+        let prefs = PreferencesSnapshot { speak_on: 0, ..prefs };
+        let mut out = String::new();
+        render(&build(&MenuInputs { prefs: &prefs, ..inputs }), 0, &mut out);
+        assert!(out.contains("Speak on") && !out.contains("Volume:"));
     }
 
     #[test]

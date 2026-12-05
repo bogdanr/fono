@@ -17,7 +17,7 @@ workspace = true
 # single passive multicast listener) and pairs with the server so the
 # default build is what an end-user wants. Slim / cloud-only builds
 # drop both via `default-features = false`.
-default = ["wyoming-server", "discovery", "llm-server", "web-settings"]
+default = ["wyoming-server", "discovery", "llm-server", "web-settings", "network-speakers"]
 # Wyoming protocol server — accept LAN peers and drive an existing
 # `Arc<dyn SpeechToText>` (whisper-rs, cloud, …).
 wyoming-server = []
@@ -35,6 +35,13 @@ llm-server = ["dep:fono-assistant", "dep:hyper", "dep:hyper-util", "dep:http-bod
 # already in the graph, so this feature adds no new dependency. The
 # embedded HTML/CSS/JS assets are a few tens of KB of `include_str!`.
 web-settings = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:bytes"]
+# Speak through network speakers: Google Cast devices (Nest Hubs, Nest
+# speakers, groups) and UPnP media renderers. Fono is the Cast sender: a
+# TLS socket to the device plus a short-lived HTTP port the device fetches
+# the speech from. UPnP is plain HTTP written out by hand. `tokio-rustls`
+# (and the `rustls` it re-exports) and `getrandom` are already linked
+# through reqwest, so this feature adds no new crate.
+network-speakers = ["dep:tokio-rustls", "dep:getrandom"]
 # Future slices wire these on:
 #   wyoming-client = []   # superseded by `fono-stt::wyoming` (Slice 2)
 #   fono-server   = []    # Fono-native server, Slice 6
@@ -81,6 +88,11 @@ bytes = { workspace = true, optional = true }
 # in the dependency graph (fono-assistant / fono-stt use it), so this edge
 # is net-zero on shipped binary size (AGENTS size rule).
 reqwest = { workspace = true, optional = true }
+# TLS client for the Cast connection, and the random token in the audio
+# URL. Both already in the dependency graph (reqwest's TLS stack; dirs-sys
+# and others), so these edges are net-zero on shipped binary size.
+tokio-rustls = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
 # Hashes the served model's name into the digest `/api/tags` and `/api/show`
 # report when there are no weights on disk. Already in the dependency graph
 # (fono-core, fono-assistant, …), so this edge is net-zero on shipped binary

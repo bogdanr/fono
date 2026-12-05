@@ -189,6 +189,31 @@ function sel(path, opts, dflt, rr) {
     + opts.map((o) => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('')
     + '</select>';
 }
+// "Speak on" picker: this computer, or a network speaker from /api/meta.
+// The value is an object in the config (`[tts.speak_on]`), or absent for
+// this computer, so it has its own change handler instead of data-bind.
+function speakOnChoices() { return (meta && meta.speak_on) || []; }
+function sameSpeaker(a, b) { return a.id && b.id ? a.id === b.id : a.name === b.name; }
+function speakOnSel() {
+  const cur = get(cfg, 'tts.speak_on');
+  const idx = cur ? speakOnChoices().findIndex((c) => sameSpeaker(c, cur)) : -1;
+  return '<select class="select" data-speak-on>'
+    + '<option value="-1"' + (idx < 0 ? ' selected' : '') + '>This computer</option>'
+    + speakOnChoices().map((c, i) => '<option value="' + i + '"' + (i === idx ? ' selected' : '') + '>' + esc(c.label) + '</option>').join('')
+    + '</select>';
+}
+// Volume on the network speaker while Fono speaks (`tts.speak_on_volume`,
+// a percentage); absent leaves the speaker's own volume alone.
+function speakOnVolumeSel() {
+  const cur = get(cfg, 'tts.speak_on_volume');
+  // The tray offers the same three; a value set by hand is listed too.
+  const steps = [30, 50, 70];
+  if (cur && !steps.includes(cur)) steps.push(cur);
+  return '<select class="select" data-speak-on-volume>'
+    + '<option value=""' + (cur ? '' : ' selected') + '>The speaker\u2019s own</option>'
+    + steps.sort((a, b) => a - b).map((v) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + v + '%</option>').join('')
+    + '</select>';
+}
 function tags(path, ph) {
   const items = gv(path, []) || [];
   return '<div class="tags" data-tags="' + path + '">'
@@ -820,8 +845,11 @@ const FONO_SECTIONS = [
           + row('Test', 'Plays through your browser.', ttsTestBox('wyoming'));
       }
       const dev = s === 'none' ? '' : row('Output device', 'Empty = system default (daemon-side playback only).', txt('tts.output_device', { w: 200, ph: 'System default' }));
+      const speakOn = s === 'none' || !speakOnChoices().length ? ''
+        : row('Speak on', 'Play Fono\u2019s voice on a Google Nest, Cast or UPnP speaker. If it is busy or unreachable, Fono speaks on this computer.', speakOnSel())
+          + (get(cfg, 'tts.speak_on') ? row('Volume there', 'While Fono speaks. Afterwards the speaker gets its own volume back.', speakOnVolumeSel()) : '');
       return row('Backend', 'Text-to-speech for assistant replies.',
-        seg('tts', [['none', 'None'], ['local', 'Local'], ['cloud', 'Cloud'], ['wyoming', 'Network']], s)) + panel + dev;
+        seg('tts', [['none', 'None'], ['local', 'Local'], ['cloud', 'Cloud'], ['wyoming', 'Network']], s)) + panel + dev + speakOn;
     },
   },
   {
@@ -2043,6 +2071,20 @@ document.addEventListener('change', (e) => {
   }
   if (el.dataset && el.dataset.vocabTo !== undefined) {
     vocab.vocabulary[+el.dataset.vocabTo].to = el.value.trim();
+    afterChange(el);
+    return;
+  }
+  if (el.dataset && el.dataset.speakOn !== undefined) {
+    const c = speakOnChoices()[+el.value];
+    // `members` (a speaker group's devices) is filled in by the daemon.
+    if (c) set(cfg, 'tts.speak_on', { kind: c.kind, name: c.name, id: c.id, address: c.address, members: c.members || [] });
+    else if (cfg.tts) delete cfg.tts.speak_on;
+    afterChange(el, sectionOf(el));
+    return;
+  }
+  if (el.dataset && el.dataset.speakOnVolume !== undefined) {
+    if (el.value) set(cfg, 'tts.speak_on_volume', +el.value);
+    else if (cfg.tts) delete cfg.tts.speak_on_volume;
     afterChange(el);
     return;
   }

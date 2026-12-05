@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use fono_audio::{
-    trim_for_stt, AudioCapture, AudioPlayback, CaptureConfig, EnvelopeConfig, EnvelopeFollower,
-    RecordingBuffer, SilenceEvent, SilenceWatch, SilenceWatchConfig,
+    trim_for_stt, AudioCapture, CaptureConfig, EnvelopeConfig, EnvelopeFollower, RecordingBuffer,
+    SilenceEvent, SilenceWatch, SilenceWatchConfig,
 };
 use fono_core::{config::Config, Secrets};
 use fono_ipc::{McpPhase, Request, Response};
@@ -541,6 +541,37 @@ pub fn resolve_program_voice(
     })
 }
 
+/// The network speaker to talk through, or `None` for this computer.
+///
+/// The daemon is asked first: it reads the config as it is now, while `cfg`
+/// is the copy this process started with, which for a coding agent's MCP
+/// server may be hours old. Without a daemon, `cfg` decides.
+async fn current_speak_on(
+    cfg: &Config,
+    daemon_ipc_candidates: &[std::path::PathBuf],
+) -> (Option<fono_core::config::NetworkSpeaker>, Option<u8>) {
+    use fono_core::config::{NetworkSpeaker, NetworkSpeakerKind};
+    if !daemon_ipc_candidates.is_empty() {
+        let ask = fono_ipc::request_any(daemon_ipc_candidates, &fono_ipc::Request::SpeakOn);
+        if let Ok(Ok(fono_ipc::Response::SpeakOn(speaker))) =
+            tokio::time::timeout(Duration::from_millis(300), ask).await
+        {
+            let volume = speaker.as_ref().and_then(|s| s.volume);
+            let speaker = speaker.and_then(|s| {
+                Some(NetworkSpeaker {
+                    kind: NetworkSpeakerKind::parse(&s.kind)?,
+                    name: s.name,
+                    id: s.id,
+                    address: s.address,
+                    members: s.members,
+                })
+            });
+            return (speaker, volume);
+        }
+    }
+    (cfg.tts.speak_on.clone(), cfg.tts.speak_on_volume)
+}
+
 /// Wall-clock breakdown of a single [`speak_text`] call, in
 /// milliseconds. Surfaced so callers can log how long synthesis vs
 /// playback took without re-instrumenting the path. Both are
@@ -588,7 +619,9 @@ pub async fn speak_text(
 
     let device =
         if cfg.tts.output_device.is_empty() { None } else { Some(cfg.tts.output_device.as_str()) };
-    let playback = AudioPlayback::new(device).context("audio device open failed")?;
+    let (speaker, volume) = current_speak_on(cfg, daemon_ipc_candidates).await;
+    let playback = fono_net::network_speaker::open_playback(speaker.as_ref(), volume, device)
+        .context("audio device open failed")?;
 
     // Streaming-capable cloud backends: pull PCM chunks and play them gaplessly
     // as they arrive, cutting time-to-first-audio. Local and batch backends fall

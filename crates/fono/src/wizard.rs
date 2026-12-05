@@ -160,6 +160,7 @@ pub async fn run(paths: &Paths) -> Result<()> {
         Ok(
             fono_ipc::Response::Ok
             | fono_ipc::Response::Discovered(_)
+            | fono_ipc::Response::SpeakOn(_)
             | fono_ipc::Response::McpListenCancelled
             | fono_ipc::Response::McpFloorBusy,
         ) => {

@@ -8,6 +8,15 @@
 #[cfg(feature = "discovery")]
 pub mod discovery;
 
+#[cfg(feature = "network-speakers")]
+pub mod cast;
+
+#[cfg(feature = "network-speakers")]
+pub mod network_speaker;
+
+#[cfg(feature = "network-speakers")]
+pub mod upnp;
+
 #[cfg(any(feature = "llm-server", feature = "web-settings", feature = "wyoming-server"))]
 pub mod auth;
 

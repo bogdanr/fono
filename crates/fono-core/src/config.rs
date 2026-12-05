@@ -654,6 +654,64 @@ pub struct Tts {
     /// the curated palette, so this never blocks speech.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub voice_discovery: bool,
+    /// `[tts.speak_on]` — a network speaker Fono talks through instead of
+    /// this computer's audio output. Absent = this computer. Written by the
+    /// tray's "Speak on" menu. (Not `[speaker]`, which is about recognising
+    /// who is talking.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speak_on: Option<NetworkSpeaker>,
+    /// Volume on the network speaker while Fono speaks, in percent. The
+    /// speaker gets its own volume back afterwards. Unset leaves the
+    /// speaker's volume alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speak_on_volume: Option<u8>,
+}
+
+/// A network speaker chosen as the place Fono speaks.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NetworkSpeaker {
+    pub kind: NetworkSpeakerKind,
+    /// The name the user gave the device, as menus show it.
+    pub name: String,
+    /// The device's own id from its mDNS announcement. The daemon uses it to
+    /// follow the device to a new address.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// Where the device was last found: `host:port` for Cast, the URL of
+    /// the device description for UPnP.
+    pub address: String,
+    /// For a Cast speaker group: the `host:port` of each member. Fono looks
+    /// at the members before it starts the group, and speaks on them one by
+    /// one when the group cannot be used. The daemon keeps this list in step
+    /// with what the group reports. Empty for a single device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
+}
+
+/// The protocol a network speaker is reached with.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NetworkSpeakerKind {
+    /// Google Cast: Nest Hubs, Nest speakers, Chromecasts, speaker groups.
+    Cast,
+    /// UPnP media renderers (DLNA): AV receivers, network speakers, TVs.
+    Upnp,
+}
+
+impl NetworkSpeakerKind {
+    /// The name used in the config file and between Fono's processes.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cast => "cast",
+            Self::Upnp => "upnp",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Cast, Self::Upnp].into_iter().find(|kind| kind.as_str() == name)
+    }
 }
 
 impl Default for Tts {
@@ -666,6 +724,8 @@ impl Default for Tts {
             wyoming: None,
             local: TtsLocal::default(),
             voice_discovery: true,
+            speak_on: None,
+            speak_on_volume: None,
         }
     }
 }

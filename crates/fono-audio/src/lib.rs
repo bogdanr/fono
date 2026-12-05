@@ -38,7 +38,7 @@ pub use capture::{
     AudioCapture, CaptureConfig, CaptureHandle, CaptureStreamHandle, RecordingBuffer,
 };
 pub use envelope::{dbfs_to_rms, rms_to_dbfs, EnvelopeConfig, EnvelopeFollower, EnvelopeSnapshot};
-pub use playback::{AudioPlayback, PlaybackError};
+pub use playback::{AudioPlayback, PlaybackCmd, PlaybackError, PlaybackWorker};
 pub use silence_watch::{SilenceEvent, SilenceState, SilenceWatch, SilenceWatchConfig};
 pub use sink::{LocalPlaybackSink, PcmSink};
 #[cfg(feature = "speaker-onnx")]

@@ -18,7 +18,6 @@
 //! but `fono speak --stream` can also run standalone.
 
 use anyhow::{Context, Result};
-use fono_audio::AudioPlayback;
 use fono_core::{Config, Paths, Secrets};
 use fono_tts::SentenceSplitter;
 use once_cell::sync::Lazy;
@@ -80,7 +79,12 @@ pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> 
         return res;
     }
 
-    let playback = AudioPlayback::new(None).context("opening audio playback device")?;
+    let playback = fono_net::network_speaker::open_playback(
+        cfg.tts.speak_on.as_ref(),
+        cfg.tts.speak_on_volume,
+        None,
+    )
+    .context("opening audio playback device")?;
 
     // Streaming-capable cloud backends play each sentence as a gapless session
     // (first audio before the whole sentence is synthesised); batch/local

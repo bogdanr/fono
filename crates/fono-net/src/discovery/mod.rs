@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! mDNS / DNS-SD autodiscovery for LAN Fono and Wyoming servers.
+//! mDNS / DNS-SD autodiscovery for LAN Fono and Wyoming servers, and for
+//! the speakers Fono can talk through.
+//!
+//! Google Cast devices (`_googlecast._tcp.local.`) and ESPHome devices
+//! (`_esphomelib._tcp.local.`) are watched only; Fono never advertises
+//! those types.
 //!
 //! Two service types are watched and (optionally) advertised:
 //!
@@ -22,6 +27,8 @@ use std::time::{Duration, Instant};
 
 pub mod advertiser;
 pub mod browser;
+#[cfg(feature = "network-speakers")]
+pub mod ssdp;
 pub mod txt;
 
 pub use advertiser::Advertiser;
@@ -39,6 +46,18 @@ pub const FONO_SERVICE_TYPE: &str = "_fono._tcp.local.";
 /// `[server.llm].enabled` so `fono discover` (and Ollama-aware tooling)
 /// can locate the OpenAI/Ollama API. See ADR 0036.
 pub const OLLAMA_SERVICE_TYPE: &str = "_ollama._tcp.local.";
+
+/// Google Cast devices: Nest Hubs, Nest speakers, Chromecasts and speaker
+/// groups. A group is announced by one of its members on its own port.
+pub const CAST_SERVICE_TYPE: &str = "_googlecast._tcp.local.";
+
+/// Devices running ESPHome firmware. The announcement does not say what a
+/// device does; a voice satellite looks the same as a light switch here.
+pub const ESPHOME_SERVICE_TYPE: &str = "_esphomelib._tcp.local.";
+
+/// UPnP media renderers. Not an mDNS service type: these devices are found
+/// with SSDP, by [`ssdp::watch`], and this is the search target.
+pub const UPNP_RENDERER_TYPE: &str = "urn:schemas-upnp-org:device:MediaRenderer:1";
 
 /// Peers older than this are evicted from the registry on every
 /// browser tick. Sized to comfortably exceed several browser
@@ -59,6 +78,12 @@ pub enum PeerKind {
     /// `_ollama._tcp.local.` — an OpenAI/Ollama-compatible local LLM
     /// inference HTTP endpoint (Fono's `[server.llm]`). See ADR 0036.
     Ollama,
+    /// `_googlecast._tcp.local.` — a Google Cast device or speaker group.
+    Cast,
+    /// `_esphomelib._tcp.local.` — a device running ESPHome firmware.
+    Esphome,
+    /// A UPnP media renderer (DLNA), found with SSDP and not mDNS.
+    Upnp,
 }
 
 impl PeerKind {
@@ -69,6 +94,22 @@ impl PeerKind {
             Self::Wyoming => WYOMING_SERVICE_TYPE,
             Self::Fono => FONO_SERVICE_TYPE,
             Self::Ollama => OLLAMA_SERVICE_TYPE,
+            Self::Cast => CAST_SERVICE_TYPE,
+            Self::Esphome => ESPHOME_SERVICE_TYPE,
+            Self::Upnp => UPNP_RENDERER_TYPE,
+        }
+    }
+
+    /// Short lowercase name, as `fono discover` prints it.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Wyoming => "wyoming",
+            Self::Fono => "fono",
+            Self::Ollama => "ollama",
+            Self::Cast => "cast",
+            Self::Esphome => "esphome",
+            Self::Upnp => "upnp",
         }
     }
 
@@ -79,6 +120,8 @@ impl PeerKind {
             WYOMING_SERVICE_TYPE => Some(Self::Wyoming),
             FONO_SERVICE_TYPE => Some(Self::Fono),
             OLLAMA_SERVICE_TYPE => Some(Self::Ollama),
+            CAST_SERVICE_TYPE => Some(Self::Cast),
+            ESPHOME_SERVICE_TYPE => Some(Self::Esphome),
             _ => None,
         }
     }
@@ -93,8 +136,15 @@ pub struct DiscoveredPeer {
     /// mDNS instance fullname (`fono-A._wyoming._tcp.local.`). Used as
     /// the registry key — guaranteed unique per advertiser.
     pub fullname: String,
-    /// Friendly instance name (`fono-A`) — the part before the type.
+    /// Friendly instance name (`fono-A`) — the part before the type. For
+    /// Cast and ESPHome devices, the name the user gave the device
+    /// (`Kitchen display`) when it announces one.
     pub name: String,
+    /// The device's own stable id: the Cast `id`, the ESPHome `mac` or the
+    /// UPnP `uuid:…`. It
+    /// survives an address change, unlike everything else here. `None` for
+    /// the other kinds.
+    pub device_id: Option<String>,
     /// Resolved hostname (typically `<host>.local.`).
     pub hostname: String,
     /// First resolved address; clients connect via `hostname` unless
@@ -119,7 +169,8 @@ pub struct DiscoveredPeer {
     /// bearer; `"none"` (or missing) otherwise.
     pub auth_required: bool,
     /// `path` TXT key — WebSocket path for Fono-native peers
-    /// (e.g. `/fono/v1`). Always `None` for Wyoming.
+    /// (e.g. `/fono/v1`). For a UPnP renderer, the URL of its device
+    /// description. `None` for the other kinds.
     pub path: Option<String>,
     /// Last time we saw a `ServiceResolved` for this fullname. Used
     /// by [`Registry::evict_stale`].
@@ -143,6 +194,7 @@ impl DiscoveredPeer {
             (PeerKind::Fono, _) => format!("Fono server · {host}"),
             (PeerKind::Ollama, Some(model)) => format!("LLM · {host} ({model})"),
             (PeerKind::Ollama, None) => format!("LLM · {host}"),
+            (PeerKind::Cast | PeerKind::Esphome | PeerKind::Upnp, _) => self.name.clone(),
         }
     }
 }

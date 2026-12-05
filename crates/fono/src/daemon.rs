@@ -345,6 +345,10 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
     let discovery = spawn_discovery_if_enabled().await;
     let discovery_registry: Option<fono_net::discovery::Registry> =
         discovery.as_ref().map(|d| d.registry.clone());
+    if let Some(registry) = discovery_registry.clone() {
+        tokio::spawn(fono_net::discovery::ssdp::watch(registry.clone()));
+        tokio::spawn(follow_network_speaker(paths.clone(), orchestrator.clone(), registry));
+    }
 
     // ---------------------------------------------------------------
     // LAN Wyoming server. Off by default;
@@ -716,8 +720,10 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
         // their next session has the voice tools with no setup step.
         let paths_for_agents = paths.clone();
         tokio::task::spawn_blocking(move || announce_new_agents(&paths_for_agents));
-        let preferences_provider: fono_tray::PreferencesProvider =
-            Arc::new(move || preferences_snapshot_from_disk(&config_path_for_prefs));
+        let registry_for_prefs = discovery_registry.clone();
+        let preferences_provider: fono_tray::PreferencesProvider = Arc::new(move || {
+            preferences_snapshot_from_disk(&config_path_for_prefs, registry_for_prefs.as_ref())
+        });
 
         let (t, rx) = fono_tray::spawn(
             "Fono — voice dictation",
@@ -1266,7 +1272,6 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                     }
                     TrayAction::ShowStatus => notify_last_transcription(&paths),
                     TrayAction::PasteHistory(idx) => paste_history_at(&paths, idx).await,
-                    TrayAction::OpenConfig => open_path(&paths.config_file()),
                     TrayAction::UseStt(idx) => {
                         // Box the future so its (Config-holding) stack
                         // frame lives on the heap, keeping the enclosing
@@ -1326,6 +1331,26 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                         // on either menu item resolves to the right
                         // download for this hardware.
                         apply_update_via_tray(Arc::clone(&update_status_tray)).await;
+                    }
+                    TrayAction::SetSpeakOn(idx) => {
+                        Box::pin(set_speak_on_via_tray(
+                            &paths,
+                            orch_for_tray.as_ref(),
+                            discovered_registry_for_dispatch.as_ref(),
+                            idx,
+                        ))
+                        .await;
+                    }
+                    TrayAction::SetSpeakOnVolume(percent) => {
+                        apply_pref_via_tray(
+                            &paths,
+                            orch_for_tray.as_ref(),
+                            "speaker volume",
+                            move |cfg| {
+                                cfg.tts.speak_on_volume = (percent != 0).then_some(percent);
+                            },
+                        )
+                        .await;
                     }
                     TrayAction::SetInputDevice(idx) => {
                         switch_input_device_via_tray(orch_for_tray.as_ref(), idx).await;
@@ -2074,6 +2099,24 @@ async fn handle_client(
             let peers = discovery_registry.as_ref().map(snapshot_discovered).unwrap_or_default();
             Response::Discovered(peers)
         }
+        Request::SpeakOn => {
+            let config_path = paths.config_file();
+            let speaker = tokio::task::spawn_blocking(move || {
+                let tts = fono_core::Config::load(&config_path).ok()?.tts;
+                Some((tts.speak_on?, tts.speak_on_volume))
+            })
+            .await
+            .ok()
+            .flatten();
+            Response::SpeakOn(speaker.map(|(s, volume)| fono_ipc::NetworkSpeaker {
+                kind: s.kind.as_str().into(),
+                name: s.name,
+                id: s.id,
+                address: s.address,
+                members: s.members,
+                volume,
+            }))
+        }
         Request::AssistantHoldPress => match orchestrator.as_ref() {
             Some(o) => match o.on_assistant_hold_press().await {
                 Ok(()) => Response::Ok,
@@ -2379,22 +2422,8 @@ fn notify_recording_failure(err: &anyhow::Error) {
     );
 }
 
-fn open_path(path: &std::path::Path) {
-    let cmd = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(target_os = "windows") {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
-    match std::process::Command::new(cmd).arg(path).spawn() {
-        Ok(_) => info!("opened {} via {cmd}", path.display()),
-        Err(e) => warn!("failed to spawn {cmd} for {}: {e:#}", path.display()),
-    }
-}
-
-/// Open a URL in the default browser. Same launcher fallbacks as
-/// [`open_path`]; `explorer` and `open` both accept URLs. Also used by
+/// Open a URL in the default browser, with the launcher each platform
+/// has: `xdg-open`, `open` or `explorer`. Also used by
 /// `fono config web` (`crate::cli`).
 pub(crate) fn open_url(url: &str) {
     let cmd = if cfg!(target_os = "macos") {
@@ -3008,10 +3037,23 @@ fn reconcile_login_autostart(config_path: &std::path::Path) {
 /// "Preferences" submenu. Returns a default snapshot on read failure
 /// rather than propagating: the tray prefers stale-but-renderable to
 /// no-menu, and a missing config file just means first-run defaults.
-fn preferences_snapshot_from_disk(config_path: &std::path::Path) -> fono_tray::PreferencesSnapshot {
+fn preferences_snapshot_from_disk(
+    config_path: &std::path::Path,
+    registry: Option<&fono_net::discovery::Registry>,
+) -> fono_tray::PreferencesSnapshot {
     let cfg = fono_core::Config::load(config_path).unwrap_or_default();
     let waveform_style = waveform_style_to_idx(cfg.overlay.style);
+    let choices = speak_on_choices(cfg.tts.speak_on.as_ref(), registry);
+    let speak_on = cfg
+        .tts
+        .speak_on
+        .as_ref()
+        .and_then(|chosen| choices.iter().position(|(s, _)| same_network_speaker(s, chosen)))
+        .map_or(0, |i| u8::try_from(i + 1).unwrap_or(0));
     fono_tray::PreferencesSnapshot {
+        speak_on_choices: choices.into_iter().map(|(_, label)| label).collect(),
+        speak_on,
+        speak_on_volume: cfg.tts.speak_on_volume.unwrap_or(0),
         auto_mute_system: cfg.general.auto_mute_system,
         also_copy_to_clipboard: cfg.general.also_copy_to_clipboard,
         startup_autostart: cfg.general.startup_autostart,
@@ -3034,6 +3076,205 @@ fn preferences_snapshot_from_disk(config_path: &std::path::Path) -> fono_tray::P
         auto_stop_silence_ms: cfg.audio.auto_stop_silence_ms,
         waveform_style,
         languages: cfg.general.languages.clone(),
+    }
+}
+
+/// Whether two config entries name the same device: by id when both have
+/// one, else by name.
+fn same_network_speaker(
+    a: &fono_core::config::NetworkSpeaker,
+    b: &fono_core::config::NetworkSpeaker,
+) -> bool {
+    if a.id.is_empty() || b.id.is_empty() {
+        a.name == b.name
+    } else {
+        a.id == b.id
+    }
+}
+
+/// The network speakers the "Speak on" menu offers, each with its menu
+/// label, sorted by name: every Cast device and UPnP renderer found on the
+/// LAN, plus the
+/// chosen speaker when it is not found right now (so the menu still shows
+/// what is selected).
+fn speak_on_choices(
+    chosen: Option<&fono_core::config::NetworkSpeaker>,
+    registry: Option<&fono_net::discovery::Registry>,
+) -> Vec<(fono_core::config::NetworkSpeaker, String)> {
+    use fono_core::config::{NetworkSpeaker, NetworkSpeakerKind};
+    let mut out: Vec<(NetworkSpeaker, String)> = registry
+        .map(fono_net::discovery::Registry::snapshot)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|peer| {
+            let (kind, address) = match peer.kind {
+                fono_net::discovery::PeerKind::Cast => (
+                    NetworkSpeakerKind::Cast,
+                    std::net::SocketAddr::new(peer.address?, peer.port).to_string(),
+                ),
+                fono_net::discovery::PeerKind::Upnp => (NetworkSpeakerKind::Upnp, peer.path?),
+                _ => return None,
+            };
+            let speaker = NetworkSpeaker {
+                kind,
+                name: peer.name.clone(),
+                id: peer.device_id.unwrap_or_default(),
+                address,
+                members: Vec::new(),
+            };
+            Some((speaker, peer.name))
+        })
+        .collect();
+    if let Some(chosen) = chosen {
+        if !out.iter().any(|(s, _)| same_network_speaker(s, chosen)) {
+            out.push((chosen.clone(), format!("{} (not found)", chosen.name)));
+        }
+    }
+    // By name. A hand-written insertion sort: the list is a handful of
+    // entries, and the standard sort would add a copy of itself to the
+    // binary for this element type.
+    for i in 1..out.len() {
+        let mut j = i;
+        while j > 0 && out[j - 1].1.to_lowercase() > out[j].1.to_lowercase() {
+            out.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+    out
+}
+
+/// Apply a "Speak on" choice from the tray: `0` is this computer, `n` the
+/// n-th network speaker. Then say a short line there, so the user hears
+/// where Fono now speaks.
+async fn set_speak_on_via_tray(
+    paths: &fono_core::Paths,
+    orch: Option<&Arc<crate::session::SessionOrchestrator>>,
+    registry: Option<&fono_net::discovery::Registry>,
+    idx: u8,
+) {
+    let config_path = paths.config_file();
+    let chosen = fono_core::Config::load(&config_path).ok().and_then(|cfg| cfg.tts.speak_on);
+    let speaker = if let Some(i) = idx.checked_sub(1) {
+        let Some((speaker, _)) =
+            speak_on_choices(chosen.as_ref(), registry).into_iter().nth(i.into())
+        else {
+            warn!("tray SetSpeakOn({idx}): out of range");
+            return;
+        };
+        Some(speaker)
+    } else {
+        None
+    };
+    let speaker = match (speaker, registry) {
+        (Some(mut speaker), Some(registry)) => {
+            if let Some(members) = cast_group_members(&speaker, registry).await {
+                speaker.members = members;
+            }
+            Some(speaker)
+        }
+        (speaker, _) => speaker,
+    };
+    let place = speaker.as_ref().map_or_else(|| "this computer".to_string(), |s| s.name.clone());
+    apply_pref_via_tray(paths, orch, "speaker", move |cfg| cfg.tts.speak_on = speaker).await;
+
+    let paths = paths.clone();
+    tokio::spawn(async move {
+        let Ok(cfg) = fono_core::Config::load(&paths.config_file()) else { return };
+        if matches!(cfg.tts.backend, fono_core::config::TtsBackend::None) {
+            return;
+        }
+        let secrets = fono_core::Secrets::load(&paths.secrets_file()).unwrap_or_default();
+        let line = format!("Fono now speaks on {place}.");
+        // No daemon sockets: this is the daemon, and `cfg` is fresh.
+        if let Err(e) =
+            fono_mcp_server::voice_io::speak_text(&cfg, &secrets, &line, None, &[]).await
+        {
+            warn!("speaker check on {place} failed: {e:#}");
+        }
+    });
+}
+
+/// The `host:port` of each member of a Cast speaker group, asked from the
+/// group itself and matched to the devices found on the LAN. Empty for a
+/// single device. `None` when the group does not answer, so the caller keeps
+/// what it has.
+async fn cast_group_members(
+    speaker: &fono_core::config::NetworkSpeaker,
+    registry: &fono_net::discovery::Registry,
+) -> Option<Vec<String>> {
+    // A Cast device listens on 8009; a group gets a port of its own on one
+    // of its members.
+    let cast = speaker.kind == fono_core::config::NetworkSpeakerKind::Cast;
+    if !cast || speaker.address.ends_with(":8009") {
+        return Some(Vec::new());
+    }
+    let reported = match fono_net::cast::group_members(speaker.address.parse().ok()?).await {
+        Ok(reported) => reported,
+        Err(e) => {
+            debug!("speaker group {}: cannot list its members: {e:#}", speaker.name);
+            return None;
+        }
+    };
+    let found = speak_on_choices(None, Some(registry));
+    let mut members = Vec::new();
+    for (id, name) in reported {
+        if let Some((device, _)) = found.iter().find(|(device, _)| device.id == id) {
+            members.push(device.address.clone());
+        } else {
+            debug!("speaker group {}: member {name} is not on the network", speaker.name);
+        }
+    }
+    if members.is_empty() {
+        // mDNS has not found the members yet (just started); ask again later.
+        return None;
+    }
+    members.sort();
+    Some(members)
+}
+
+/// Keep `[tts.speak_on]` pointing at the chosen device. A Cast device keeps
+/// its id when DHCP moves it, so when the id shows up at another address the
+/// config follows it. For a speaker group, the member list follows what the
+/// group reports.
+async fn follow_network_speaker(
+    paths: fono_core::Paths,
+    orch: Option<Arc<crate::session::SessionOrchestrator>>,
+    registry: fono_net::discovery::Registry,
+) {
+    /// Ask a group for its members again every this many ticks (5 minutes).
+    const MEMBERS_EVERY: u32 = 10;
+    // The first look waits for mDNS to have found the devices.
+    let first = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut tick = tokio::time::interval_at(first, std::time::Duration::from_secs(30));
+    let mut ticks = 0u32;
+    loop {
+        tick.tick().await;
+        ticks = ticks.wrapping_add(1);
+        let Ok(cfg) = fono_core::Config::load(&paths.config_file()) else { continue };
+        let Some(chosen) = cfg.tts.speak_on else { continue };
+        let mut wanted = chosen.clone();
+        if !chosen.id.is_empty() {
+            let found = speak_on_choices(None, Some(&registry));
+            if let Some((found, _)) = found.into_iter().find(|(s, _)| s.id == chosen.id) {
+                wanted.address = found.address;
+            }
+        }
+        if wanted.members.is_empty() || ticks.is_multiple_of(MEMBERS_EVERY) {
+            if let Some(members) = cast_group_members(&wanted, &registry).await {
+                wanted.members = members;
+            }
+        }
+        if wanted == chosen {
+            continue;
+        }
+        info!("speaker {} is now at {} {:?}", wanted.name, wanted.address, wanted.members);
+        apply_pref_via_tray(&paths, orch.as_ref(), "speaker address", move |cfg| {
+            // Leave it alone if the user chose another speaker meanwhile.
+            if cfg.tts.speak_on.as_ref().is_some_and(|now| same_network_speaker(now, &wanted)) {
+                cfg.tts.speak_on = Some(wanted);
+            }
+        })
+        .await;
     }
 }
 
@@ -3121,14 +3362,27 @@ fn announce_new_agents(paths: &fono_core::Paths) {
 /// receives `&mut Config` and mutates one field; we re-load fresh
 /// from disk inside the spawn_blocking task to avoid clobbering any
 /// concurrent `fono use ...` write.
-async fn apply_pref_via_tray<F>(
+///
+/// The closure is boxed here so the body below exists once in the binary,
+/// not once per preference.
+fn apply_pref_via_tray<'a, F>(
+    paths: &'a fono_core::Paths,
+    orch: Option<&'a Arc<crate::session::SessionOrchestrator>>,
+    field: &'static str,
+    mutate: F,
+) -> impl std::future::Future<Output = ()> + Send + 'a
+where
+    F: FnOnce(&mut fono_core::Config) + Send + 'static,
+{
+    apply_pref(paths, orch, field, Box::new(mutate))
+}
+
+async fn apply_pref(
     paths: &fono_core::Paths,
     orch: Option<&Arc<crate::session::SessionOrchestrator>>,
     field: &'static str,
-    mutate: F,
-) where
-    F: FnOnce(&mut fono_core::Config) + Send + 'static,
-{
+    mutate: Box<dyn FnOnce(&mut fono_core::Config) + Send>,
+) {
     let config_path = paths.config_file();
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
         let mut cfg = fono_core::Config::load(&config_path)?;
@@ -4546,7 +4800,12 @@ fn web_settings_hooks(
     let list_utterances = list_utterances_hook(paths);
     let delete_utterance = delete_utterance_hook(paths);
     let speak = speech_hook(config_path.clone(), secrets_path.clone(), paths.voices_dir());
-    let meta = meta_hook(config_path, secrets_path, paths.polish_models_dir());
+    let meta = meta_hook(
+        config_path,
+        secrets_path,
+        paths.polish_models_dir(),
+        wyoming_ctl.registry.clone(),
+    );
     let doctor = doctor_hook(paths, orchestrator);
     let prompt_cache = prompt_cache_hook(orchestrator);
     let (list_tools, set_tool_enabled, discover_tools, edit_shortcut) =
@@ -5414,6 +5673,7 @@ fn meta_hook(
     config_path: std::path::PathBuf,
     secrets_path: std::path::PathBuf,
     llm_models_dir: std::path::PathBuf,
+    registry: Option<fono_net::discovery::Registry>,
 ) -> fono_net::web_settings::MetaFn {
     Arc::new(move || {
         use fono_core::providers as p;
@@ -5460,6 +5720,15 @@ fn meta_hook(
             },
             "tts_local": tts_local_meta(),
             "tts_cloud": tts_cloud_meta(&secrets),
+            // Network speakers for the "Speak on" picker; `label` is the
+            // menu text, the rest is what goes into `[tts.speak_on]`.
+            "speak_on": speak_on_choices(cfg.tts.speak_on.as_ref(), registry.as_ref())
+                .into_iter()
+                .map(|(s, label)| serde_json::json!({
+                    "kind": s.kind.as_str(), "name": s.name, "id": s.id, "address": s.address,
+                    "members": s.members, "label": label,
+                }))
+                .collect::<Vec<_>>(),
             "llm_local": llm_local_meta(&llm_models_dir),
             "defaults": {
                 "polish_prompt_main": fono_core::config::default_prompt_main(),
@@ -6398,6 +6667,7 @@ fn local_llm_peer(
         .to_string();
     DiscoveredPeer {
         kind: PeerKind::Ollama,
+        device_id: None,
         fullname: fullname.to_string(),
         name,
         hostname,
@@ -6445,7 +6715,11 @@ async fn spawn_discovery_if_enabled() -> Option<DiscoveryRuntime> {
         // Fono-native discovery is reserved for the future WebSocket protocol;
         // until that server is implemented, only browse Wyoming to avoid
         // duplicate mDNS query churn and duplicate verbose logs.
-        match b.start(&[fono_net::discovery::PeerKind::Wyoming]) {
+        match b.start(&[
+            fono_net::discovery::PeerKind::Wyoming,
+            fono_net::discovery::PeerKind::Cast,
+            fono_net::discovery::PeerKind::Esphome,
+        ]) {
             Ok(handle) => {
                 info!("mDNS browser started");
                 Some(handle)
@@ -6544,6 +6818,7 @@ fn local_wyoming_peer(
         .to_string();
     DiscoveredPeer {
         kind: PeerKind::Wyoming,
+        device_id: None,
         fullname: fullname.to_string(),
         name,
         hostname,
@@ -6575,11 +6850,8 @@ fn snapshot_discovered(registry: &fono_net::discovery::Registry) -> Vec<fono_ipc
         .snapshot()
         .into_iter()
         .map(|p| fono_ipc::DiscoveredPeer {
-            kind: match p.kind {
-                fono_net::discovery::PeerKind::Wyoming => "wyoming".into(),
-                fono_net::discovery::PeerKind::Fono => "fono".into(),
-                fono_net::discovery::PeerKind::Ollama => "ollama".into(),
-            },
+            kind: p.kind.label().into(),
+            device_id: p.device_id,
             fullname: p.fullname,
             name: p.name,
             hostname: p.hostname.trim_end_matches('.').to_string(),
@@ -6886,6 +7158,7 @@ mod tests {
         fn peer(fullname: &str, host: &str) -> DiscoveredPeer {
             DiscoveredPeer {
                 kind: PeerKind::Wyoming,
+                device_id: None,
                 fullname: fullname.into(),
                 name: fullname
                     .strip_suffix(fono_net::discovery::WYOMING_SERVICE_TYPE)

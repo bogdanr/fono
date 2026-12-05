@@ -1635,6 +1635,7 @@ dependencies = [
  "fono-core",
  "fono-inject",
  "fono-ipc",
+ "fono-net",
  "fono-overlay",
  "fono-polish",
  "fono-stt",
@@ -1663,6 +1664,7 @@ dependencies = [
  "fono-stt",
  "fono-tts",
  "futures",
+ "getrandom 0.2.17",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -1674,6 +1676,7 @@ dependencies = [
  "sha2",
  "thiserror 1.0.69",
  "tokio",
+ "tokio-rustls",
  "tracing",
 ]
 

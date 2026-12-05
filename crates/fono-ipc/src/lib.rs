@@ -161,6 +161,11 @@ pub enum Request {
     /// confirm paths — the persistent connection guarantees the tray
     /// is always cleaned up even when the MCP server crashes.
     McpActivityHold { phase: McpPhase },
+    /// Ask where Fono speaks right now. A coding agent's MCP server keeps
+    /// the config it started with, so it asks before each utterance and the
+    /// tray's "Speak on" choice applies without restarting the agent.
+    /// Answered with [`Response::SpeakOn`].
+    SpeakOn,
 }
 
 /// Sub-state of an MCP voice interaction. Logged on the daemon side
@@ -184,11 +189,15 @@ pub enum McpPhase {
 /// types.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DiscoveredPeer {
-    /// `"wyoming"` | `"fono"`.
+    /// `"wyoming"` | `"fono"` | `"ollama"` | `"cast"` | `"esphome"` | `"upnp"`.
     pub kind: String,
+    /// The device's own stable id (Cast `id`, ESPHome `mac`), when it has
+    /// one.
+    pub device_id: Option<String>,
     /// mDNS instance fullname (e.g. `fono-A._wyoming._tcp.local.`).
     pub fullname: String,
-    /// Friendly instance name (the part before the service type).
+    /// Friendly instance name (the part before the service type), or the
+    /// name the user gave a Cast or ESPHome device.
     pub name: String,
     /// Resolved hostname (typically `<host>.local.`, trailing dot
     /// stripped before serialisation).
@@ -231,6 +240,24 @@ pub enum Response {
     /// Answer to a skippable [`Request::McpSpeakAcquire`] when another
     /// agent session has the floor: nothing should be spoken.
     McpFloorBusy,
+    /// Reply to [`Request::SpeakOn`]: the network speaker to talk through,
+    /// or `None` for this computer.
+    SpeakOn(Option<NetworkSpeaker>),
+}
+
+/// A network speaker, as `[tts.speak_on]` in the config describes it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NetworkSpeaker {
+    /// `"cast"` | `"upnp"`.
+    pub kind: String,
+    pub name: String,
+    pub id: String,
+    /// `host:port`, or the device description URL for UPnP.
+    pub address: String,
+    /// `host:port` of each member of a speaker group; empty otherwise.
+    pub members: Vec<String>,
+    /// `[tts].speak_on_volume`: the volume to speak at, in percent.
+    pub volume: Option<u8>,
 }
 
 /// Write a length-prefixed bincode frame to any async writer.

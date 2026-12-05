@@ -32,6 +32,9 @@ fono-assistant = { path = "../fono-assistant" }
 fono-tts = { path = "../fono-tts" }
 fono-stt = { path = "../fono-stt" }
 fono-audio = { path = "../fono-audio" }
+# Network speakers (`[tts.speaker]`). Already linked into the binary by the
+# daemon, so this edge adds nothing to it.
+fono-net = { path = "../fono-net", default-features = false, features = ["network-speakers"] }
 fono-overlay = { path = "../fono-overlay" }
 fono-polish = { path = "../fono-polish" }
 fono-ipc = { path = "../fono-ipc" }
