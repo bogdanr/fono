@@ -2,8 +2,8 @@
 //! Speech through network speakers, behind the same [`AudioPlayback`]
 //! handle the local audio device uses.
 //!
-//! The worker has each device fetch a stream of speech served from this
-//! computer. Utterances that follow each other closely share one stream, so
+//! The worker has each device (Cast, UPnP or ESPHome) fetch a stream of
+//! speech served from this computer. Utterances that follow each other closely share one stream, so
 //! a reply spoken sentence by sentence plays without gaps. If no device can
 //! be used the speech plays on this computer instead.
 //!
@@ -32,6 +32,7 @@ use super::stream::{serve, Encoding, SpeechStream, DEVICE_START_BYTES};
 use super::{StartError, SPEECH_PATH};
 use crate::cast::message::{Incoming, NS_CONNECTION, NS_MEDIA, NS_RECEIVER};
 use crate::cast::receiver::{self, receiver_app, volume_level, Device, Receiver};
+use crate::esphome::{self, PlayerState};
 use crate::upnp::{Renderer, Transport};
 
 /// A Nest Hub asked for the audio 1.15 s after a cold launch, 60 ms warm
@@ -46,7 +47,15 @@ const PLAY_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long past the expected end to wait for a device to report it.
 const FINISH_SLACK: Duration = Duration::from_secs(4);
 
+/// An ESP32 took 0.4 s to connect, with the handshake (2026-12-06).
+const ESPHOME_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+/// An ESPHome player reported "playing" 0.3 to 0.6 s after it was told to
+/// (2026-12-06). After this long without a report, having fetched the
+/// stream counts as playing.
+const ESPHOME_STATE_WAIT: Duration = Duration::from_secs(2);
+
 /// How often a UPnP renderer is asked what it is doing; it does not tell.
+/// Also how often an ESPHome device is looked at until it plays.
 const UPNP_POLL: Duration = Duration::from_millis(300);
 /// A UPnP renderer that has not started after this long is told to play
 /// again. One woken from standby drops the first request and then sits
@@ -97,6 +106,11 @@ pub enum Route {
         /// The URL of the renderer's device description.
         location: String,
     },
+    Esphome {
+        address: SocketAddr,
+        /// The device's API encryption key.
+        key: [u8; 32],
+    },
 }
 
 /// Open a playback handle that speaks through `target`. Must be called from
@@ -143,6 +157,23 @@ struct Member {
 enum Link {
     Cast(Receiver),
     Upnp(UpnpLink),
+    Esphome(EsphomeLink),
+}
+
+struct EsphomeLink {
+    conn: esphome::Connection,
+    /// The key of the device's media player.
+    player: u32,
+    /// The volume to put back after the speech, 0 to 1.
+    volume_before: Option<f32>,
+    /// When the worker last looked whether the stream has been fetched.
+    looked: Instant,
+}
+
+/// A message from a device that sends them on its own.
+enum DeviceMessage {
+    Cast(Incoming),
+    Esphome(esphome::Message),
 }
 
 struct UpnpLink {
@@ -184,9 +215,23 @@ impl Member {
         }
     }
 
-    /// A message from a Cast device.
-    fn on_message(&mut self, msg: &Incoming, session_started: Instant) -> MemberEvent {
-        let Link::Cast(receiver) = &mut self.link else { return MemberEvent::Nothing };
+    fn on_message(&mut self, msg: &DeviceMessage, session_started: Instant) -> MemberEvent {
+        let (receiver, msg) = match (&mut self.link, msg) {
+            (Link::Cast(receiver), DeviceMessage::Cast(msg)) => (receiver, msg),
+            (Link::Esphome(link), DeviceMessage::Esphome(msg)) => {
+                return match esphome::player_state(msg, link.player) {
+                    Some((PlayerState::Playing, _)) => {
+                        self.note_playing(session_started);
+                        MemberEvent::Nothing
+                    }
+                    Some((PlayerState::Idle, _)) if self.playing_since.is_some() => {
+                        MemberEvent::Finished
+                    }
+                    _ => MemberEvent::Nothing,
+                };
+            }
+            _ => return MemberEvent::Nothing,
+        };
         match (msg.namespace.as_str(), msg.kind()) {
             (NS_MEDIA, "MEDIA_STATUS") => {
                 let entries = msg.payload["status"].as_array().map_or(&[][..], Vec::as_slice);
@@ -258,15 +303,26 @@ impl Member {
     /// Keep in touch with the device: a heartbeat for Cast when `ping` is
     /// due, a look at what a UPnP renderer is doing when that is due.
     ///
-    /// `delivered` says the stream has been fetched to its end.
+    /// `requested` says the device has asked for the stream, `delivered`
+    /// that the stream has been fetched to its end.
     async fn check(
         &mut self,
         now: Instant,
         ping: bool,
         session_started: Instant,
-        delivered: bool,
+        (requested, delivered): (bool, bool),
     ) -> MemberEvent {
         let state = match &mut self.link {
+            Link::Esphome(link) => {
+                link.looked = now;
+                // A player that was already playing music reports no change
+                // when the speech starts over it. Fetching the stream is
+                // the sign then; the timer finishes it.
+                if requested && now >= session_started + ESPHOME_STATE_WAIT {
+                    self.note_playing(session_started);
+                }
+                return MemberEvent::Nothing;
+            }
             Link::Cast(receiver) => {
                 if ping && !self.lost && receiver.conn.ping().await.is_err() {
                     return self.on_hangup("it closed the connection".into());
@@ -311,10 +367,15 @@ impl Member {
         MemberEvent::Nothing
     }
 
-    /// When a UPnP renderer is next to be asked what it is doing.
+    /// When to look at the device next: a UPnP renderer is asked what it is
+    /// doing, an ESPHome device is watched until it reports playing.
     fn next_check(&self) -> Option<Instant> {
+        if self.done || self.lost {
+            return None;
+        }
         match &self.link {
-            Link::Upnp(link) if !self.done && !self.lost => Some(link.asked + UPNP_POLL),
+            Link::Upnp(link) => Some(link.asked + UPNP_POLL),
+            Link::Esphome(link) if self.playing_since.is_none() => Some(link.looked + UPNP_POLL),
             _ => None,
         }
     }
@@ -330,6 +391,7 @@ impl Member {
                 link.told = Instant::now();
                 link.renderer.play(url).await
             }
+            Link::Esphome(link) => link.conn.announce(link.player, url).await,
         }
     }
 
@@ -343,6 +405,9 @@ impl Member {
             Link::Upnp(link) => {
                 let _ = link.renderer.stop().await;
             }
+            Link::Esphome(link) => {
+                let _ = link.conn.stop_announcement(link.player).await;
+            }
         }
     }
 
@@ -355,7 +420,13 @@ impl Member {
                     let _ = link.renderer.set_volume(before).await;
                 }
             }
-            Link::Cast(_) => {}
+            Link::Esphome(link) if !self.lost => {
+                if let Some(before) = link.volume_before.take() {
+                    let _ = link.conn.set_volume(link.player, before).await;
+                }
+                link.conn.goodbye().await;
+            }
+            Link::Cast(_) | Link::Esphome(_) => {}
         }
     }
 
@@ -505,7 +576,7 @@ impl Session {
             self.last_ping = now;
         }
         let started = self.started;
-        let delivered = self.stream.delivered();
+        let fetched = (self.stream.requests() > 0, self.stream.delivered());
         for index in 0..self.members.len() {
             let member = &mut self.members[index];
             if member.done {
@@ -516,7 +587,7 @@ impl Session {
             } else if closed && member.overdue_at(audio).is_some_and(|t| now >= t) {
                 MemberEvent::Finished
             } else {
-                member.check(now, ping, started, delivered).await
+                member.check(now, ping, started, fetched).await
             };
             self.apply(index, event);
         }
@@ -529,7 +600,7 @@ impl Session {
             .iter()
             .filter_map(|m| match &m.link {
                 Link::Cast(receiver) => Some((receiver.address, receiver.app_instance.clone())),
-                Link::Upnp(_) => None,
+                Link::Upnp(_) | Link::Esphome(_) => None,
             })
             .collect()
     }
@@ -863,14 +934,24 @@ impl Worker {
 /// The next message from any device of the session, with the device's index.
 /// `None` means that device hung up. Never resolves without a live
 /// connection.
-async fn next_message(session: &mut Option<Session>) -> (usize, Option<Incoming>) {
+async fn next_message(session: &mut Option<Session>) -> (usize, Option<DeviceMessage>) {
     let Some(session) = session else { return std::future::pending().await };
     std::future::poll_fn(|cx| {
         for (index, member) in session.members.iter_mut().enumerate() {
-            if let (Link::Cast(receiver), false) = (&mut member.link, member.lost) {
-                if let Poll::Ready(msg) = receiver.conn.poll_next(cx) {
-                    return Poll::Ready((index, msg));
+            if member.lost {
+                continue;
+            }
+            let next = match &mut member.link {
+                Link::Cast(receiver) => {
+                    receiver.conn.poll_next(cx).map(|m| m.map(DeviceMessage::Cast))
                 }
+                Link::Esphome(link) => {
+                    link.conn.poll_next(cx).map(|m| m.map(DeviceMessage::Esphome))
+                }
+                Link::Upnp(_) => Poll::Pending,
+            };
+            if let Poll::Ready(msg) = next {
+                return Poll::Ready((index, msg));
             }
         }
         Poll::Pending
@@ -1046,6 +1127,24 @@ async fn upnp_member(location: &str, volume: Option<u8>) -> Result<Member, Start
     Ok(Member::new(location.to_owned(), Link::Upnp(link)))
 }
 
+/// Connect to an ESPHome device and find its media player.
+async fn esphome_member(
+    address: SocketAddr,
+    key: &[u8; 32],
+    volume: Option<u8>,
+) -> Result<Member, StartError> {
+    let mut conn = esphome::Connection::connect(address, key, ESPHOME_CONNECT_TIMEOUT).await?;
+    let (player, _, now) = conn.open_player().await?;
+    let wanted = volume.map(|percent| f32::from(percent) / 100.0);
+    let wanted = wanted.filter(|wanted| (wanted - now).abs() > 0.03);
+    if let Some(wanted) = wanted {
+        conn.set_volume(player, wanted).await?;
+    }
+    let link =
+        EsphomeLink { conn, player, volume_before: wanted.map(|_| now), looked: Instant::now() };
+    Ok(Member::new(address.to_string(), Link::Esphome(link)))
+}
+
 /// Get every usable device of `target` ready and tell it to load our stream.
 async fn start(target: &Target) -> Result<Session, StartError> {
     let started = Instant::now();
@@ -1056,12 +1155,16 @@ async fn start(target: &Target) -> Result<Session, StartError> {
         Route::Upnp { location } => {
             (vec![upnp_member(location, target.volume).await?], Encoding::Wav)
         }
+        Route::Esphome { address, key } => {
+            (vec![esphome_member(*address, key, target.volume).await?], Encoding::FlacMono)
+        }
     };
 
     // One port for all devices, on the interface that reaches the first.
     let local_ip = match &members[0].link {
         Link::Cast(receiver) => receiver.conn.local_ip,
         Link::Upnp(link) => link.renderer.local_ip,
+        Link::Esphome(link) => link.conn.local_ip,
     };
     let listener = TcpListener::bind((local_ip, 0)).await.context("opening the audio port")?;
     let port = listener.local_addr().context("audio port")?.port();

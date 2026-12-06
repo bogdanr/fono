@@ -40,8 +40,10 @@ web-settings = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:bytes"
 # TLS socket to the device plus a short-lived HTTP port the device fetches
 # the speech from. UPnP is plain HTTP written out by hand. `tokio-rustls`
 # (and the `rustls` it re-exports) and `getrandom` are already linked
-# through reqwest, so this feature adds no new crate.
-network-speakers = ["dep:tokio-rustls", "dep:getrandom"]
+# through reqwest, so this feature adds no new crate. ESPHome devices are
+# reached over their encrypted native API, on `ring` (the cipher code TLS
+# already uses) and `base64` for the key; both are linked already.
+network-speakers = ["dep:tokio-rustls", "dep:getrandom", "dep:ring", "dep:base64"]
 # Future slices wire these on:
 #   wyoming-client = []   # superseded by `fono-stt::wyoming` (Slice 2)
 #   fono-server   = []    # Fono-native server, Slice 6
@@ -93,6 +95,11 @@ reqwest = { workspace = true, optional = true }
 # and others), so these edges are net-zero on shipped binary size.
 tokio-rustls = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
+# The Noise handshake of the ESPHome native API. Already in the dependency
+# graph: `ring` is the crypto provider of rustls, `base64` comes with the
+# cloud backends.
+ring = { version = "0.17", optional = true }
+base64 = { version = "0.22", optional = true }
 # Hashes the served model's name into the digest `/api/tags` and `/api/show`
 # report when there are no weights on disk. Already in the dependency graph
 # (fono-core, fono-assistant, …), so this edge is net-zero on shipped binary

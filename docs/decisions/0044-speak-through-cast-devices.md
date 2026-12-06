@@ -4,7 +4,7 @@
 - **Date:** 2026-12-05
 - **Amended:** 2026-12-06 — speech is sent as uncompressed FLAC (item 3), a
   speaker group plays through its own address (item 10), and items 13
-  (volume) and 14 (UPnP renderers) are new.
+  (volume), 14 (UPnP renderers) and 15 (ESPHome devices) are new.
 - **Related:** [ADR 0022 — Binary size budget](0022-binary-size-budget.md),
   [ADR 0033 — TTS routing and voice distribution](0033-tts-routing-and-voice-distribution.md)
 
@@ -132,6 +132,28 @@ devices. The binary budget (ADR 0022) allows only a marginal increase.
       does not say that it is busy with another input (a TV on HDMI), so
       Fono cannot avoid interrupting that.
 
+15. **ESPHome devices, over their native API.** Fono connects to the
+    device itself, not through Home Assistant, and tells its media player
+    to play the audio URL as an announcement. The API is encrypted with
+    `Noise_NNpsk0_25519_ChaChaPoly_SHA256`, keyed by the device's API key.
+    The handshake is about 150 lines on `ring`, which the binary already
+    holds for TLS; no Noise library is added. Measured on an ESP32-S3 voice
+    satellite (ESPHome 2026.9.1) on 2026-12-06:
+    - Connect with handshake 0.37 s; finding the media player and its state
+      0.2 to 0.3 s more; "playing" reported 0.4 to 0.5 s after the command.
+    - The stream is the uncompressed FLAC of item 3 in mono at 44.1 or
+      48 kHz, the format the satellite asks for. At 96 kHz stereo its wake
+      word engine ran out of buffer.
+    - The media player needs no claim on the device. The microphone does:
+      the voice assistant accepts one API client, the first to subscribe,
+      and refused Fono while Home Assistant held it. Listening through a
+      satellite is not built.
+
+    A device does not announce what it is, so "Speak on" lists the ESPHome
+    devices Fono has an API key for. The key lives in the secrets file as
+    `ESPHOME_<NAME>_KEY` and is entered on the settings page. Devices
+    without API encryption are not supported.
+
 ## Measurements
 
 Google Nest Hub, Wi-Fi, 2026-12-05, cloud voice (Gemini):
@@ -167,6 +189,9 @@ gap was not measured precisely.
   Assistant included, skip it, and so does Fono. The connection is private
   against passive listeners but a device on the LAN could impersonate the
   speaker and receive the speech.
+- **An ESPHome device is authenticated by its API key.** Both sides prove
+  they hold it during the handshake, and the commands are encrypted. The
+  audio itself still travels unencrypted, like for the other speakers.
 - **The audio port is open to the LAN for the length of one stream.** It
   binds to the interface that reaches the device, on a random port, and
   serves one path that contains a 128-bit random token. Anything else gets

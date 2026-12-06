@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Speech through network speakers, against stand-ins: a receiver that
 //! speaks the Cast protocol over plain TCP and fetches the audio the way a
-//! Nest Hub does, and a UPnP renderer.
+//! Nest Hub does, a UPnP renderer, and an ESPHome device.
 
 #![cfg(feature = "network-speakers")]
 
@@ -573,4 +573,148 @@ async fn a_upnp_renderer_that_is_waking_up_is_told_again() {
     assert_eq!(seen.plays, 2, "the first request was dropped");
     assert_eq!((seen.streams[0].len() - 44) / 4, 2_400 * 2);
     assert!(seen.volumes.is_empty());
+}
+
+/// What the stand-in ESPHome device saw.
+#[derive(Default)]
+struct Satellite {
+    plays: usize,
+    stops: usize,
+    volumes: Vec<f32>,
+    streams: Vec<Vec<u8>>,
+}
+
+const SATELLITE_KEY: [u8; 32] = [42; 32];
+/// The key of the stand-in's media player entity.
+const PLAYER: u32 = 77;
+
+/// Start a stand-in ESPHome device with one media player, speaking the
+/// encrypted native API.
+async fn satellite() -> (SocketAddr, Arc<Mutex<Satellite>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let seen = Arc::new(Mutex::new(Satellite::default()));
+    let shared = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio::spawn(satellite_connection(socket, shared.clone()));
+        }
+    });
+    (address, seen)
+}
+
+async fn satellite_connection(mut socket: TcpStream, seen: Arc<Mutex<Satellite>>) {
+    use fono_net::esphome::{noise, open, read_frame, seal, write_frame};
+    use fono_net_codec::protobuf::{Reader, Value as Field, Writer};
+
+    read_frame(&mut socket).await.unwrap();
+    let first = read_frame(&mut socket).await.unwrap();
+    write_frame(&mut socket, b"\x01satellite\0aabbccddeeff\0").await.unwrap();
+    let Ok((answer, send, mut receive)) = noise::respond(&SATELLITE_KEY, &first[1..]) else {
+        write_frame(&mut socket, b"\x01Handshake MAC failure").await.unwrap();
+        return;
+    };
+    write_frame(&mut socket, &[&[0][..], &answer].concat()).await.unwrap();
+
+    let (mut read, write) = socket.into_split();
+    let out = Arc::new(tokio::sync::Mutex::new((write, send)));
+    let send = move |kind: u16, body: Vec<u8>| {
+        let out = out.clone();
+        async move {
+            let mut out = out.lock().await;
+            let frame = seal(&mut out.1, kind, &body).unwrap();
+            let _ = write_frame(&mut out.0, &frame).await;
+            drop(out);
+        }
+    };
+    let state = |state: u64| {
+        let mut w = Writer::new();
+        w.fixed32(1, PLAYER).varint(2, state).fixed32(3, 0.5f32.to_bits());
+        w.finish()
+    };
+    while let Ok(frame) = read_frame(&mut read).await {
+        let message = open(&mut receive, frame).unwrap();
+        match message.kind {
+            1 => send(2, Vec::new()).await,
+            // List entities: a player without formats, then the real one.
+            11 => {
+                let mut group = Writer::new();
+                group.fixed32(2, PLAYER + 1);
+                send(63, group.finish()).await;
+                let mut player = Writer::new();
+                player.fixed32(2, PLAYER).bytes(9, b"\x0a\x04flac");
+                send(63, player.finish()).await;
+                send(19, Vec::new()).await;
+            }
+            20 => send(64, state(1)).await,
+            5 => send(6, Vec::new()).await,
+            65 => {
+                let fields: Vec<_> = Reader::new(&message.body).flatten().collect();
+                let field = |number| fields.iter().find(|(n, _)| *n == number).map(|(_, v)| *v);
+                assert_eq!(field(1), Some(Field::Fixed32(PLAYER)));
+                if let Some(Field::Fixed32(bits)) = field(5) {
+                    seen.lock().unwrap().volumes.push(f32::from_bits(bits));
+                }
+                if field(3) == Some(Field::Varint(2)) {
+                    seen.lock().unwrap().stops += 1;
+                }
+                if let Some(url) = field(7).and_then(Field::as_str) {
+                    assert_eq!(field(9), Some(Field::Varint(1)), "played as an announcement");
+                    seen.lock().unwrap().plays += 1;
+                    let (url, seen, send) = (url.to_owned(), seen.clone(), send.clone());
+                    tokio::spawn(async move {
+                        let playing = || send(64, state(2));
+                        if let Some(body) = fetch(&url, playing).await {
+                            seen.lock().unwrap().streams.push(body);
+                            send(64, state(1)).await;
+                        }
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn esphome(address: SocketAddr, key: [u8; 32], volume: Option<u8>) -> Target {
+    Target { name: "Satellite".into(), route: Route::Esphome { address, key }, volume }
+}
+
+#[tokio::test]
+async fn an_esphome_device_plays_mono_flac_at_the_chosen_volume() {
+    let (address, seen) = satellite().await;
+    let target = esphome(address, SATELLITE_KEY, Some(30));
+    let playback = open_with_fallback(target, || AudioPlayback::new(None)).unwrap();
+
+    playback.enqueue(tone(12_000), 24_000).unwrap();
+    until_idle(&playback).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!((seen.plays, seen.stops), (1, 0));
+    let flac = &seen.streams[0];
+    assert_eq!(&flac[0..4], b"fLaC");
+    assert_eq!(u32::from_be_bytes([0, flac[18], flac[19], flac[20]]) >> 4, 48_000);
+    assert_eq!((flac[20] >> 1) & 7, 0, "one channel");
+    // 12,000 samples at twice the rate, in blocks of 2048 with a one-byte
+    // frame number: 12 blocks of 10 + (1 + 2 * 2048) + 2 bytes.
+    assert_eq!(flac.len(), 42 + 12 * (10 + 1 + 2 * 2048 + 2));
+    assert_eq!(seen.volumes, [0.3, 0.5], "set for the speech, then put back");
+}
+
+#[tokio::test]
+async fn an_esphome_device_with_another_key_falls_back_to_this_computer() {
+    let (address, seen) = satellite().await;
+    let local = Arc::new(AtomicUsize::new(0));
+    let counter = local.clone();
+    let target = esphome(address, [1; 32], None);
+    let playback =
+        open_with_fallback(target, move || Ok(counting_playback(counter.clone()))).unwrap();
+
+    playback.enqueue(tone(2_400), 24_000).unwrap();
+    until_idle(&playback).await;
+
+    assert_eq!(seen.lock().unwrap().plays, 0);
+    assert_eq!(local.load(Ordering::SeqCst), 2_400);
 }

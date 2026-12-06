@@ -17,6 +17,9 @@ pub mod network_speaker;
 #[cfg(feature = "network-speakers")]
 pub mod upnp;
 
+#[cfg(feature = "network-speakers")]
+pub mod esphome;
+
 #[cfg(any(feature = "llm-server", feature = "web-settings", feature = "wyoming-server"))]
 pub mod auth;
 

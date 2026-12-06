@@ -19,8 +19,8 @@ Pick the section that matches what you're trying to do.
 - [Lock dictation to your own voice](speakers.md) — on-device speaker
   verification: enrolling, calibration, the `fono speaker` commands.
 - [Speak through a network speaker](network-speakers.md) — play Fono's
-  voice on a Google Nest Hub, Cast speaker or UPnP device elsewhere in the
-  house.
+  voice on a Google Nest Hub, Cast speaker, UPnP device or ESPHome
+  satellite elsewhere in the house.
 - [Watch words appear while you speak](interactive.md) — live streaming
   dictation and how the overlay paints during it.
 - [Fix where text lands](inject.md) — text-injection backends, the clipboard

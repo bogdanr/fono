@@ -28,6 +28,10 @@ pub enum Encoding {
     /// least 88.2 kHz. At 96 kHz stereo the Hub's buffer holds 0.6 s of
     /// speech; at a voice's native 24 kHz mono it would hold 5 s.
     Flac,
+    /// The same in mono at 44.1 kHz or more, for ESPHome devices. A voice
+    /// satellite asks for mono FLAC at 48 kHz; at 96 kHz stereo its wake
+    /// word engine ran out of buffer (ESP32-S3, 2026-12-06).
+    FlacMono,
     /// WAV at 44.1 kHz or more, which every UPnP renderer plays.
     Wav,
 }
@@ -36,7 +40,14 @@ impl Encoding {
     const fn min_rate(self) -> u32 {
         match self {
             Self::Flac => 88_200,
-            Self::Wav => 44_100,
+            Self::FlacMono | Self::Wav => 44_100,
+        }
+    }
+
+    const fn channels(self) -> u8 {
+        match self {
+            Self::Flac | Self::Wav => 2,
+            Self::FlacMono => 1,
         }
     }
 
@@ -44,12 +55,13 @@ impl Encoding {
     #[must_use]
     pub const fn extension(self) -> &'static str {
         match self {
-            Self::Flac => "flac",
+            Self::Flac | Self::FlacMono => "flac",
             Self::Wav => "wav",
         }
     }
 }
 
+/// The WAV stream is stereo.
 const CHANNELS: u32 = 2;
 const BYTES_PER_FRAME: usize = 2 * CHANNELS as usize;
 
@@ -188,7 +200,8 @@ impl SpeechStream {
     #[must_use]
     pub fn output_bytes(&self) -> usize {
         let inner = self.lock();
-        inner.samples.len() * self.upsample_factor(inner.rate) * BYTES_PER_FRAME
+        let frame = 2 * usize::from(self.encoding.channels());
+        inner.samples.len() * self.upsample_factor(inner.rate) * frame
     }
 
     /// How many output frames each source sample becomes.
@@ -263,9 +276,9 @@ impl Encoder {
     fn start(encoding: Encoding, factor: usize, rate: u32, first: i16, out: &mut Vec<u8>) -> Self {
         let rate = rate * factor as u32;
         match encoding {
-            Encoding::Flac => {
+            Encoding::Flac | Encoding::FlacMono => {
                 let block = (BLOCK_SAMPLES * factor) as u16;
-                out.extend_from_slice(&flac::stream_header(rate, block));
+                out.extend_from_slice(&flac::stream_header(rate, encoding.channels(), block));
             }
             Encoding::Wav => out.extend_from_slice(&wav_header(rate)),
         }
@@ -295,7 +308,7 @@ impl Encoder {
             let block = &rest[..rest.len().min(BLOCK_SAMPLES)];
             self.upsample(block);
             self.block.resize(BLOCK_SAMPLES * self.factor, 0);
-            flac::frame(out, self.frames, self.rate, &self.block);
+            flac::frame(out, self.frames, self.rate, self.encoding.channels(), &self.block);
             self.frames += 1;
             used += block.len();
         }
@@ -426,6 +439,7 @@ mod tests {
         }
         assert_eq!(flac.upsample_factor(96_000), 1);
         assert_eq!(flac.upsample_factor(0), 1);
+        assert_eq!(SpeechStream::new(1, Encoding::FlacMono).upsample_factor(24_000), 2);
         let wav = SpeechStream::new(1, Encoding::Wav);
         for (rate, factor) in [(16_000, 3), (22_050, 2), (24_000, 2), (44_100, 1), (48_000, 1)] {
             assert_eq!(wav.upsample_factor(rate), factor, "{rate} Hz");
@@ -454,7 +468,7 @@ mod tests {
     fn flac_sends_whole_blocks_and_pads_the_last() {
         let mut out = Vec::new();
         let mut encoder = Encoder::start(Encoding::Flac, 4, 24_000, 0, &mut out);
-        assert_eq!(out, flac::stream_header(96_000, 4096));
+        assert_eq!(out, flac::stream_header(96_000, 2, 4096));
         out.clear();
         let speech = vec![1000i16; BLOCK_SAMPLES + 10];
         // The 10 samples past the first block wait for more.

@@ -677,8 +677,8 @@ pub struct NetworkSpeaker {
     /// follow the device to a new address.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
-    /// Where the device was last found: `host:port` for Cast, the URL of
-    /// the device description for UPnP.
+    /// Where the device was last found: `host:port` for Cast and ESPHome,
+    /// the URL of the device description for UPnP.
     pub address: String,
     /// For a Cast speaker group: the `host:port` of each member. Fono looks
     /// at the members before it starts the group, and speaks on them one by
@@ -686,6 +686,21 @@ pub struct NetworkSpeaker {
     /// with what the group reports. Empty for a single device.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<String>,
+}
+
+impl NetworkSpeaker {
+    /// The name under which the secrets file holds the API encryption key
+    /// of the ESPHome device called `device`: `ESPHOME_<NAME>_KEY`, with
+    /// the name in capitals and `_` for anything that is not a letter or a
+    /// digit. "Kitchen satellite" gives `ESPHOME_KITCHEN_SATELLITE_KEY`.
+    #[must_use]
+    pub fn esphome_key_name(device: &str) -> String {
+        let name: String = device
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
+            .collect();
+        format!("ESPHOME_{name}_KEY")
+    }
 }
 
 /// The protocol a network speaker is reached with.
@@ -696,6 +711,10 @@ pub enum NetworkSpeakerKind {
     Cast,
     /// UPnP media renderers (DLNA): AV receivers, network speakers, TVs.
     Upnp,
+    /// A device running ESPHome with a media player, such as a voice
+    /// satellite. Its API encryption key is in the secrets file under
+    /// [`NetworkSpeaker::esphome_key_name`].
+    Esphome,
 }
 
 impl NetworkSpeakerKind {
@@ -705,12 +724,13 @@ impl NetworkSpeakerKind {
         match self {
             Self::Cast => "cast",
             Self::Upnp => "upnp",
+            Self::Esphome => "esphome",
         }
     }
 
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
-        [Self::Cast, Self::Upnp].into_iter().find(|kind| kind.as_str() == name)
+        [Self::Cast, Self::Upnp, Self::Esphome].into_iter().find(|kind| kind.as_str() == name)
     }
 }
 

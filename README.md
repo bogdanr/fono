@@ -132,7 +132,7 @@ Local-first, by design. With the default setup, audio and text never leave your 
 - [Coding agents](docs/coding-agents.md) — voice loop for Claude Code, Cursor, Forge, and other MCP agents
 - [Privacy](docs/privacy.md) — exactly what leaves your machine, and when
 - [Speaker verification](docs/speakers.md) — on-device "who is speaking" tagging
-- [Network speakers](docs/network-speakers.md) — speak through a Google Nest Hub, Cast speaker or UPnP device
+- [Network speakers](docs/network-speakers.md) — speak through a Google Nest Hub, Cast speaker, UPnP device or ESPHome satellite
 - [Home Assistant](docs/home-assistant.md) — run the Docker container as a Wyoming STT/TTS server
 - [Live dictation](docs/interactive.md) — streaming overlay, latency budget
 - [Troubleshooting](docs/troubleshooting.md) — symptom-first recipes

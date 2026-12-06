@@ -60,7 +60,7 @@ cloud to this computer, never the other way.
 | Wake word, default local detection     | nothing — idle audio is analysed on-device | — |
 | Wake word, opt-in `[wakeword.wyoming]` client mode | idle microphone audio, continuously | the `wyoming-openwakeword` host on your LAN |
 | `stt.backend` / `tts.backend` = wyoming | recorded audio out / synthesized audio back | the Wyoming peer on your LAN |
-| `[tts.speak_on]` set (a Google Nest / Cast speaker or a UPnP device) | the synthesized speech, fetched by the device over HTTP on your LAN | the device you chose |
+| `[tts.speak_on]` set (a Google Nest / Cast speaker, a UPnP device or an ESPHome device) | the synthesized speech, fetched by the device over HTTP on your LAN | the device you chose |
 | Model download (`fono models install`) | HTTP GET (no auth, no identifiers) | `https://huggingface.co` or `FONO_MODEL_MIRROR` |
 
 The wake-word Wyoming **client** mode is the one flow that streams idle

@@ -1,14 +1,15 @@
 # Speak through a network speaker
 
 Fono can play its voice on a Google Nest Hub, Nest speaker, Chromecast or
-speaker group, or on a UPnP (DLNA) device such as an AV receiver, instead
-of this computer. Agent speech (`fono.speak` and the
+speaker group, on a UPnP (DLNA) device such as an AV receiver, or on an
+ESPHome voice satellite, instead of this computer. Agent speech (`fono.speak` and the
 other voice tools), assistant replies and `fono speak stream` all follow the
 choice.
 
 ## Choose where Fono speaks
 
-Fono finds Cast and UPnP devices on your network by itself. Pick one in either place:
+Fono finds Cast and UPnP devices on your network by itself. An ESPHome
+device has to be [added with its key](#esphome-devices) first. Pick one in either place:
 
 - **Tray:** *Speak on* → the device. Fono says a short line there so you
   hear the change. *This computer* switches back.
@@ -35,8 +36,8 @@ its `id` if your router gives it a new address.
 Choose how loud Fono speaks on the network speaker: *the speaker's own*
 volume, 30 %, 50 % or 70 %.
 
-- **Tray:** *Speak on* → *Volume*.
-- **Settings page:** *Voice* → *Volume there*.
+- **Tray:** *Speak on* → *Speaker volume*.
+- **Settings page:** *Voice* → *Speaker volume*.
 
 Fono sets that volume when it starts speaking and gives the speaker its own
 volume back when it stops, so your music volume is not changed. Any other
@@ -86,6 +87,32 @@ address = "http://192.168.0.30:60006/upnp/desc/aios_device/aios_device.xml"
 - **Other inputs.** Fono leaves a receiver alone while it plays network
   audio. It cannot tell that the receiver is playing a TV or another
   input, and will switch it to Fono's speech.
+
+## ESPHome devices
+
+A voice satellite, or any other ESPHome device with a media player, can be
+a speaker. Fono talks to it directly over ESPHome's own API, not through
+Home Assistant, and needs the device's API encryption key for that.
+
+1. Find the key in the device's YAML: `api:` → `encryption:` → `key:`.
+2. *Settings page* → *Voice* → *ESPHome satellite*: press *Set key…* and
+   paste it. With several candidates, choose the device first.
+3. The device now appears under *Speak on*, in the tray and on the page.
+
+Speech starts about 1 second after the request. It plays as an
+announcement, the way the device plays announcements from Home Assistant.
+
+- An ESPHome device does not say whether it has a speaker. The page lists
+  the ones built on an ESP32-S3 or ESP32-P4, the chips voice satellites
+  use. For a device on another chip, add its key to the secrets file by
+  hand under the name below; it then appears under *Speak on* too.
+- Only devices with API encryption are supported, which is what ESPHome
+  sets up by default.
+- The key is stored in Fono's secrets file as `ESPHOME_<NAME>_KEY`, with
+  the device's name in capitals.
+- **Microphone.** Fono does not listen through the satellite yet. A
+  satellite gives its microphone to one program at a time, and if Home
+  Assistant uses the device as a voice satellite, it holds it.
 
 ## What to expect
 

@@ -78,10 +78,68 @@ speaker's own*, 30 %, 50 % and 70 % in both the settings page and a new
 and the tray's *Edit config* entry is gone (`TrayAction::OpenConfig`,
 `open_path`). Size gate 24,886,704 B.
 
-**Satellite.** The ESPHome voice satellite is online: "Pulica", ESP32-S3,
-ESPHome 2026.9.1, 192.168.0.138:6053. Its API is encrypted and answers the
-Noise hello with its name and MAC. The key is not on this computer; nothing
-is built yet.
+**Satellite: speaking works, listening is blocked.** "Pulica" (ESP32-S3,
+ESPHome 2026.9.1, 192.168.0.138:6053) with the key the user added as
+`ESPHOME_PULICA_KEY` (stored without the final `=`; `parse_key` accepts
+that).
+
+- New: `crates/fono-net/src/esphome/` — `noise.rs` (the handshake on
+  `ring`) and `mod.rs` (frames, hello, entity list, media player commands
+  and state). `NetworkSpeakerKind::Esphome`, a third `Link` in the playback
+  worker, `Encoding::FlacMono`.
+- Live with `fono speak stream`: 0.6 to 0.75 s setup, "playing" 0.4 to
+  0.5 s after the command, finished on the player's own idle report.
+  Volume: 0.50 before, 0.30 during, 0.50 after. A wrong key is refused with
+  "Handshake MAC failure" and falls back with a notification.
+- "Speak on" lists an ESPHome device once Fono has its key; the settings
+  page has an *ESPHome speaker* row to add one. Checked in headless
+  Chromium that the page script parses and the new rows render; not
+  clicked through in the running page.
+- **Microphone:** subscribing to the voice assistant was refused. The
+  device logged "Multiple API Clients attempting to connect to Voice
+  Assistant", current client Home Assistant 2026.12.0 at 192.168.0.200. It
+  takes one client, first come first served. Nothing of the listening side
+  is built. The user has to decide whether Home Assistant lets go of this
+  satellite.
+- The device has API_AUDIO, ANNOUNCE and START_CONVERSATION but not
+  SPEAKER, so a reply would go to the media player as a URL, the way
+  speech does now.
+- Probing used a scratch Python venv with `aioesphomeapi`; the Rust code
+  does not depend on it.
+- Size gate: 24,931,632 B (23.78 MiB) of 25 MiB, 44,928 B more than
+  before ESPHome; no new crate (`ring` and `base64` were linked already).
+  Not looked into where the 45 KB sits. Gates: fmt, clippy, 2,204 tests.
+
+**After the user tried it.** Three reports:
+
+- "I don't see the volume", tray and page. It was shown only while a
+  network speaker was chosen, and the user looked with *This computer*
+  chosen. Read back from the running tray over D-Bus (`dbusmenu
+  GetLayout`): the submenu was there once Pulica was chosen. Now always
+  shown, as *Speaker volume*, in both places.
+- The ESPHome row's description was too long and its list held every
+  ESPHome device. A device does not announce what it is and nothing can be
+  asked without its key, so the list now goes by the chip: boards with
+  `s3` or `p4` in their name, plus any device that already has a key. On
+  this LAN that leaves Pulica. With one candidate there is no dropdown.
+- "Can Fono take the microphone for an answer and give it back to Home
+  Assistant?" Tried with a Python probe, not built:
+  1. `POST /api/config/config_entries/entry/<id>/reload` on Home Assistant
+     (the token in the secrets file is an admin token) makes it drop its
+     connection to Pulica. Fono's subscribe, sent right after, was accepted
+     on the first try; Home Assistant came back within 2 s and was refused.
+  2. `VoiceAssistantAnnounceRequest` with `start_conversation` made Pulica
+     play a prompt and listen. First microphone audio 2.2 s after the
+     request (0.25 s prompt); 3.01 s of 16 kHz mono PCM arrived, 1024 B per
+     message, peak 19,926. After `RUN_END` the audio stopped.
+  3. Unsubscribe, reload again: the device named Home Assistant as holder
+     0.9 and 1.35 s after the request (two runs).
+  Unexplained: at unsubscribe the device logged "Client attempting to
+  unsubscribe that is not the current API Client", both times; the
+  hand-back worked all the same. Cost per question: Pulica's entities in
+  Home Assistant go unavailable for about a second, twice. If Fono dies
+  while it holds the microphone, Home Assistant does not get it back until
+  its entry is reloaded.
 
 **Remote web client.** Not built. Only the message types exist
 (`fono-net-codec/src/fono.rs`); there is no server for them and no browser

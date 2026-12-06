@@ -334,20 +334,19 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
         for (i, name) in t.prefs.speak_on_choices.iter().take(SPEAK_ON_SLOTS).enumerate() {
             speaker_items.push(row(i + 1, name));
         }
-        // The volume applies to a network speaker only.
-        if t.prefs.speak_on != 0 {
-            let volume = t.prefs.speak_on_volume;
-            let level = |percent: u8, name: String| {
-                let prefix = if volume == percent { "● " } else { "  " };
-                MenuNode::item(format!("{prefix}{name}"), TrayAction::SetSpeakOnVolume(percent))
-            };
-            let mut levels = vec![level(0, "The speaker\u{2019}s own".into())];
-            levels.extend(SPEAK_ON_VOLUMES.iter().map(|v| level(*v, format!("{v}%"))));
-            let current =
-                if volume == 0 { "the speaker\u{2019}s own".into() } else { format!("{volume}%") };
-            speaker_items.push(MenuNode::Separator);
-            speaker_items.push(MenuNode::menu(format!("Volume: {current}"), levels));
-        }
+        // Always listed, also while this computer is chosen: it is the
+        // volume for the network speakers, and where one sets it up front.
+        let volume = t.prefs.speak_on_volume;
+        let level = |percent: u8, name: String| {
+            let prefix = if volume == percent { "● " } else { "  " };
+            MenuNode::item(format!("{prefix}{name}"), TrayAction::SetSpeakOnVolume(percent))
+        };
+        let mut levels = vec![level(0, "The speaker\u{2019}s own".into())];
+        levels.extend(SPEAK_ON_VOLUMES.iter().map(|v| level(*v, format!("{v}%"))));
+        let current =
+            if volume == 0 { "the speaker\u{2019}s own".into() } else { format!("{volume}%") };
+        speaker_items.push(MenuNode::Separator);
+        speaker_items.push(MenuNode::menu(format!("Speaker volume: {current}"), levels));
         items.push(MenuNode::menu("Speak on", speaker_items));
     }
 
@@ -870,7 +869,7 @@ mod tests {
                 item("● Office display", 2),
                 MenuNode::Separator,
                 MenuNode::menu(
-                    "Volume: the speaker\u{2019}s own",
+                    "Speaker volume: the speaker\u{2019}s own",
                     vec![
                         level("● The speaker\u{2019}s own", 0),
                         level("  30%", 30),
@@ -885,14 +884,14 @@ mod tests {
         let prefs = PreferencesSnapshot { speak_on_volume: 40, ..prefs };
         let mut out = String::new();
         render(&build(&MenuInputs { prefs: &prefs, ..inputs }), 0, &mut out);
-        assert!(out.contains("> Volume: 40%\n"), "{out}");
+        assert!(out.contains("> Speaker volume: 40%\n"), "{out}");
         assert!(!out.contains("● 30%") && !out.contains("● The speaker"));
 
-        // On this computer there is no volume to choose.
+        // Also offered while this computer is chosen.
         let prefs = PreferencesSnapshot { speak_on: 0, ..prefs };
         let mut out = String::new();
         render(&build(&MenuInputs { prefs: &prefs, ..inputs }), 0, &mut out);
-        assert!(out.contains("Speak on") && !out.contains("Volume:"));
+        assert!(out.contains("> Speaker volume: 40%\n"), "{out}");
     }
 
     #[test]

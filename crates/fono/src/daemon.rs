@@ -3094,7 +3094,7 @@ fn same_network_speaker(
 
 /// The network speakers the "Speak on" menu offers, each with its menu
 /// label, sorted by name: every Cast device and UPnP renderer found on the
-/// LAN, plus the
+/// LAN, every ESPHome device found that Fono has an API key for, plus the
 /// chosen speaker when it is not found right now (so the menu still shows
 /// what is selected).
 fn speak_on_choices(
@@ -3102,9 +3102,15 @@ fn speak_on_choices(
     registry: Option<&fono_net::discovery::Registry>,
 ) -> Vec<(fono_core::config::NetworkSpeaker, String)> {
     use fono_core::config::{NetworkSpeaker, NetworkSpeakerKind};
-    let mut out: Vec<(NetworkSpeaker, String)> = registry
-        .map(fono_net::discovery::Registry::snapshot)
-        .unwrap_or_default()
+    let peers = registry.map(fono_net::discovery::Registry::snapshot).unwrap_or_default();
+    // Read the secrets file only when there is an ESPHome device to look up.
+    let esphome_keys = peers
+        .iter()
+        .any(|peer| peer.kind == fono_net::discovery::PeerKind::Esphome)
+        .then(|| fono_core::Paths::resolve().ok())
+        .flatten()
+        .and_then(|paths| fono_core::Secrets::load(&paths.secrets_file()).ok());
+    let mut out: Vec<(NetworkSpeaker, String)> = peers
         .into_iter()
         .filter_map(|peer| {
             let (kind, address) = match peer.kind {
@@ -3113,6 +3119,19 @@ fn speak_on_choices(
                     std::net::SocketAddr::new(peer.address?, peer.port).to_string(),
                 ),
                 fono_net::discovery::PeerKind::Upnp => (NetworkSpeakerKind::Upnp, peer.path?),
+                // An ESPHome device can be a light switch as well as a
+                // speaker, and does not say which. The ones Fono has an
+                // API key for are the ones the user added as speakers.
+                fono_net::discovery::PeerKind::Esphome
+                    if esphome_keys.as_ref().is_some_and(|keys| {
+                        keys.resolve(&NetworkSpeaker::esphome_key_name(&peer.name)).is_some()
+                    }) =>
+                {
+                    (
+                        NetworkSpeakerKind::Esphome,
+                        std::net::SocketAddr::new(peer.address?, peer.port).to_string(),
+                    )
+                }
                 _ => return None,
             };
             let speaker = NetworkSpeaker {
@@ -5708,10 +5727,33 @@ fn meta_hook(
                 statuses.insert(key, serde_json::Value::Bool(set));
             }
         }
+        // ESPHome devices that may be voice satellites, for adding one as a
+        // speaker: its name and where its API key goes. A device does not
+        // say what it is, so this goes by the chip: voice satellites are
+        // built on the ESP32-S3 and ESP32-P4. A device that already has a
+        // key is listed whatever its chip.
+        let esphome: Vec<serde_json::Value> = registry
+            .as_ref()
+            .map(fono_net::discovery::Registry::snapshot)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|peer| peer.kind == fono_net::discovery::PeerKind::Esphome)
+            .filter_map(|peer| {
+                let key = fono_core::config::NetworkSpeaker::esphome_key_name(&peer.name);
+                let has_key = secrets.resolve(&key).is_some();
+                let board = peer.model.unwrap_or_default().to_ascii_lowercase();
+                if !has_key && !board.contains("s3") && !board.contains("p4") {
+                    return None;
+                }
+                statuses.insert(key.clone(), has_key.into());
+                Some(serde_json::json!({ "name": peer.name, "key": key }))
+            })
+            .collect();
         serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),
             "config_path": config_path.display().to_string(),
             "secrets": statuses,
+            "esphome": esphome,
             "auth": {
                 "llm": cfg.server.llm.auth,
                 "web": cfg.server.web.auth,

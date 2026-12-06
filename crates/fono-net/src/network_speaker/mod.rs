@@ -41,10 +41,19 @@ pub fn open_playback(
     if let Some(speaker) = speaker {
         match target(speaker, volume).and_then(open) {
             Ok(playback) => return Ok(playback),
-            Err(e) => warn!(
-                target: "fono::speaker",
-                "cannot use {}: {e:#}; speaking on this computer instead", speaker.name
-            ),
+            Err(e) => {
+                warn!(
+                    target: "fono::speaker",
+                    "cannot use {}: {e:#}; speaking on this computer instead", speaker.name
+                );
+                fono_core::notify::send(
+                    &format!("Fono could not speak on {}", speaker.name),
+                    &format!("{e:#}. Speaking on this computer instead."),
+                    "audio-speakers",
+                    6_000,
+                    fono_core::notify::Urgency::Normal,
+                );
+            }
         }
     }
     AudioPlayback::new(device)
@@ -63,6 +72,19 @@ fn target(speaker: &NetworkSpeaker, volume: Option<u8>) -> Result<Target> {
             plain: false,
         },
         NetworkSpeakerKind::Upnp => Route::Upnp { location: speaker.address.clone() },
+        NetworkSpeakerKind::Esphome => {
+            let name = NetworkSpeaker::esphome_key_name(&speaker.name);
+            let secrets = fono_core::Paths::resolve()
+                .and_then(|paths| fono_core::Secrets::load(&paths.secrets_file()))
+                .unwrap_or_default();
+            let key = secrets.resolve(&name).with_context(|| {
+                format!("no encryption key for it ({name}); add it in Settings")
+            })?;
+            Route::Esphome {
+                address: address(&speaker.address)?,
+                key: crate::esphome::parse_key(&key)?,
+            }
+        }
     };
     Ok(Target { name: speaker.name.clone(), route, volume: volume.map(|v| v.min(100)) })
 }

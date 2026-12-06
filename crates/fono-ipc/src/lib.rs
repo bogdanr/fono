@@ -248,7 +248,7 @@ pub enum Response {
 /// A network speaker, as `[tts.speak_on]` in the config describes it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NetworkSpeaker {
-    /// `"cast"` | `"upnp"`.
+    /// `"cast"` | `"upnp"` | `"esphome"`.
     pub kind: String,
     pub name: String,
     pub id: String,

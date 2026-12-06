@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Uncompressed FLAC: 16-bit stereo PCM in FLAC framing, with every
-//! subframe stored "verbatim".
+//! Uncompressed FLAC: 16-bit PCM in FLAC framing, with every subframe
+//! stored "verbatim". The same samples go to every channel.
 //!
 //! A Cast speaker group passes a FLAC stream on to all of its members and
 //! keeps the rooms in sync; a WAV stream plays on the group's leader only
@@ -17,8 +17,8 @@
 pub const STREAM_HEADER_LEN: usize = 42;
 
 /// The stream marker and the one metadata block, for a stream of unknown
-/// length at `rate` Hz in blocks of `block` samples.
-pub fn stream_header(rate: u32, block: u16) -> [u8; STREAM_HEADER_LEN] {
+/// length at `rate` Hz with 1 or 2 `channels`, in blocks of `block` samples.
+pub fn stream_header(rate: u32, channels: u8, block: u16) -> [u8; STREAM_HEADER_LEN] {
     let mut h = [0u8; STREAM_HEADER_LEN];
     h[0..4].copy_from_slice(b"fLaC");
     // Last metadata block, type 0 (STREAMINFO), 34 bytes long.
@@ -30,24 +30,25 @@ pub fn stream_header(rate: u32, block: u16) -> [u8; STREAM_HEADER_LEN] {
     // 20 bits of sample rate, 3 of channels - 1, 5 of bits per sample - 1,
     // 36 of total samples (0: unknown). The MD5 after them stays 0, which
     // also means unknown.
-    let info = (u64::from(rate) << 44) | (1 << 41) | (15 << 36);
+    let info = (u64::from(rate) << 44) | (u64::from(channels - 1) << 41) | (15 << 36);
     h[18..26].copy_from_slice(&info.to_be_bytes());
     h
 }
 
-/// Append one frame holding `samples` on both channels. `rate` must be a
-/// multiple of 10 Hz below 655,360, and `samples` at most 65,536 long.
-pub fn frame(out: &mut Vec<u8>, number: u32, rate: u32, samples: &[i16]) {
+/// Append one frame holding `samples` on each of 1 or 2 `channels`. `rate`
+/// must be a multiple of 10 Hz below 655,360, and `samples` at most 65,536
+/// long.
+pub fn frame(out: &mut Vec<u8>, number: u32, rate: u32, channels: u8, samples: &[i16]) {
     let start = out.len();
     // Sync code, fixed block size. Then: block size and sample rate follow
-    // the frame number as 16-bit fields (codes 0111 and 1110). Then: two
-    // independent channels, 16 bits per sample.
-    out.extend_from_slice(&[0xFF, 0xF8, 0x7E, 0x18]);
+    // the frame number as 16-bit fields (codes 0111 and 1110). Then: the
+    // channels, each on its own, 16 bits per sample.
+    out.extend_from_slice(&[0xFF, 0xF8, 0x7E, ((channels - 1) << 4) | 0x08]);
     push_number(out, number);
     out.extend_from_slice(&(samples.len() as u16).wrapping_sub(1).to_be_bytes());
     out.extend_from_slice(&((rate / 10) as u16).to_be_bytes());
     out.push(crc8(&out[start..]));
-    for _channel in 0..2 {
+    for _channel in 0..channels {
         // Subframe header: verbatim, no wasted bits.
         out.push(0x02);
         for sample in samples {
@@ -126,7 +127,7 @@ mod tests {
     #[test]
     fn stream_header_matches_the_reference() {
         assert_eq!(
-            hex(&stream_header(96_000, 4)),
+            hex(&stream_header(96_000, 2, 4)),
             "664c6143800000220004000400000000000017700\
              2f00000000000000000000000000000000000000000"
         );
@@ -135,12 +136,24 @@ mod tests {
     #[test]
     fn frames_match_the_reference() {
         let mut out = Vec::new();
-        frame(&mut out, 130, 96_000, &[0, 1, -2, 32767]);
+        frame(&mut out, 130, 96_000, 2, &[0, 1, -2, 32767]);
         assert_eq!(hex(&out), "fff87e18c28200032580440200000001fffe7fff0200000001fffe7fff2d82");
 
         out.clear();
-        frame(&mut out, 5, 88_200, &[7, -8]);
+        frame(&mut out, 5, 88_200, 2, &[7, -8]);
         assert_eq!(hex(&out), "fff87e18050001227424020007fff8020007fff8fdc7");
+    }
+
+    #[test]
+    fn mono_matches_the_reference() {
+        assert_eq!(
+            hex(&stream_header(48_000, 1, 4)),
+            "664c614380000022000400040000000000000bb80\
+             0f00000000000000000000000000000000000000000"
+        );
+        let mut out = Vec::new();
+        frame(&mut out, 3, 48_000, 1, &[0, 1, -2, 32767]);
+        assert_eq!(hex(&out), "fff87e0803000312c0db0200000001fffe7fffac77");
     }
 
     #[test]

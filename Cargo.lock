@@ -1656,6 +1656,7 @@ version = "0.21.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64",
  "bytes",
  "fono-assistant",
  "fono-audio",
@@ -1671,6 +1672,7 @@ dependencies = [
  "if-addrs",
  "mdns-sd",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

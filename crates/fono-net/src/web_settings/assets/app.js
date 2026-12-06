@@ -214,6 +214,24 @@ function speakOnVolumeSel() {
     + steps.sort((a, b) => a - b).map((v) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + v + '%</option>').join('')
     + '</select>';
 }
+// ESPHome devices that may be voice satellites (`meta.esphome`). One
+// becomes a choice under "Speak on" once Fono has its API key, so this row
+// is where a satellite is added.
+let esphomePick = 0;
+function esphomeRow() {
+  const devs = (meta && meta.esphome) || [];
+  if (!devs.length) return '';
+  const has = (d) => !!(meta.secrets && meta.secrets[d.key]);
+  const d = devs[Math.min(esphomePick, devs.length - 1)];
+  const which = devs.length === 1 ? '<span>' + esc(d.name) + '</span>'
+    : '<select class="select" data-esphome-pick>'
+      + devs.map((x, i) => '<option value="' + i + '"' + (x === d ? ' selected' : '') + '>' + esc(x.name) + (has(x) ? ' \u2713' : '') + '</option>').join('')
+      + '</select>';
+  const ctl = which
+    + '<button class="btn" type="button" data-key-edit="' + d.key + '">' + (has(d) ? 'Replace key\u2026' : 'Set key\u2026') + '</button>'
+    + (has(d) ? '<button class="btn ghost" type="button" data-key-clear="' + d.key + '">Remove</button>' : '');
+  return row('ESPHome satellite', 'Its API key adds it to Speak on.', ctl);
+}
 function tags(path, ph) {
   const items = gv(path, []) || [];
   return '<div class="tags" data-tags="' + path + '">'
@@ -845,9 +863,10 @@ const FONO_SECTIONS = [
           + row('Test', 'Plays through your browser.', ttsTestBox('wyoming'));
       }
       const dev = s === 'none' ? '' : row('Output device', 'Empty = system default (daemon-side playback only).', txt('tts.output_device', { w: 200, ph: 'System default' }));
-      const speakOn = s === 'none' || !speakOnChoices().length ? ''
-        : row('Speak on', 'Play Fono\u2019s voice on a Google Nest, Cast or UPnP speaker. If it is busy or unreachable, Fono speaks on this computer.', speakOnSel())
-          + (get(cfg, 'tts.speak_on') ? row('Volume there', 'While Fono speaks. Afterwards the speaker gets its own volume back.', speakOnVolumeSel()) : '');
+      const speakOn = s === 'none' ? '' : (!speakOnChoices().length ? ''
+        : row('Speak on', 'Play Fono\u2019s voice on a Google Nest, Cast, UPnP or ESPHome speaker. If it is busy or unreachable, Fono speaks on this computer.', speakOnSel())
+          + row('Speaker volume', 'On a network speaker, while Fono speaks. Afterwards the speaker gets its own volume back.', speakOnVolumeSel()))
+        + esphomeRow();
       return row('Backend', 'Text-to-speech for assistant replies.',
         seg('tts', [['none', 'None'], ['local', 'Local'], ['cloud', 'Cloud'], ['wyoming', 'Network']], s)) + panel + dev + speakOn;
     },
@@ -2082,6 +2101,11 @@ document.addEventListener('change', (e) => {
     afterChange(el, sectionOf(el));
     return;
   }
+  if (el.dataset && el.dataset.esphomePick !== undefined) {
+    esphomePick = +el.value;
+    renderSection(sectionOf(el));
+    return;
+  }
   if (el.dataset && el.dataset.speakOnVolume !== undefined) {
     if (el.value) set(cfg, 'tts.speak_on_volume', +el.value);
     else if (cfg.tts) delete cfg.tts.speak_on_volume;
@@ -2325,6 +2349,8 @@ async function putSecret(env, value, sec) {
     if (!meta.secrets) meta.secrets = {};
     meta.secrets[env] = !!value;
     toast(value ? env + ' saved' : env + ' cleared');
+    // An ESPHome key adds its device to, or removes it from, "Speak on".
+    if (env.startsWith('ESPHOME_')) { try { meta = await api('/api/meta'); } catch (_) { /* keep the old list */ } }
   } catch (err) {
     toast('Could not save key: ' + err.message, true);
   }

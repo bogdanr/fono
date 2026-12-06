@@ -661,9 +661,13 @@ voice_discovery = true
 [tts.speak_on]                       # absent = speak on this computer
 kind = "cast"                        # "cast": Google Nest / Cast device or group
                                      # "upnp": UPnP (DLNA) media renderer
+                                     # "esphome": ESPHome device with a media
+                                     #   player; its API key is in the secrets
+                                     #   file as ESPHOME_<NAME>_KEY
 name = "Kitchen display"
 id = "8e04d56bcccfecb875228ffd6a2b340f"
-address = "192.168.0.111:8009"       # for "upnp": the device description URL
+address = "192.168.0.111:8009"       # host:port; for "upnp" the device
+                                     # description URL
 # members = ["192.168.0.111:8009", "192.168.0.162:8009"]   # speaker groups only
 ```
 
