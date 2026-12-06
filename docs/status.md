@@ -141,6 +141,185 @@ that).
   while it holds the microphone, Home Assistant does not get it back until
   its entry is reloaded.
 
+**The reload hand-over was rejected by the user; a firmware change is
+drafted instead.** Why the satellite takes one client: `voice_assistant`
+keeps one `api_client_`, sends it the start request and the microphone
+audio, and takes its events (ESPHome `dev` and 2026.11.2 read). A second
+subscriber is dropped without an answer.
+
+- Draft: an announcement (`VoiceAssistantAnnounceRequest`) from a client
+  that is not subscribed is accepted while the device is idle. That client
+  stands in as `api_client_` until the device is idle again, so the
+  conversation that `start_conversation` opens goes to it; then the
+  subscriber is put back. A refusal is answered with
+  `VoiceAssistantAnnounceFinished{success=false}`. +37 −6 lines in
+  `voice_assistant.cpp`, `voice_assistant.h` and `api_connection.cpp`, plus
+  one line so `voice_assistant.connected` keeps meaning "a client is
+  subscribed"; no protocol change, no capability bit. Not on a device yet.
+- Pushed, with the user's go-ahead, to their existing fork
+  `bogdanr/esphome`: branch `voice-assistant-announce-from-any-client` (on
+  `dev`, for the PR) and `voice-assistant-announce-from-any-client-2026.11.2`
+  (on the release the add-on builds with, for Pulica). No PR opened.
+  `clang-format` clean. Missing for a PR by ESPHome's own rules: a test
+  under `tests/`, and results from a real board.
+- Compiles for Pulica: its config with the patched `api` and
+  `voice_assistant` on ESPHome 2026.11.2, built locally with dummy secrets
+  (flash 43.5 %, RAM 40.0 %). That also answers whether upstream's modules
+  build on 2026.11.2: they do.
+- Pulica's YAML, read through Home Assistant's ESPHome add-on (ingress
+  WebSocket, `devices/get_config`): RealDeco/xiaozhi-esphome, Ball v2,
+  modular Sendspin edition. It names the same three module files as
+  upstream's current sample and pulls them from `main` at every build, so
+  there is nothing to update in it. The device runs a build of 2026-10-09
+  on ESPHome 2026.9.1; upstream changed one thing for it since (2026-10-27,
+  a text truncation fix). The add-on now builds with 2026.11.2; the config
+  validates there.
+
+**The firmware change is on Pulica and Fono listens through it.**
+
+- Installed by request: the `external_components` block was appended to
+  `pulica.yaml` on Home Assistant (through the add-on's WebSocket API),
+  compiled there in 23 minutes and uploaded over the air. Pulica now runs
+  ESPHome 2026.11.2, compiled 2026-12-06 11:04. The original YAML is the
+  file minus that block.
+- On the device, with Home Assistant subscribed throughout (checked by a
+  subscribe attempt that the device refuses, naming the holder):
+  - a client that never subscribed announced with `start_conversation` and
+    received 3.04 s of microphone audio, first audio 2.2 s after the
+    request;
+  - a second such client, during that conversation, got
+    `AnnounceFinished{success=false}` within 10 ms and no audio;
+  - the first client dropped its connection mid-conversation: no audio
+    went anywhere else, and the next announcement was accepted;
+  - Home Assistant's `assist_satellite.announce` still played.
+- Fono: `esphome::Connection::ask` / `next_audio` / `finish_listening`,
+  `network_speaker::listen_on` (serves 0.1 s of silence as the
+  announcement), and in `fono-mcp-server/src/voice_io.rs` a `MicSource`
+  that feeds the same silence-watch and STT path from the satellite. Used
+  when "Speak on" is an ESPHome device; this computer's microphone
+  otherwise and on any failure.
+- End to end through `fono.listen` from a test MCP client (agent set to
+  two-way in a scratch config): the prompt played on Pulica, the microphone
+  opened about 2 s later, and the user's Romanian sentence came back
+  transcribed. The user noticed the recording panel on the laptop; it is
+  no longer shown when the satellite listens. In a second run the
+  transcript was garbage after a 10 s timeout; not looked into (the room
+  was not quiet, and the silence detector is tuned for the laptop
+  microphone).
+- Size gate: 24,971,824 B (23.81 MiB) of 25 MiB, 39,680 B more than
+  before the listening code. Gates: fmt, clippy, 2,206 tests.
+- **Pulica's screen stayed on "thinking" after an answer** (reported by
+  the user). Two causes, both fixed:
+  - Fono closed the connection right after its last messages while
+    microphone audio was still unread. Linux then resets the connection,
+    and the satellite discards what it had not read: sometimes the end of
+    the run. `Connection::goodbye` now waits for the satellite's answer
+    (up to 500 ms) before closing. This also covers the volume that is put
+    back after speaking.
+  - The firmware change ended a borrower's run without firing `on_end`
+    when the borrower disconnected, so nothing reset the display. It now
+    fires `on_end` (second commit on both fork branches; rebuilt in
+    2.5 minutes and installed, compiled 2026-12-06 11:59).
+  - On the device afterwards: a borrower dropped after end of speech and
+    one dropped while listening both return the display to idle; three
+    Fono listens in a row (with text, without, dropped) do too.
+  - Fono also sends what it heard (`STT_END`), which the satellite shows,
+    and waits for the conversation to end before it listens again after
+    the relevance filter drops an utterance. If the satellite cannot be
+    opened again, this computer's microphone and panel take over.
+- **The ESPHome change now has a test, and the test found a third fault.**
+  - `tests/components/voice_assistant/test_announce_from_any_client.cpp`
+    on the fork's `dev` branch runs the production voice assistant on the
+    host: three API connections on loopback sockets, a fake microphone and
+    a fake media player, nine cases. The component had no host test; its
+    `__init__.py` compiles `voice_assistant.cpp` in the test's translation
+    unit against the FreeRTOS ring buffer double of the `ring_buffer`
+    tests. Run with `script/cpp_unit_test.py voice_assistant`.
+  - The fault: when the borrower left mid-run, Home Assistant got a
+    `VoiceAssistantRequest{start=false}` for a run it never had. `loop()`
+    made the device idle, which put the subscriber back, and only then
+    signalled the stop. The stop is now signalled first. Fixed on both
+    fork branches; Pulica rebuilt and installed a third time (compiled
+    2026-12-06 12:15) and the on-device checks repeated.
+  - On `dev`, `on_end` for a borrower that left goes through upstream's own
+    pending-end path (`end_run_()` when it leaves) and not a second
+    trigger; the 2026.11.2 branch has no such path and keeps the direct
+    trigger.
+  - Checked: each of three deliberate breakages of the change fails one
+    case. With ESPHome's other host tests in one binary, 6,505 tests pass
+    (`dlms_meter` and `dsmr` left out: they need Mbed TLS development
+    files this machine lacks). `clang-format`, `ruff` and `ci-custom.py`
+    pass, and ESPHome's own build test of the component for the ESP32
+    (`script/test_build_components.py -c voice_assistant -t esp32-idf`)
+    compiles on `dev`.
+  - A forced `-include` in a test's build flags turns off the precompiled
+    header for the whole test binary, and `core/test_helpers.cpp` then no
+    longer compiles. The test avoids it.
+- The change is proposed upstream as esphome/esphome#23854: one commit
+  (`ab1e9de9`) on the fork's `voice-assistant-announce-from-any-client`
+  branch, with the on-device results posted as a comment. Its
+  documentation is esphome/esphome.io#8375 (against `next`), which the
+  code PR needs: a new feature without one gets the blocking label
+  `needs-docs`. ESPHome's clang-tidy rejected an ignored `send_message`
+  result that GCC accepts; fixed in the same commit. No feature request
+  was opened first. The board ran the 2026.11.2 backport, not the
+  `dev` branch, and the comment says so.
+- Copilot's automated review of the PR listed eight points; all were
+  real and are fixed in a second commit (`f8b629a6`), each with a test
+  that fails without its fix (15 cases now), except the wake word
+  configuration one, which the host build cannot observe:
+  - wake word configuration is routed to the subscribed client;
+  - nobody can subscribe, and nobody (the borrower included) can announce,
+    until a loan is over;
+  - the subscribed client keeps its conversation ID across a loan;
+  - ending a loan cancels the borrower's playback timeout and follow-up
+    flag (without this Home Assistant got a stray `AnnounceFinished`) and
+    marks its run over, so `on_end` does not wait for a `RUN_END` that
+    cannot arrive;
+  - when the subscribed client leaves during a loan the borrower is told.
+  The docs PR wording was made generic ("the client connected to the voice
+  assistant"). Pulica first kept the earlier backport (`aef0d954`),
+  then got these too: see below.
+  ESPHome's lint forbids `delay()` of 50 ms or more, and on the host the
+  scheduler ignores the time passed to `call()`, so a test cannot fake a
+  long timeout; the test shortens the timeout instead.
+- The review fixes are ported to the 2026.11.2 branch (`4ae03463`) and
+  installed on Pulica (compiled 2026-12-06 16:49). That release has no
+  pending-end path, so the branch keeps its own flag for "a run was asked
+  of the borrower and has not ended" and fires `on_end` from it when the
+  loan ends. On the device: a guest conversation works; during it the
+  guest's second announcement is refused and another client's subscribe
+  is refused in favour of Home Assistant, also right after the guest
+  drops; a guest that leaves with a follow-up pending starts nothing for
+  Home Assistant in the 20 s after; Home Assistant's own announce works
+  and none of its 51 entities is unavailable. All nine Copilot threads
+  are resolved; both PRs have every check green and wait for a human
+  review. The firmware change costs 360 B of flash and 24 B of RAM on the
+  ESP32 (ESPHome's memory report on the PR).
+- **A fourth way to leave Pulica's screen stuck, fixed in Fono.** The
+  satellite's stock `on_end` skips the return to idle when the voice
+  assistant is still running, and it runs one loop after `RUN_END`. A
+  `RUN_END` that arrives while the microphone is still closing therefore
+  leaves the display where it was: on "thinking" when `RUN_END` came
+  within 60 ms of `STT_VAD_END`, on "waiting" when it came with no
+  `STT_VAD_END` at all (a dropped listen). 100 ms was enough. Upstream
+  `dev` fires `on_end` the same way, so this is not from the loan change,
+  and Home Assistant does not trip it because its pipeline takes longer.
+  It showed after 3 s of listening and not after 1.5 s, which is why the
+  short tests on the previous build missed it. Why is a guess: `on_end`
+  first waits for the media player to stop announcing, and that may
+  outlast a short listen.
+  `Connection::end_conversation` now closes the microphone if nobody did
+  and sends `RUN_END` no sooner than 300 ms after. Checked on the device
+  with a script client using those timings (five rounds, display back at
+  idle each time) and by a test against the stand-in satellite. Not
+  checked with Fono itself: every agent is set to one-way voice, so
+  `fono.listen` opens no microphone. Gates: fmt, clippy, 2,207 tests; the
+  size gate was not rerun for this change.
+- Not done: `fono.confirm` uses the same path and was
+  not tried. Barge-in and the assistant's own turns do not listen through
+  the satellite.
+
 **Remote web client.** Not built. Only the message types exist
 (`fono-net-codec/src/fono.rs`); there is no server for them and no browser
 page with a microphone.

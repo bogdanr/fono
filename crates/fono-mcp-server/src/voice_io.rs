@@ -158,6 +158,11 @@ impl OverlayGuard {
         Self { handle }
     }
 
+    /// A guard that shows nothing.
+    pub(crate) const fn none() -> Self {
+        Self { handle: None }
+    }
+
     /// Cheap clone of the underlying handle. Returned `None` when the
     /// guard is a no-op so callers can short-circuit per-frame
     /// pushes.
@@ -824,7 +829,20 @@ pub async fn listen_once(
     // new IPC channel asking the daemon to paint on the MCP server's
     // behalf — deferred until the double-paint actually shows up as a
     // complaint in practice.
-    let overlay = OverlayGuard::spawn(cfg);
+    //
+    // Where Fono speaks on a voice satellite, it listens there too. The
+    // satellite shows that it is listening on its own screen; a panel on
+    // this computer would say that this computer's microphone is open.
+    let satellite = current_speak_on(cfg, daemon_ipc_candidates)
+        .await
+        .0
+        .filter(|speaker| speaker.kind == fono_core::config::NetworkSpeakerKind::Esphome);
+    let mut satellite_mic = match satellite.as_ref() {
+        Some(speaker) => open_satellite_mic(speaker).await,
+        None => None,
+    };
+    let mut on_satellite = satellite_mic.is_some();
+    let mut overlay = if on_satellite { OverlayGuard::none() } else { OverlayGuard::spawn(cfg) };
     overlay.set_state(OverlayState::Recording { db: 0 });
 
     let max_rejections = cfg.mcp.relevance_max_rejections;
@@ -870,8 +888,20 @@ pub async fn listen_once(
         }
         let per_iter_secs = max_seconds.max(1).min(remaining.as_secs().max(1) as u32);
 
-        let (pcm, reason, iter_ms) =
-            capture_pcm_once(cfg, &overlay, per_iter_secs, &cancelled).await?;
+        // The satellite's microphone is opened again for each further
+        // utterance. If that fails this computer's is used from then on,
+        // and shows its panel.
+        let mic = match (satellite_mic.take(), satellite.as_ref()) {
+            (Some(mic), _) => Some(mic),
+            (None, Some(speaker)) if on_satellite => open_satellite_mic(speaker).await,
+            _ => None,
+        };
+        if on_satellite && mic.is_none() {
+            on_satellite = false;
+            overlay = OverlayGuard::spawn(cfg);
+        }
+        let (pcm, reason, iter_ms, conversation) =
+            capture_pcm_once(cfg, &overlay, per_iter_secs, &cancelled, mic).await?;
         capture_ms_acc = capture_ms_acc.saturating_add(iter_ms);
 
         // Propagate cancellation immediately — don't transcribe or filter,
@@ -907,6 +937,12 @@ pub async fn listen_once(
         };
         stt_ms_acc = stt_ms_acc
             .saturating_add(stt_started.elapsed().as_millis().min(u64::MAX as u128) as u64);
+        // The satellite shows what was heard and goes back to idle. Only
+        // waited for when it has to listen again: the answer is ready.
+        let ending = conversation.map(|conversation| {
+            let heard = transcript.clone();
+            tokio::spawn(async move { conversation.finish(&heard).await })
+        });
 
         // Total wall-clock so far (capture + STT for this iteration
         // plus everything that came before). Reported back to the
@@ -1008,6 +1044,9 @@ pub async fn listen_once(
                 overlay.set_state(OverlayState::Ignoring { reason: map_ignore_reason(why) });
                 tokio::time::sleep(Duration::from_millis(700)).await;
                 overlay.set_state(OverlayState::Recording { db: 0 });
+                if let Some(ending) = ending {
+                    let _ = ending.await;
+                }
             }
         }
     }
@@ -1023,12 +1062,16 @@ pub async fn listen_once(
 /// polling loop checks it every 50 ms. When `true` the function
 /// returns early with [`ListenStopReason::Cancelled`] so the caller
 /// can abort without transcribing the partial buffer.
+///
+/// With a `satellite_mic` the audio comes from that voice satellite;
+/// otherwise from this computer's microphone.
 async fn capture_pcm_once(
     cfg: &Config,
     overlay: &OverlayGuard,
     max_seconds: u32,
     cancelled: &Arc<AtomicBool>,
-) -> Result<(Vec<f32>, ListenStopReason, u64)> {
+    satellite_mic: Option<fono_net::network_speaker::SatelliteMic>,
+) -> Result<(Vec<f32>, ListenStopReason, u64, Option<fono_net::network_speaker::SatelliteMic>)> {
     let capture = AudioCapture::new(CaptureConfig::default());
     let buffer = Arc::new(Mutex::new(RecordingBuffer::default()));
     let envelope = Arc::new(Mutex::new(EnvelopeFollower::new(EnvelopeConfig::default())));
@@ -1059,58 +1102,64 @@ async fn capture_pcm_once(
     let mut metrics_tick: u8 = 0;
 
     let started = Instant::now();
-    let handle = capture
-        .start_with_forwarder(move |pcm: &[f32]| {
-            if let Ok(mut b) = buffer_cb.lock() {
-                b.push_slice(pcm, cap_samples);
+    let forward = move |pcm: &[f32]| {
+        if let Ok(mut b) = buffer_cb.lock() {
+            b.push_slice(pcm, cap_samples);
+        }
+        // Raw PCM is *not* pushed straight to the overlay here
+        // — the visualizer task spawned below reads the shared
+        // `buffer` on a 50 ms tick and emits style-appropriate
+        // frames (gained samples for Oscilloscope, FFT bins for
+        // Fft/Heatmap, level only for Bars). Pushing raw PCM from
+        // the capture callback would race the task and bypass
+        // the gain/FFT path the renderer expects.
+        if let (Ok(mut env), Ok(mut sw), Ok(mut done), Ok(mut pnd)) =
+            (envelope_cb.lock(), watch_cb.lock(), committed_cb.lock(), pondering_cb.lock())
+        {
+            if *done {
+                return;
             }
-            // Raw PCM is *not* pushed straight to the overlay here
-            // — the visualizer task spawned below reads the shared
-            // `buffer` on a 50 ms tick and emits style-appropriate
-            // frames (gained samples for Oscilloscope, FFT bins for
-            // Fft/Heatmap, level only for Bars). Pushing raw PCM from
-            // the capture callback would race the task and bypass
-            // the gain/FFT path the renderer expects.
-            if let (Ok(mut env), Ok(mut sw), Ok(mut done), Ok(mut pnd)) =
-                (envelope_cb.lock(), watch_cb.lock(), committed_cb.lock(), pondering_cb.lock())
-            {
-                if *done {
-                    return;
+            for chunk in pcm.chunks(ENVELOPE_FRAME_SAMPLES) {
+                env.push_frame(chunk);
+                let frame_ms = (chunk.len() as f32 * 1000.0) / 16_000.0;
+                let snap = env.snapshot();
+                metrics_tick = metrics_tick.wrapping_add(1);
+                if metrics_tick.is_multiple_of(5) {
+                    if let Some(o) = overlay_for_cb.as_ref() {
+                        let silence_rms = snap.voiced_rms * SILENCE_GAIN;
+                        o.push_gate_metrics(snap.inst_rms, snap.voiced_rms, silence_rms);
+                    }
                 }
-                for chunk in pcm.chunks(ENVELOPE_FRAME_SAMPLES) {
-                    env.push_frame(chunk);
-                    let frame_ms = (chunk.len() as f32 * 1000.0) / 16_000.0;
-                    let snap = env.snapshot();
-                    metrics_tick = metrics_tick.wrapping_add(1);
-                    if metrics_tick.is_multiple_of(5) {
+                match sw.push(snap, frame_ms) {
+                    SilenceEvent::EnteredPondering => {
+                        *pnd = true;
                         if let Some(o) = overlay_for_cb.as_ref() {
-                            let silence_rms = snap.voiced_rms * SILENCE_GAIN;
-                            o.push_gate_metrics(snap.inst_rms, snap.voiced_rms, silence_rms);
+                            o.set_state(OverlayState::Pondering { db: 0, walk_progress: 0 });
                         }
                     }
-                    match sw.push(snap, frame_ms) {
-                        SilenceEvent::EnteredPondering => {
-                            *pnd = true;
-                            if let Some(o) = overlay_for_cb.as_ref() {
-                                o.set_state(OverlayState::Pondering { db: 0, walk_progress: 0 });
-                            }
+                    SilenceEvent::ResumedFromPondering => {
+                        *pnd = false;
+                        if let Some(o) = overlay_for_cb.as_ref() {
+                            o.set_state(OverlayState::Recording { db: 0 });
                         }
-                        SilenceEvent::ResumedFromPondering => {
-                            *pnd = false;
-                            if let Some(o) = overlay_for_cb.as_ref() {
-                                o.set_state(OverlayState::Recording { db: 0 });
-                            }
-                        }
-                        SilenceEvent::Committed => {
-                            *done = true;
-                            break;
-                        }
-                        _ => {}
                     }
+                    SilenceEvent::Committed => {
+                        *done = true;
+                        break;
+                    }
+                    _ => {}
                 }
             }
-        })
-        .context("audio capture start failed")?;
+        }
+    };
+    // Set when the satellite stops listening on its own.
+    let source_ended = Arc::new(AtomicBool::new(false));
+    let source = match satellite_mic {
+        Some(mic) => MicSource::satellite(mic, forward, Arc::clone(&source_ended)),
+        None => MicSource::Local(
+            capture.start_with_forwarder(forward).context("audio capture start failed")?,
+        ),
+    };
 
     // Spawn the style-aware visualization ticker. Mirrors the
     // daemon's `spawn_waveform_level_task` (`crates/fono/src/session.rs:778-940`).
@@ -1127,7 +1176,9 @@ async fn capture_pcm_once(
     let mut last_walk_progress: u16 = 0;
 
     let reason = loop {
-        if *committed.lock().expect("silence-commit mutex poisoned") {
+        if *committed.lock().expect("silence-commit mutex poisoned")
+            || source_ended.load(Ordering::Acquire)
+        {
             break ListenStopReason::Silence;
         }
         if Instant::now() >= deadline {
@@ -1158,15 +1209,106 @@ async fn capture_pcm_once(
     if let Some(h) = visualizer_handle {
         h.abort();
     }
-    // Dropping the handle joins the capture thread.
-    drop(handle);
+    let conversation = source.close().await;
 
     let pcm: Vec<f32> = {
         let b = buffer.lock().expect("recording buffer mutex poisoned");
         b.samples().to_vec()
     };
 
-    Ok((pcm, reason, duration_ms))
+    Ok((pcm, reason, duration_ms, conversation))
+}
+
+/// After a satellite could not be listened on for a reason that will not go
+/// away by itself (firmware that does not allow it, a wrong key), how long
+/// to listen on this computer without asking it again. Each failed try
+/// costs the user seconds of waiting before the microphone opens.
+const SATELLITE_RETRY_AFTER: Duration = Duration::from_secs(600);
+
+/// Open the microphone of the voice satellite Fono speaks on. `None` means
+/// listen on this computer.
+async fn open_satellite_mic(
+    speaker: &fono_core::config::NetworkSpeaker,
+) -> Option<fono_net::network_speaker::SatelliteMic> {
+    static RETRY_AT: Mutex<Option<Instant>> = Mutex::new(None);
+    if RETRY_AT.lock().ok()?.is_some_and(|at| Instant::now() < at) {
+        return None;
+    }
+    match fono_net::network_speaker::listen_on(speaker).await {
+        Ok(mic) => Some(mic),
+        Err(e) => {
+            let busy = e.downcast_ref::<fono_net::esphome::Busy>().is_some();
+            warn!(
+                target: "fono_mcp_server::voice_io",
+                "cannot listen on {}: {e:#}; listening on this computer instead", speaker.name
+            );
+            if !busy {
+                if let Ok(mut retry_at) = RETRY_AT.lock() {
+                    *retry_at = Some(Instant::now() + SATELLITE_RETRY_AFTER);
+                }
+            }
+            None
+        }
+    }
+}
+
+/// Where the audio of one utterance comes from.
+enum MicSource {
+    /// This computer's microphone. Dropping the handle joins the capture
+    /// thread.
+    Local(fono_audio::CaptureStreamHandle),
+    Satellite {
+        /// Returns the satellite once it has been told to stop listening.
+        task: tokio::task::JoinHandle<fono_net::network_speaker::SatelliteMic>,
+        stop: Arc<tokio::sync::Notify>,
+    },
+}
+
+impl MicSource {
+    /// Feed `forward` with the satellite's audio until [`Self::close`], or
+    /// until the satellite stops, which sets `ended`.
+    fn satellite(
+        mut mic: fono_net::network_speaker::SatelliteMic,
+        mut forward: impl FnMut(&[f32]) + Send + 'static,
+        ended: Arc<AtomicBool>,
+    ) -> Self {
+        let stop = Arc::new(tokio::sync::Notify::new());
+        let stopped = Arc::clone(&stop);
+        let task = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    audio = mic.next_audio() => match audio {
+                        Some(samples) => {
+                            let pcm: Vec<f32> =
+                                samples.iter().map(|s| f32::from(*s) / 32_768.0).collect();
+                            forward(&pcm);
+                        }
+                        None => break,
+                    },
+                    () = stopped.notified() => break,
+                }
+            }
+            ended.store(true, Ordering::Release);
+            mic.stop().await;
+            mic
+        });
+        Self::Satellite { task, stop }
+    }
+
+    /// Stop listening. A satellite closes its microphone and is returned:
+    /// its conversation is still to be ended, with what was heard.
+    async fn close(self) -> Option<fono_net::network_speaker::SatelliteMic> {
+        match self {
+            Self::Local(handle) => {
+                drop(handle);
+                None
+            }
+            Self::Satellite { task, stop } => {
+                stop.notify_one();
+                task.await.ok()
+            }
+        }
+    }
 }
 
 /// Spawn the style-aware visualization ticker that feeds the overlay

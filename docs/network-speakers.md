@@ -110,9 +110,34 @@ announcement, the way the device plays announcements from Home Assistant.
   sets up by default.
 - The key is stored in Fono's secrets file as `ESPHOME_<NAME>_KEY`, with
   the device's name in capitals.
-- **Microphone.** Fono does not listen through the satellite yet. A
-  satellite gives its microphone to one program at a time, and if Home
-  Assistant uses the device as a voice satellite, it holds it.
+### Listening through the satellite
+
+When Fono speaks on a voice satellite and then needs your answer (an agent
+in conversation mode asking a question), it listens through the satellite's
+microphone and not this computer's. The satellite shows that it is
+listening; this computer shows no recording panel.
+
+This needs firmware that lets a second program borrow the satellite:
+stock ESPHome gives the microphone to one program only, which is usually
+Home Assistant. The change is proposed for ESPHome and not part of it yet.
+Until your satellite has it, or whenever the satellite is busy with
+Home Assistant, Fono listens on this computer as before. To build it into
+your own firmware, add to the device's YAML:
+
+```yaml
+external_components:
+  - source: github://bogdanr/esphome@voice-assistant-announce-from-any-client-2026.11.2
+    components: [api, voice_assistant]
+    refresh: 0s
+```
+
+- Home Assistant keeps the satellite: its wake word and announcements work
+  as before. A wake word spoken while Fono is listening is ignored.
+- The microphone opens about 2 seconds after Fono finishes speaking. Wait
+  for the satellite to show that it is listening.
+- On firmware without the change, Fono waits 5 seconds for the satellite
+  the first time, then uses this computer for the next 10 minutes without
+  asking again.
 
 ## What to expect
 

@@ -1209,7 +1209,7 @@ async fn start(target: &Target) -> Result<Session, StartError> {
     })
 }
 
-fn random_token() -> Result<String> {
+pub(super) fn random_token() -> Result<String> {
     use std::fmt::Write as _;
     let mut bytes = [0u8; 16];
     getrandom::getrandom(&mut bytes).map_err(|e| anyhow!("no random source: {e}"))?;

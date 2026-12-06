@@ -36,6 +36,19 @@ const SUBSCRIBE_STATES_REQUEST: u16 = 20;
 const LIST_ENTITIES_MEDIA_PLAYER: u16 = 63;
 const MEDIA_PLAYER_STATE: u16 = 64;
 const MEDIA_PLAYER_COMMAND: u16 = 65;
+const VOICE_ASSISTANT_REQUEST: u16 = 90;
+const VOICE_ASSISTANT_RESPONSE: u16 = 91;
+const VOICE_ASSISTANT_EVENT: u16 = 92;
+const VOICE_ASSISTANT_AUDIO: u16 = 106;
+const VOICE_ASSISTANT_ANNOUNCE: u16 = 119;
+const VOICE_ASSISTANT_ANNOUNCE_FINISHED: u16 = 120;
+
+// Voice assistant events, as numbered in `api.proto`.
+const EVENT_RUN_START: u64 = 1;
+const EVENT_RUN_END: u64 = 2;
+const EVENT_STT_START: u64 = 3;
+const EVENT_STT_END: u64 = 4;
+const EVENT_STT_VAD_END: u64 = 12;
 
 /// Every frame starts with this byte when the API is encrypted. A device
 /// without encryption starts its frames with 0.
@@ -55,6 +68,11 @@ pub fn parse_key(text: &str) -> Result<[u8; 32]> {
         .and_then(|bytes| bytes.try_into().ok())
         .context("the encryption key must be 32 bytes in base64, as in the device's configuration")
 }
+
+/// The satellite is in a conversation with another program and refused ours.
+#[derive(Debug, thiserror::Error)]
+#[error("the satellite is busy")]
+pub struct Busy;
 
 /// One message of the native API.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +103,8 @@ pub struct Connection {
     reader: JoinHandle<()>,
     /// Our address on this connection: where the device can reach us.
     pub local_ip: IpAddr,
+    /// When the satellite was told to close its microphone.
+    mic_closed: Option<tokio::time::Instant>,
 }
 
 /// Write one frame: the marker byte, the length, then `body`.
@@ -198,7 +218,7 @@ impl Connection {
                 }
             }
         });
-        let mut conn = Self { sender, events, reader, local_ip };
+        let mut conn = Self { sender, events, reader, local_ip, mic_closed: None };
 
         let mut hello = Writer::new();
         hello.string(1, "Fono").varint(2, 1).varint(3, 10);
@@ -316,9 +336,116 @@ impl Connection {
         .await
     }
 
-    /// Tell the device we are leaving, so it does not log a lost client.
-    pub async fn goodbye(&self) {
-        let _ = self.send(DISCONNECT_REQUEST, &[]).await;
+    /// Play `url` on a voice satellite and have it listen afterwards.
+    /// Returns once the satellite has opened its microphone; the audio then
+    /// arrives through [`Self::next_audio`].
+    ///
+    /// Fono does not subscribe to the satellite's voice assistant, so the
+    /// program that does (Home Assistant) keeps it. This needs firmware that
+    /// accepts an announcement from any client; other firmware does not
+    /// answer, which ends in the "no answer" error after `wait`.
+    pub async fn ask(&mut self, url: &str, wait: Duration) -> Result<()> {
+        self.mic_closed = None;
+        let mut announce = Writer::new();
+        announce.string(1, url).bool(4, true);
+        self.send(VOICE_ASSISTANT_ANNOUNCE, &announce.finish()).await?;
+        let field = |m: &Message, number: u32| {
+            Reader::new(&m.body).flatten().find(|(n, _)| *n == number).and_then(|(_, v)| v.as_u64())
+        };
+        let started = self
+            .wait_for(wait, "answer from the satellite's voice assistant", |m| match m.kind {
+                // The run that follows the announcement.
+                VOICE_ASSISTANT_REQUEST => Some(field(m, 1) == Some(1)),
+                // An announcement that ends without having played was refused:
+                // the satellite is in a conversation with someone else.
+                VOICE_ASSISTANT_ANNOUNCE_FINISHED if field(m, 1) != Some(1) => Some(false),
+                _ => None,
+            })
+            .await?;
+        if !started {
+            return Err(Busy.into());
+        }
+        // Port 0: send the audio over this connection.
+        self.send(VOICE_ASSISTANT_RESPONSE, &[]).await?;
+        self.event(EVENT_RUN_START, None).await?;
+        self.event(EVENT_STT_START, None).await
+    }
+
+    /// The next piece of microphone audio after [`Self::ask`]: 16 kHz mono
+    /// 16-bit samples. `None` once the satellite stops or hangs up.
+    pub async fn next_audio(&mut self) -> Option<Vec<i16>> {
+        loop {
+            let message = self.next().await?;
+            match message.kind {
+                VOICE_ASSISTANT_AUDIO => {
+                    let data = Reader::new(&message.body).flatten().find_map(|(n, v)| match v {
+                        Value::Bytes(bytes) if n == 1 => Some(bytes),
+                        _ => None,
+                    });
+                    let samples = data.unwrap_or_default().as_chunks::<2>().0;
+                    return Some(samples.iter().map(|s| i16::from_le_bytes(*s)).collect());
+                }
+                // A request without `start`: the satellite stopped the run.
+                VOICE_ASSISTANT_REQUEST => return None,
+                _ => {}
+            }
+        }
+    }
+
+    /// The speaker has finished: the satellite closes its microphone and
+    /// shows that the answer is being worked on.
+    pub async fn stop_listening(&mut self) -> Result<()> {
+        self.event(EVENT_STT_VAD_END, None).await?;
+        self.mic_closed.get_or_insert_with(tokio::time::Instant::now);
+        Ok(())
+    }
+
+    /// End the conversation [`Self::ask`] started. The satellite shows
+    /// `heard` as what it understood, if anything, and goes back to idle.
+    /// Follow it with [`Self::goodbye`], or the satellite may not get it.
+    pub async fn end_conversation(&mut self, heard: &str) -> Result<()> {
+        // A satellite that hears of the end while its microphone is still
+        // closing does not return its display to idle. Seen on ESPHome
+        // 2026.11.2 (2026-12-06): an end 60 ms after the microphone was
+        // closed left the display on "thinking", one 100 ms after did not.
+        const MIC_CLOSES_WITHIN: Duration = Duration::from_millis(300);
+        if self.mic_closed.is_none() {
+            self.stop_listening().await?;
+        }
+        if let Some(closed) = self.mic_closed {
+            tokio::time::sleep_until(closed + MIC_CLOSES_WITHIN).await;
+        }
+        if !heard.is_empty() {
+            self.event(EVENT_STT_END, Some(("text", heard))).await?;
+        }
+        self.event(EVENT_RUN_END, None).await
+    }
+
+    async fn event(&self, kind: u64, data: Option<(&str, &str)>) -> Result<()> {
+        let mut event = Writer::new();
+        event.varint(1, kind);
+        if let Some((name, value)) = data {
+            let mut pair = Writer::new();
+            pair.string(1, name).string(2, value);
+            event.bytes(2, &pair.finish());
+        }
+        self.send(VOICE_ASSISTANT_EVENT, &event.finish()).await
+    }
+
+    /// Tell the device we are leaving and wait until it has taken note, so
+    /// it does not log a lost client.
+    ///
+    /// The wait matters. A connection closed with unread data in it (the
+    /// satellite's microphone audio) is reset, and a reset connection makes
+    /// the device discard what it had not read yet: the last messages sent
+    /// before this one. A satellite that never read the end of a
+    /// conversation kept showing that it was working (ESP32-S3, 2026-12-06).
+    pub async fn goodbye(&mut self) {
+        const ANSWER: Duration = Duration::from_millis(500);
+        if self.send(DISCONNECT_REQUEST, &[]).await.is_ok() {
+            let answered = |m: &Message| (m.kind == DISCONNECT_RESPONSE).then_some(());
+            let _ = self.wait_for(ANSWER, "goodbye", answered).await;
+        }
     }
 }
 

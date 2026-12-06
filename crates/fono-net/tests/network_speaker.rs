@@ -582,6 +582,14 @@ struct Satellite {
     stops: usize,
     volumes: Vec<f32>,
     streams: Vec<Vec<u8>>,
+    /// In a conversation with someone else: announcements are refused.
+    busy: bool,
+    /// Voice assistant events received, by number.
+    events: Vec<u64>,
+    /// When each of them arrived.
+    event_times: Vec<std::time::Instant>,
+    /// The text of each "speech-to-text end" event.
+    heard: Vec<String>,
 }
 
 const SATELLITE_KEY: [u8; 32] = [42; 32];
@@ -604,6 +612,8 @@ async fn satellite() -> (SocketAddr, Arc<Mutex<Satellite>>) {
     (address, seen)
 }
 
+// One arm per message of the protocol; splitting it would scatter them.
+#[allow(clippy::too_many_lines)]
 async fn satellite_connection(mut socket: TcpStream, seen: Arc<Mutex<Satellite>>) {
     use fono_net::esphome::{noise, open, read_frame, seal, write_frame};
     use fono_net_codec::protobuf::{Reader, Value as Field, Writer};
@@ -649,6 +659,57 @@ async fn satellite_connection(mut socket: TcpStream, seen: Arc<Mutex<Satellite>>
             }
             20 => send(64, state(1)).await,
             5 => send(6, Vec::new()).await,
+            // An announcement that starts a conversation: play it, report
+            // it finished, then ask to start and stream the microphone.
+            119 => {
+                let fields: Vec<_> = Reader::new(&message.body).flatten().collect();
+                let url = fields.iter().find(|(n, _)| *n == 1).and_then(|(_, v)| v.as_str());
+                let mut finished = Writer::new();
+                if seen.lock().unwrap().busy {
+                    send(120, finished.finish()).await;
+                    continue;
+                }
+                let clip = fetch(url.unwrap(), || async {}).await.unwrap();
+                seen.lock().unwrap().streams.push(clip);
+                finished.bool(1, true);
+                send(120, finished.finish()).await;
+                let mut start = Writer::new();
+                start.bool(1, true);
+                send(90, start.finish()).await;
+            }
+            // The reply to the start request: microphone audio from here on,
+            // 32 ms at a time, until the run is ended.
+            91 => {
+                let (seen, send) = (seen.clone(), send.clone());
+                tokio::spawn(async move {
+                    let samples: Vec<u8> =
+                        (0..512i16).flat_map(|i| (i * 16).to_le_bytes()).collect();
+                    while !seen.lock().unwrap().events.contains(&2) {
+                        let mut audio = Writer::new();
+                        audio.bytes(1, &samples);
+                        send(106, audio.finish()).await;
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                });
+            }
+            92 => {
+                let mut seen = seen.lock().unwrap();
+                for (number, value) in Reader::new(&message.body).flatten() {
+                    match value {
+                        Field::Bytes(pair) if number == 2 => seen.heard.extend(
+                            Reader::new(pair)
+                                .flatten()
+                                .filter(|(n, _)| *n == 2)
+                                .filter_map(|(_, v)| v.as_str().map(str::to_owned)),
+                        ),
+                        _ if number == 1 => {
+                            seen.events.extend(value.as_u64());
+                            seen.event_times.push(std::time::Instant::now());
+                        }
+                        _ => {}
+                    }
+                }
+            }
             65 => {
                 let fields: Vec<_> = Reader::new(&message.body).flatten().collect();
                 let field = |number| fields.iter().find(|(n, _)| *n == number).map(|(_, v)| *v);
@@ -717,4 +778,78 @@ async fn an_esphome_device_with_another_key_falls_back_to_this_computer() {
 
     assert_eq!(seen.lock().unwrap().plays, 0);
     assert_eq!(local.load(Ordering::SeqCst), 2_400);
+}
+
+#[tokio::test]
+async fn a_satellite_plays_a_clip_then_streams_its_microphone() {
+    use fono_net::network_speaker::stream::{serve, Encoding, SpeechStream};
+    let (address, seen) = satellite().await;
+    let mut conn =
+        fono_net::esphome::Connection::connect(address, &SATELLITE_KEY, Duration::from_secs(2))
+            .await
+            .unwrap();
+    // The clip the satellite plays before it listens.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/clip.flac", listener.local_addr().unwrap());
+    let clip = SpeechStream::new(1, Encoding::FlacMono);
+    clip.push(&[0.0; 2_400], 24_000);
+    clip.close();
+    let http = tokio::spawn(serve(listener, "/clip.flac".into(), clip));
+
+    conn.ask(&url, Duration::from_secs(2)).await.unwrap();
+    let audio = conn.next_audio().await.unwrap();
+    assert_eq!(audio.len(), 512);
+    assert_eq!(audio[..3], [0, 16, 32], "16-bit samples, low byte first");
+    conn.stop_listening().await.unwrap();
+    conn.end_conversation("lights on").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    http.abort();
+
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(&seen.streams[0][0..4], b"fLaC", "the satellite fetched the clip");
+    // Run start, speech-to-text start; then end of speech, what was heard,
+    // run end.
+    assert_eq!(seen.events, [1, 3, 12, 4, 2]);
+    assert_eq!(seen.heard, ["lights on"]);
+    // The satellite had time to close its microphone before the end.
+    assert!(seen.event_times[4] - seen.event_times[2] >= Duration::from_millis(250));
+}
+
+#[tokio::test]
+async fn a_conversation_ended_while_listening_closes_the_microphone_first() {
+    use fono_net::network_speaker::stream::{serve, Encoding, SpeechStream};
+    let (address, seen) = satellite().await;
+    let mut conn =
+        fono_net::esphome::Connection::connect(address, &SATELLITE_KEY, Duration::from_secs(2))
+            .await
+            .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/clip.flac", listener.local_addr().unwrap());
+    let clip = SpeechStream::new(1, Encoding::FlacMono);
+    clip.push(&[0.0; 2_400], 24_000);
+    clip.close();
+    let http = tokio::spawn(serve(listener, "/clip.flac".into(), clip));
+
+    conn.ask(&url, Duration::from_secs(2)).await.unwrap();
+    conn.end_conversation("").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    http.abort();
+
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    // Run start, speech-to-text start; then end of speech and, later, run end.
+    assert_eq!(seen.events, [1, 3, 12, 2]);
+    assert!(seen.event_times[3] - seen.event_times[2] >= Duration::from_millis(250));
+}
+
+#[tokio::test]
+async fn a_busy_satellite_refuses_and_says_so() {
+    let (address, seen) = satellite().await;
+    seen.lock().unwrap().busy = true;
+    let mut conn =
+        fono_net::esphome::Connection::connect(address, &SATELLITE_KEY, Duration::from_secs(2))
+            .await
+            .unwrap();
+    let refused =
+        conn.ask("http://127.0.0.1:9/clip.flac", Duration::from_secs(2)).await.unwrap_err();
+    assert!(refused.downcast_ref::<fono_net::esphome::Busy>().is_some(), "{refused:#}");
 }

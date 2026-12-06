@@ -146,8 +146,29 @@ devices. The binary budget (ADR 0022) allows only a marginal increase.
       word engine ran out of buffer.
     - The media player needs no claim on the device. The microphone does:
       the voice assistant accepts one API client, the first to subscribe,
-      and refused Fono while Home Assistant held it. Listening through a
-      satellite is not built.
+      and refused Fono while Home Assistant held it.
+
+    **Listening** goes through the satellite too, without subscribing. Fono
+    sends `VoiceAssistantAnnounceRequest` with `start_conversation` and a
+    0.1 s clip of silence; the satellite plays it, opens its microphone and
+    streams 16 kHz audio to Fono, which ends the run when the speaker
+    stops. Stock ESPHome drops that request from a client that is not
+    subscribed. A change of about 40 lines, proposed upstream and not
+    merged, lets such a client stand in for the subscribed one until the
+    satellite is idle again; it is kept at
+    `bogdanr/esphome@voice-assistant-announce-from-any-client`. Measured on
+    the same satellite with that change, 2026-12-06: microphone open 1.9 s
+    after the request; a second client is refused while one is listening;
+    when the listening client drops out the satellite returns to idle; Home
+    Assistant stays the subscribed client throughout and its own
+    announcement still plays. On firmware without the change Fono gets no
+    answer, listens on this computer, and does not ask that satellite again
+    for 10 minutes.
+
+    Rejected: making Home Assistant let go by reloading its config entry
+    for the device, and reloading it again afterwards. It works, but the
+    device's entities go unavailable twice per question and Home Assistant
+    loses the satellite if Fono dies in between.
 
     A device does not announce what it is, so "Speak on" lists the ESPHome
     devices Fono has an API key for. The key lives in the secrets file as
