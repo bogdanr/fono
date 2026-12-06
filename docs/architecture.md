@@ -34,9 +34,10 @@ fono-ipc         Unix-socket single-instance protocol (length-prefixed JSON)
 fono-download    streaming HTTPS with SHA-256 verify + range resume
 fono-http        shared HTTP instrumentation, body watchdog, upstream
                  request-id helpers for every cloud backend
-fono-net         Wyoming-protocol server + mDNS LAN peer discovery
+fono-net         Wyoming-protocol server, mDNS / SSDP LAN discovery, and
+                 network speakers (Cast, UPnP, ESPHome native API)
 fono-net-codec   length-prefixed JSON framing shared by Wyoming and the
-                 fono-internal IPC protocols
+                 fono-internal IPC protocols; protobuf for Cast and ESPHome
 fono-update      self-update: GitHub Releases poll, archive download,
                  SHA-256 verify, in-place atomic replace + re-exec
 ```

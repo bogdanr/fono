@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-06
+
+### Added
+
+- **Fono can speak through your network speakers.** Choose one under
+  **Speak on** in the tray or under Voice on the settings page: a Google Nest
+  Hub or other Cast device, a Google Home speaker group, a UPnP (DLNA) device
+  such as an AV receiver, or an ESPHome voice satellite. Agent speech,
+  assistant replies and `fono speak stream` follow the choice; a hands-free
+  live conversation stays on this computer. Fono finds the speakers by
+  itself; an ESPHome device needs its API encryption key. See
+  `docs/network-speakers.md`.
+- **Speech never gets lost on the way.** If the speaker is busy, off or
+  cannot fetch the audio, the speech plays on this computer, and a desktop
+  notification says why when it is a fault. Fono does not interrupt a Cast
+  device that is playing something else. It cannot tell that an AV receiver
+  is playing another input, and will interrupt it.
+- **A speech volume for the network speaker:** the speaker's own, 30%, 50%
+  or 70%, in the tray and on the settings page. Fono puts the speaker's own
+  volume back afterwards.
+- **Fono listens through an ESPHome voice satellite** when it spoke there
+  and an agent waits for your answer. Home Assistant keeps the satellite;
+  Fono borrows it for one answer. This needs a firmware change that is
+  proposed for ESPHome but not merged yet; without it Fono listens on this
+  computer.
+- **`fono discover` also lists Cast and ESPHome devices.**
+
+### Changed
+
+- **The tray no longer has "Edit config".** Use **Settings…**; the config
+  file is still there for options the page does not show.
+- **Claude Code stays set to use Fono without asking.** Fono puts its allow
+  rule back each time it starts if something removed it, and marks its tools
+  read-only so plan mode does not ask either. To get the prompts back, untick
+  **Coding agents → Claude Code → Use Fono without asking** in the tray.
+
 ### Fixed
 
 - **Requests through the LLM server reach the cloud provider exactly as your

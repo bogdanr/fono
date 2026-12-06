@@ -1,6 +1,15 @@
 # Fono — Project Status
 Last updated: 2026-12-06
 
+## 2026-12-06 — Release 0.22.0 prepared
+
+Version 0.22.0: network speakers (Cast, speaker groups, UPnP, ESPHome
+satellites, listening through a satellite), the LLM server fixes and the
+Claude Code allow-rule switch. CHANGELOG, ROADMAP, `docs/coding-agents.md`,
+`docs/architecture.md` and `docs/network-speakers.md` updated. Not tagged
+or pushed. Size trimming was looked at and dropped: about 25 to 45 KB
+could be saved without removing a feature, which is not worth the effort.
+
 ## 2026-12-06 — Groups in sync, a volume for speech, UPnP speakers
 
 Reported with the new daemon: on the home group the two rooms were out of

@@ -322,6 +322,13 @@ assistant provider.
 
 Newest first.
 
+- ![v0.22.0](https://img.shields.io/badge/v0.22.0-2026--12--06-blue?style=flat-square)
+  **Fono speaks through your network speakers.** Nest Hubs and other Cast
+  devices, Google Home speaker groups, UPnP receivers and ESPHome voice
+  satellites, with a speech volume of their own. On a satellite running the
+  proposed ESPHome change, Fono also listens for your answer there. The LLM
+  server forwards requests to the provider unchanged.
+
 - ![v0.21.0](https://img.shields.io/badge/v0.21.0-2026--12--02-blue?style=flat-square)
   **Coding agents connect themselves and take turns.** Fono adds its voice
   tools to every coding agent it finds, and the tray sets how much each one

@@ -110,6 +110,7 @@ announcement, the way the device plays announcements from Home Assistant.
   sets up by default.
 - The key is stored in Fono's secrets file as `ESPHOME_<NAME>_KEY`, with
   the device's name in capitals.
+
 ### Listening through the satellite
 
 When Fono speaks on a voice satellite and then needs your answer (an agent
@@ -119,7 +120,9 @@ listening; this computer shows no recording panel.
 
 This needs firmware that lets a second program borrow the satellite:
 stock ESPHome gives the microphone to one program only, which is usually
-Home Assistant. The change is proposed for ESPHome and not part of it yet.
+Home Assistant. The change is proposed for ESPHome
+([esphome#23854](https://github.com/esphome/esphome/pull/23854)) and not
+part of it yet.
 Until your satellite has it, or whenever the satellite is busy with
 Home Assistant, Fono listens on this computer as before. To build it into
 your own firmware, add to the device's YAML:

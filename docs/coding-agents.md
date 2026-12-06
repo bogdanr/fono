@@ -27,8 +27,8 @@ Fono cannot edit a config it cannot rewrite safely (a `.jsonc` file, invalid
 JSON or TOML, a Goose config with no `extensions:` section). It leaves the file
 alone, logs why, and tries again at the next start.
 
-Claude Code asks before each Fono tool call until you allow the tools; pick
-"always allow" once, or run `fono agent-setup claude-code`, which adds the rule.
+Claude Code is also set to call Fono's tools without asking; see
+[Claude Code](#claude-code).
 
 ## How much voice each agent gets
 
