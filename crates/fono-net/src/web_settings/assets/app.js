@@ -180,8 +180,9 @@ function cortexMatrixBg() {
 const CORTEX_BG = cortexMatrixBg();
 
 // ---------- control builders ----------
-function row(lbl, desc, ctl, cls) {
-  return '<div class="row' + (cls ? ' ' + cls : '') + '"><div class="info"><div class="lbl">' + esc(lbl) + '</div>'
+// `mark` is trusted HTML shown after the label, such as a status icon.
+function row(lbl, desc, ctl, cls, mark) {
+  return '<div class="row' + (cls ? ' ' + cls : '') + '"><div class="info"><div class="lbl">' + esc(lbl) + (mark || '') + '</div>'
     + (desc ? '<div class="desc">' + desc + '</div>' : '') + '</div><div class="ctl">' + ctl + '</div></div>';
 }
 function toggle(path, dflt, rr) {
@@ -195,11 +196,11 @@ function txt(path, o) {
     + (o.w ? ' style="width:' + o.w + 'px"' : '') + ' />';
 }
 function num(path, dflt, unit) {
-  return '<input class="input sm mono" data-bind="' + path + '" data-kind="num" value="' + gv(path, dflt) + '" />'
+  return '<input class="input sm" data-bind="' + path + '" data-kind="num" value="' + gv(path, dflt) + '" />'
     + (unit ? ' <span class="hint">' + unit + '</span>' : '');
 }
 function flt(path, dflt, unit) {
-  return '<input class="input sm mono" data-bind="' + path + '" data-kind="float" value="' + gv(path, dflt) + '" />'
+  return '<input class="input sm" data-bind="' + path + '" data-kind="float" value="' + gv(path, dflt) + '" />'
     + (unit ? ' <span class="hint">' + unit + '</span>' : '');
 }
 function sel(path, opts, dflt, rr) {
@@ -244,7 +245,7 @@ function esphomeRow() {
   const d = devs[Math.min(esphomePick, devs.length - 1)];
   const which = devs.length === 1 ? '<span>' + esc(d.name) + '</span>'
     : '<select class="select" data-esphome-pick>'
-      + devs.map((x, i) => '<option value="' + i + '"' + (x === d ? ' selected' : '') + '>' + esc(x.name) + (has(x) ? ' \u2713' : '') + '</option>').join('')
+      + devs.map((x, i) => '<option value="' + i + '"' + (x === d ? ' selected' : '') + '>' + esc(x.name) + (has(x) ? ' \u00b7 key set' : '') + '</option>').join('')
       + '</select>';
   const ctl = which
     + '<button class="btn" type="button" data-key-edit="' + d.key + '">' + (has(d) ? 'Replace key\u2026' : 'Set key\u2026') + '</button>'
@@ -285,7 +286,7 @@ function keyRow(env, lbl, desc) {
   if (!env) return '';
   const isSet = !!(meta && meta.secrets && meta.secrets[env]);
   const ctl = isSet
-    ? '<span class="keystatus"><span class="dot"></span>Configured \u2713</span>'
+    ? '<span class="keystatus"><span class="dot"></span>Configured</span>'
       + '<button class="btn" type="button" data-key-edit="' + env + '">Replace\u2026</button>'
       + '<button class="btn ghost" type="button" data-key-clear="' + env + '">Clear</button>'
     : '<span class="keystatus unset"><span class="dot"></span>Not set</span>'
@@ -295,7 +296,7 @@ function keyRow(env, lbl, desc) {
 }
 function promptRow(lbl, hint, path, dkey, rows) {
   return '<details class="prompt-d"><summary><span class="lbl">' + esc(lbl) + '</span><span class="hint">' + esc(hint) + '</span>'
-    + '<span style="margin-left:auto" class="hint">edit \u25be</span></summary>'
+    + '<span class="chev"></span></summary>'
     + '<textarea class="input mono" rows="' + (rows || 5) + '" data-bind="' + path + '" data-kind="text">' + esc(gv(path, '')) + '</textarea>'
     + (dkey ? '<button class="btn ghost" type="button" data-reset="' + path + '" data-dkey="' + dkey + '">Reset to default</button>' : '')
     + '</details>';
@@ -317,7 +318,7 @@ function srvMembers(path, dflt, opts) {
     + (cur.includes(val) ? ' checked' : '') + ' /> ' + esc(lbl) + '</label>').join(' ');
 }
 function srvNum(path, dflt) {
-  return '<input class="input mono" data-bind="' + path + '" data-kind="num" value="' + gv(path, dflt) + '" />';
+  return '<input class="input num" data-bind="' + path + '" data-kind="num" value="' + gv(path, dflt) + '" />';
 }
 
 // ---------- optional sub-table constructors ----------
@@ -517,7 +518,7 @@ function ttsLocalPanel() {
     const spd = Number(gv('tts.local.speed', 1)) || 1;
     out += row('Speed',
       'Speaking rate: slower \u00b7 normal \u00b7 faster.',
-      '<span class="spd-out mono">' + spd.toFixed(1) + '\u00d7</span> '
+      '<span class="spd-out">' + spd.toFixed(1) + '\u00d7</span> '
       + '<input type="range" class="slider spd-slider" min="0.8" max="1.2" step="0.2" '
       + 'data-bind="tts.local.speed" data-kind="float" value="' + spd + '" />');
   }
@@ -716,7 +717,7 @@ const FONO_SECTIONS = [
       const p = gv('stt.backend', '');
       const env = ENV[p];
       const keySet = env && meta && meta.secrets && meta.secrets[env];
-      return 'Cloud \u00b7 ' + pname(STT_PROVIDERS, p) + (keySet ? ' \u00b7 key set \u2713' : ' \u00b7 no key');
+      return 'Cloud \u00b7 ' + pname(STT_PROVIDERS, p) + (keySet ? ' \u00b7 key set' : ' \u00b7 no key');
     },
     html() {
       const s = sttSeg();
@@ -1002,7 +1003,7 @@ const FONO_SECTIONS = [
           + srvField('Port', srvNum('server.web.port', 10808))
           + srvField('Require API key', toggle('server.web.auth', true)),
           'server.web.enabled')
-        + row('Network name', 'How this machine appears to other Fono instances. Empty = fono-<hostname>.',
+        + row('Network name', 'How this machine appears to other Fono instances. Empty = fono-&lt;hostname&gt;.',
           txt('network.instance_name', { w: 180, ph: 'auto' }))
         + row('Agent integration (MCP)', 'Let coding agents drive dictation and ask for audio (stdio only).',
           toggle('mcp.enabled', true))
@@ -1010,7 +1011,7 @@ const FONO_SECTIONS = [
           sel('inject.backend', [['auto', 'auto'], ['clipboard', 'clipboard'], ['xdotool', 'xdotool'], ['wtype', 'wtype'], ['ydotool', 'ydotool'], ['xtest', 'xtest'], ['enigo', 'enigo']], 'auto'))
         + row('Check for updates', 'One check on daemon start; nothing periodic.',
           sel('update.channel', [['stable', 'stable'], ['prerelease', 'prerelease']], 'stable') + toggle('update.auto_check', true))
-        + '<details class="prompt-d"><summary><span class="lbl">Advanced tuning</span><span class="hint">rarely needed</span><span style="margin-left:auto" class="hint">show \u25be</span></summary>'
+        + '<details class="prompt-d"><summary><span class="lbl">Advanced tuning</span><span class="hint">rarely needed</span><span class="chev"></span></summary>'
         + row('Voice activity detection', 'energy = built-in RMS gate; off disables silence handling.',
           sel('audio.vad_backend', [['energy', 'energy'], ['off', 'off']], 'energy'))
         + row('Cloud language-mismatch rerun', 'Retry cloud STT with a cached language when detection is off-list.',
@@ -1101,22 +1102,22 @@ function apiKeysHtml() {
     + '<td>' + keyExpiryCell(k) + '</td>'
     + '<td>' + (k.usage_month || 0) + '</td>'
     + '<td class="key-actions">'
-    + keyIconBtn('key-rename', k.id, '\u270E', 'Rename')
+    + keyIconBtn('key-rename', k.id, ICON.pencil, 'Rename')
     + (k.revoked
-      ? keyIconBtn('key-restore', k.id, '\u21BA', 'Restore')
-      : keyIconBtn('key-revoke', k.id, '\u2298', 'Revoke'))
-    + keyIconBtn('key-delete', k.id, '\u2715', 'Delete', 'danger')
+      ? keyIconBtn('key-restore', k.id, ICON.undo, 'Restore')
+      : keyIconBtn('key-revoke', k.id, ICON.ban, 'Revoke'))
+    + keyIconBtn('key-delete', k.id, ICON.x, 'Delete', 'danger')
     + '</td></tr>').join('');
   return out + '<table class="key-table"><thead><tr>'
     + '<th>Name</th><th>Secret</th><th>Created</th><th>Last used</th><th>Expires</th>'
     + '<th>Usage (month)</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
 // Compact icon action button for a key row. `action` is the data-* name
-// (e.g. 'key-rename'); the glyph is a system-font character so we stay
-// image-/icon-font-free. `title`/`aria-label` carry the accessible name.
-function keyIconBtn(action, id, glyph, label, extra) {
+// (e.g. 'key-rename') and `icon` one of the line icons in ICON.
+// `title`/`aria-label` carry the accessible name.
+function keyIconBtn(action, id, icon, label, extra) {
   return '<button class="keybtn' + (extra ? ' ' + extra : '') + '" type="button" data-'
-    + action + '="' + id + '" title="' + label + '" aria-label="' + label + '">' + glyph + '</button>';
+    + action + '="' + id + '" title="' + label + '" aria-label="' + label + '">' + icon + '</button>';
 }
 async function createApiKey() {
   const inp = document.getElementById('newkeyname');
@@ -1227,7 +1228,7 @@ function speakersHtml() {
     + '<button class="btn danger spk-hidden" id="spk-discard-btn" data-spk-discard type="button">Discard</button>'
     + '</div>'
     + '<div id="spk-meter" class="spk-meter spk-hidden"><div id="spk-meter-bar" class="spk-meter-bar"></div></div>'
-    + '<p id="spk-enroll-status" class="hint">Records locally in your browser, resamples to 16&nbsp;kHz, and stores only the derived voice print &mdash; the audio never leaves your machine. Record a few seconds, then submit or discard; repeat 2&ndash;3 times per person for a solid profile.</p>'
+    + '<p id="spk-enroll-status" class="hint">Records in your browser and stores only the derived voice print &mdash; the audio never leaves your machine. Record a few seconds, then submit or discard; repeat 2&ndash;3 times per person for a solid profile.</p>'
     + '</div>';
   if (speakersErr) return out + '<p class="privacy-note">Could not load speakers: ' + esc(speakersErr) + '</p>';
   if (!speakers) return out + '<p class="hint">Loading\u2026</p>';
@@ -1238,13 +1239,13 @@ function speakersHtml() {
     + '<td>' + esc(s.name) + '</td>'
     + '<td>' + (s.utterance_count || 0) + '</td>'
     + '<td><span class="spk-strength ' + st.cls + '" title="' + esc(st.nudge) + '">' + st.label + '</span></td>'
-    + '<td>' + (s.calibrated ? '<span>\u2713</span>' : '<span class="hint">\u2014</span>') + '</td>'
+    + '<td>' + (s.calibrated ? ICON.check : '<span class="hint">\u2014</span>') + '</td>'
     + '<td>' + fmtDate(s.updated_at) + '</td>'
     + '<td>' + spkAccess(s, 'tools') + '</td><td>' + spkAccess(s, 'agents') + '</td>'
     + '<td class="key-actions">'
-    + keyIconBtn('spk-manage', s.id, '\u2699', 'Manage samples')
-    + keyIconBtn('spk-rename', s.id, '\u270E', 'Rename')
-    + keyIconBtn('spk-delete', s.id, '\u2715', 'Delete', 'danger')
+    + keyIconBtn('spk-manage', s.id, ICON.sliders, 'Manage samples')
+    + keyIconBtn('spk-rename', s.id, ICON.pencil, 'Rename')
+    + keyIconBtn('spk-delete', s.id, ICON.x, 'Delete', 'danger')
     + '</td></tr>';
   }).join('');
   return out + '<table class="key-table"><thead><tr>'
@@ -1279,8 +1280,8 @@ function manageSamplesHtml() {
       return '<tr' + (flagged ? ' class="utt-weak"' : '') + '>'
         + '<td>' + esc(u.capture_source || '\u2014') + '</td>'
         + '<td>' + dur + '</td><td>' + loud + '</td><td>' + snr + '</td><td>' + cons + '</td>'
-        + '<td>' + (flagged ? '<span class="spk-strength weak">weak</span>' : '<span class="hint">\u2713</span>') + '</td>'
-        + '<td class="key-actions">' + keyIconBtn('spk-utt-del', u.id, '\u2715', 'Remove', 'danger') + '</td>'
+        + '<td>' + (flagged ? '<span class="spk-strength weak">weak</span>' : '<span class="hint">' + ICON.check + '</span>') + '</td>'
+        + '<td class="key-actions">' + keyIconBtn('spk-utt-del', u.id, ICON.x, 'Remove', 'danger') + '</td>'
         + '</tr>';
     }).join('');
     const table = '<table class="key-table"><thead><tr>'
@@ -1517,6 +1518,7 @@ const agentTests = {};
 async function loadAgents() {
   try { agentsData = await api('/api/agents'); agentsErr = null; } catch (err) { agentsData = null; agentsErr = err.message; }
   refreshAgentsSection();
+  checkAgents();
 }
 function refreshAgentsSection() {
   const sec = FONO_SECTIONS.find((s) => s.id === 'agents');
@@ -1554,22 +1556,30 @@ function agentEdit(name, change, first) {
   else if (!bare) list.splice(i < 0 ? list.length : i, 0, e);
   set(cfg, 'delegate', list);
 }
+// The check runs on its own for every agent that is on; the result is one
+// mark beside the name, with the steps or the failure in its tooltip.
+function agentMark(name) {
+  const r = agentTests[name];
+  if (!r || !agentIsOn(name)) return '';
+  if (r.busy) return '<span class="agent-mark" title="Checking\u2026"><span class="spin"></span></span>';
+  if (r.failed) {
+    return '<span class="agent-mark fail" role="img" aria-label="Not working: ' + esc(r.failed) + '" title="'
+      + esc(r.failed) + '">' + ICON.x + '</span>';
+  }
+  return '<span class="agent-mark ok" role="img" aria-label="Works" title="' + esc(r.steps.join(' \u00b7 ') || 'Works')
+    + '">' + ICON.check + '</span>';
+}
 function agentRow(name, label, cmd, status, canSwitch) {
-  const r = agentTests[name], on = agentIsOn(name), e = agentEntry(name) || {};
+  const on = agentIsOn(name), e = agentEntry(name) || {};
   const isDefault = on && agentsOn()[0] === name;
   let out = row(label + (isDefault ? ' — default' : ''), '<span class="mono">' + esc(cmd) + '</span> — ' + status,
     (agentKnown(name) ? '' : '<button class="btn ghost" type="button" data-agent-rm="' + esc(name) + '">Remove</button> ')
-    + '<button class="btn ghost" type="button" data-agent-test="' + esc(name) + '">Test</button> '
     + '<input type="checkbox" class="toggle" data-agent-on="' + esc(name) + '"' + (on ? ' checked' : '')
-    + (on || canSwitch ? '' : ' disabled') + ' />');
+    + (on || canSwitch ? '' : ' disabled') + ' />', '', agentMark(name));
   if (on) {
     out += row(' Works in', 'Where its jobs start. For another machine, an absolute path there.',
       '<input class="input mono" data-agent-workdir="' + esc(name) + '" value="' + esc(e.workdir || '')
       + '" placeholder="~ (your home)" style="width:220px" />');
-  }
-  if (r) {
-    out += '<p class="hint">' + (r.busy ? 'Testing…' : r.steps.map((x) => ICON.check + ' ' + esc(x)).join('<br>')
-      + (r.failed ? (r.steps.length ? '<br>' : '') + ICON.x + ' ' + esc(r.failed) : '')) + '</p>';
   }
   return out;
 }
@@ -1618,6 +1628,22 @@ async function testAgent(name) {
   }
   refreshAgentsSection();
 }
+// Check every agent that is on and not yet checked, one at a time, once the
+// section is open and the agent list has loaded.
+let agentChecking = false;
+async function checkAgents() {
+  const d = document.getElementById('d-agents');
+  if (agentChecking || !agentsData || !d || !d.open) return;
+  agentChecking = true;
+  try {
+    for (const n of agentsOn()) {
+      if (!agentTests[n] && agentIsOn(n)) await testAgent(n);
+    }
+  } finally { agentChecking = false; }
+}
+document.addEventListener('toggle', (e) => {
+  if (e.target && e.target.id === 'd-agents' && e.target.open) checkAgents();
+}, true);
 
 async function renameSpeaker(id) {
   const cur = (speakers.find((s) => s.id === id) || {}).name || '';
@@ -1816,7 +1842,7 @@ async function spkSubmit() {
     if (sm == null) {
       toast('Enrolled the first voice sample for ' + name);
     } else if (sm >= 0.4) {
-      toast('Enrolled \u2014 \u2713 this sample matches ' + name + '\u2019s profile');
+      toast('Enrolled \u2014 this sample matches ' + name + '\u2019s profile');
     } else {
       toast('Enrolled, but this sample sounds different from ' + name + '\u2019s other samples \u2014 check the mic', true);
     }
@@ -2067,7 +2093,7 @@ function toolsHtml() {
       + (ref && !tokenSet ? '<p class="hint">Most servers need a token. Home Assistant: Profile \u2192 Security \u2192 Long-lived access tokens.</p>' : '')
       + '</div>';
   }).join('');
-  out += '<div class="enroll-row"><button class="btn ghost" type="button" data-tool-srv-add>Add a server</button>'
+  out += '<div class="enroll-row"><button class="btn ghost" type="button" data-tool-srv-add>' + ICON.plus + 'Add a server</button>'
     + (servers.length > 1
       ? '<button class="btn ghost" type="button" data-tool-discover' + (toolsBusy ? ' disabled' : '') + '>Refresh all</button>'
       : '')
@@ -2198,7 +2224,7 @@ function renderAll() {
   list.querySelectorAll('details.sec').forEach((d) => { openState[d.id] = d.open; });
   list.innerHTML = FONO_SECTIONS.map((s, i) =>
     '<details class="sec" id="d-' + s.id + '"' + ((openState['d-' + s.id] !== undefined ? openState['d-' + s.id] : i === 0) ? ' open' : '') + '>'
-    + '<summary><span class="chev">\u25b6</span><span class="t">' + esc(s.title) + '</span><span class="sum">' + esc(s.summary()) + '</span></summary>'
+    + '<summary><span class="t">' + esc(s.title) + '</span><span class="sum">' + esc(s.summary()) + '</span><span class="chev"></span></summary>'
     + '<div class="body">' + s.html() + '</div></details>').join('');
   applyFilter(document.getElementById('q').value);
 }
@@ -2246,9 +2272,12 @@ document.addEventListener('change', (e) => {
     return;
   }
   if (el.dataset && el.dataset.agentOn !== undefined) {
-    const on = el.checked;
-    agentEdit(el.dataset.agentOn, (e) => { e.enabled = on; });
+    const name = el.dataset.agentOn, on = el.checked;
+    agentEdit(name, (e) => { e.enabled = on; });
+    // Switching an agent on checks it again; switching it off drops the mark.
+    delete agentTests[name];
     afterChange(el, sectionOf(el));
+    if (on) testAgent(name);
     return;
   }
   if (el.dataset && el.dataset.agentWorkdir !== undefined) {
@@ -2349,13 +2378,12 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-seg],[data-pick],[data-tts-test],[data-tag-rm],[data-wake-rm],[data-wake-add],[data-vocab-rm],[data-vocab-add],[data-keycap],[data-reset],[data-key-edit],[data-key-clear],[data-key-save],[data-key-cancel],[data-key-new],[data-key-rename],[data-key-revoke],[data-key-restore],[data-key-delete],[data-spk-rename],[data-spk-delete],[data-spk-record],[data-spk-submit],[data-spk-discard],[data-spk-cal-record],[data-spk-cal-run],[data-spk-cal-clear],[data-spk-cal-apply],[data-spk-manage],[data-spk-manage-close],[data-spk-utt-del],[data-spk-prune],[data-tool-discover],[data-tool-try],[data-tool-srv-add],[data-tool-srv-rm],[data-llm-probe],[data-agent-test],[data-agent-add],[data-agent-rm]');
+  const t = e.target.closest('[data-seg],[data-pick],[data-tts-test],[data-tag-rm],[data-wake-rm],[data-wake-add],[data-vocab-rm],[data-vocab-add],[data-keycap],[data-reset],[data-key-edit],[data-key-clear],[data-key-save],[data-key-cancel],[data-key-new],[data-key-rename],[data-key-revoke],[data-key-restore],[data-key-delete],[data-spk-rename],[data-spk-delete],[data-spk-record],[data-spk-submit],[data-spk-discard],[data-spk-cal-record],[data-spk-cal-run],[data-spk-cal-clear],[data-spk-cal-apply],[data-spk-manage],[data-spk-manage-close],[data-spk-utt-del],[data-spk-prune],[data-tool-discover],[data-tool-try],[data-tool-srv-add],[data-tool-srv-rm],[data-llm-probe],[data-agent-add],[data-agent-rm]');
   if (!t) return;
   const secEl = t.closest('details.sec');
   const sec = secEl ? FONO_SECTIONS.find((s) => 'd-' + s.id === secEl.id) : null;
 
   if (t.dataset.toolDiscover !== undefined) { discoverTools(); return; }
-  if (t.dataset.agentTest !== undefined) { testAgent(t.dataset.agentTest); return; }
   if (t.dataset.agentRm !== undefined) {
     set(cfg, 'delegate', gv('delegate', []).filter((e) => e.name !== t.dataset.agentRm));
     afterChange(t, sec);
@@ -2619,8 +2647,7 @@ function showView() {
   document.getElementById('view-actions').hidden = v !== 'actions';
   document.getElementById('view-welcome').hidden = v !== 'welcome';
   if (v === 'welcome') openWelcome(); else closeWelcome();
-  document.getElementById('verchip').textContent =
-    v + (meta && meta.version ? ' \u00b7 v' + meta.version : '');
+  paintTitle(v);
   if (v === 'doctor') renderDoctor();
   if (v === 'cache') {
     // Same reasoning as the actions view: paint what we have so the page never
@@ -2641,6 +2668,20 @@ function showView() {
   }
 }
 window.addEventListener('hashchange', showView);
+// The page title names the view, with the version beside it, and the header
+// link for the view is marked as the current page.
+const VIEW_TITLE = {
+  settings: 'Settings', doctor: 'System health', cache: 'Prompt cache',
+  history: 'History', actions: 'Tools & actions', welcome: 'Setup',
+};
+function paintTitle(v) {
+  document.getElementById('verchip').textContent = VIEW_TITLE[v];
+  document.getElementById('ver').textContent = meta && meta.version ? 'v' + meta.version : '';
+  document.querySelectorAll('.hd .actions a').forEach((a) => {
+    if (a.getAttribute('href') === '#/' + v) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+}
 
 // ---------- doctor ----------
 // Structured report from GET /api/doctor: { aggregate, generated_at,
@@ -2649,7 +2690,6 @@ window.addEventListener('hashchange', showView);
 // load (drives the header icon) and again on explicit re-run — never
 // polled, the daemon stays quiet.
 let doctor = null, doctorErr = null, doctorBusy = false;
-const SEV_GLYPH = { ok: '\u2713', warn: '\u26a0', fail: '\u2715', busy: '\u2026' };
 const SEV_TITLE = {
   ok: 'All checks passed', warn: 'Some checks need attention',
   fail: 'Some checks failed', busy: 'Running checks\u2026',
@@ -2657,7 +2697,9 @@ const SEV_TITLE = {
 function setDoctorIcon(state) {
   const b = document.getElementById('doctorbtn');
   b.className = 'iconbtn ' + state;
-  b.innerHTML = SEV_GLYPH[state] || '\u2026';
+  // The icon stays put; a dot appears only when a check wants attention.
+  b.innerHTML = ICON.activity
+    + (state === 'warn' || state === 'fail' ? '<span class="sev ' + state + '"></span>' : '');
   b.title = SEV_TITLE[state] || 'System health';
   b.setAttribute('aria-label', b.title);
 }
@@ -2680,7 +2722,7 @@ function sevDot(sev) { return '<span class="sev ' + esc(sev) + '" title="' + esc
 function renderDoctor() {
   const el = document.getElementById('view-doctor');
   const bar = '<div class="doctor-bar">'
-    + '<a class="btn ghost" href="#/settings">\u2190 Settings</a>'
+    + '<a class="btn ghost" href="#/settings">' + ICON.back + 'Settings</a>'
     + '<a class="btn ghost" href="#/cache">Prompt cache</a>'
     + '<span class="hint" style="margin-left:auto">'
     + (doctorBusy ? 'running checks\u2026'
@@ -2699,10 +2741,10 @@ function renderDoctor() {
         : s.checks.some((c) => c.severity === 'warn') ? 'warn' : 'ok';
       const rows = s.checks.map((c) =>
         '<div class="row"><div class="info"><div class="lbl">' + sevDot(c.severity) + ' ' + esc(c.label) + '</div>'
-        + (c.detail ? '<div class="desc mono">' + esc(c.detail) + '</div>' : '') + '</div></div>').join('');
+        + (c.detail ? '<div class="desc">' + esc(c.detail) + '</div>' : '') + '</div></div>').join('');
       return '<details class="sec dsec"' + (worst === 'ok' ? '' : ' open') + '>'
-        + '<summary><span class="chev">\u25b6</span><span class="t">' + esc(s.title) + '</span>'
-        + '<span class="sum">' + sevDot(worst) + '</span></summary>'
+        + '<summary><span class="t">' + esc(s.title) + '</span>'
+        + '<span class="sum">' + sevDot(worst) + '</span><span class="chev"></span></summary>'
         + '<div class="body">' + rows + '</div></details>';
     }).join('');
   }
@@ -2831,7 +2873,7 @@ function cacheCounters(c) {
     out.push('<span><b>' + c.disk_covered_tokens.toLocaleString()
       + '</b> tokens read back from disk instead of re-read</span>');
   }
-  return '<div class="pc-counters mono">' + out.join('') + '</div>' + rereadLine(c);
+  return '<div class="pc-counters">' + out.join('') + '</div>' + rereadLine(c);
 }
 
 // Why a prompt was read again, in tokens rather than in lookups: one miss on a
@@ -2967,9 +3009,9 @@ function cacheRow(n, total, parent) {
     + '\n' + order + (n.parent ? '' : '\nbuilt on nothing cached, so it starts cold')
     + (n.preview ? '\n\n' + n.preview : '');
   return '<div class="' + cls.join(' ') + '" style="--d:' + n.depth + '" title="' + esc(title) + '">'
-    + '<span class="pc-name">' + (n.pinned ? '\u25c9 ' : '') + esc(name) + '</span>'
-    + '<span class="pc-tok mono">' + esc(tokens) + ' tok</span>'
-    + '<span class="pc-by mono">' + esc(fmtMiB(n.bytes)) + '</span>'
+    + '<span class="pc-name">' + esc(name) + '</span>'
+    + '<span class="pc-tok">' + esc(tokens) + ' tok</span>'
+    + '<span class="pc-by">' + esc(fmtMiB(n.bytes)) + '</span>'
     + '<span class="pc-when">' + esc(fmtIdle(n.idle_secs)) + '</span>'
     + '<span class="pc-fate">' + esc(fate) + '</span>'
     // The words on the row rather than behind a hover. They are the one thing
@@ -3137,13 +3179,13 @@ function renderCache() {
   const list = cacheData || [];
   if (list.length && !list.some((c) => c.role === cacheRole)) cacheRole = list[0].role;
   const tabs = list.length > 1
-    ? '<div class="pc-tabs">' + list.map((c) =>
-      '<button class="btn' + (c.role === cacheRole ? ' primary' : ' ghost')
-      + '" type="button" data-role="' + esc(c.role) + '">' + esc(c.role) + '</button>').join('')
+    ? '<div class="seg pc-tabs">' + list.map((c) =>
+      '<button type="button" data-role="' + esc(c.role) + '" aria-pressed="' + (c.role === cacheRole)
+      + '">' + esc(c.role) + '</button>').join('')
     + '</div>'
     : '';
   const bar = '<div class="doctor-bar">'
-    + '<a class="btn ghost" href="#/doctor">\u2190 Health</a>'
+    + '<a class="btn ghost" href="#/doctor">' + ICON.back + 'Health</a>'
     + tabs
     + '<span class="hint" style="margin-left:auto">'
     + (cacheBusy ? 'reading\u2026' : '') + '</span>'
@@ -3259,7 +3301,7 @@ async function deleteHistory(kind, id) {
 }
 
 function speakerChip(name) {
-  return name ? '<span class="kbd" title="Detected speaker">' + esc(name) + '</span>' : '';
+  return name ? '<span class="spk-name" title="Detected speaker">' + esc(name) + '</span>' : '';
 }
 
 function renderDictationList() {
@@ -3276,7 +3318,7 @@ function renderDictationList() {
     return '<div class="row hrow"><div class="info">'
       + '<div class="lbl">' + esc(e.cleaned || e.raw) + '</div>'
       + (e.cleaned && e.cleaned !== e.raw
-        ? '<div class="desc mono">heard: ' + esc(e.raw) + '</div>' : '')
+        ? '<div class="desc heard">Heard: ' + esc(e.raw) + '</div>' : '')
       + '<div class="desc">' + esc(fmtWhen(e.ts)) + speakerChipSuffix(e.speaker)
       + (where ? ' \u00b7 ' + esc(where) : '') + (backend ? ' \u00b7 ' + esc(backend) : '')
       + '</div></div>'
@@ -3339,7 +3381,7 @@ function renderSpokenTurn(t) {
 function renderCommandTurn(call, res) {
   const ok = res && typeof res.ok === 'boolean' ? res.ok : null;
   const cls = ok === true ? 'good' : ok === false ? 'bad' : '';
-  const mark = ok === true ? '\u2713' : ok === false ? '\u2717' : '\u00b7';
+  const mark = ok === true ? ICON.check : ok === false ? ICON.x : '<span class="dot"></span>';
   const word = ok === true ? 'worked' : ok === false ? 'failed' : 'not recorded';
   const verdict = ok === true ? 'This one landed.'
     : ok === false ? 'This one did not land.'
@@ -3397,7 +3439,7 @@ function renderThreadList() {
     return '<div class="hthread">'
       + '<div class="row hrow"><div class="info">'
       + '<div class="lbl"><button class="linkbtn" type="button" data-hthread="' + t.id + '">'
-      + (open ? '\u25bc ' : '\u25b6 ') + esc(t.preview || '(no user turn)') + '</button></div>'
+      + '<span class="chev' + (open ? ' open' : '') + '"></span>' + esc(t.preview || '(no user turn)') + '</button></div>'
       + '<div class="desc">' + bits.join(' \u00b7 ') + (who ? ' \u00b7 ' + who : '') + '</div>'
       + '</div><div class="ctl">'
       + '<button class="btn ghost" type="button" data-hcdel="' + t.id + '">Delete</button>'
@@ -3409,19 +3451,19 @@ function renderThreadList() {
 
 function renderHistory() {
   const el = document.getElementById('view-history');
-  const tab = (id, label) => '<button class="btn' + (histTab === id ? ' primary' : ' ghost')
-    + '" type="button" data-htab="' + id + '">' + label + '</button>';
+  const tab = (id, label) => '<button type="button" data-htab="' + id + '" aria-pressed="'
+    + (histTab === id) + '">' + label + '</button>';
   const bar = '<div class="doctor-bar">'
-    + '<a class="btn ghost" href="#/settings">\u2190 Settings</a>'
-    + tab('conversations', 'Conversations') + tab('dictation', 'Dictation')
+    + '<a class="btn ghost" href="#/settings">' + ICON.back + 'Settings</a>'
+    + '<div class="seg">' + tab('conversations', 'Conversations') + tab('dictation', 'Dictation') + '</div>'
     + '<span class="hint" style="margin-left:auto">' + (histBusy ? 'loading\u2026' : '') + '</span>'
     + '<button class="btn ghost" type="button" id="hclear">Clear all</button>'
     + '<button class="btn" type="button" id="hrefresh"' + (histBusy ? ' disabled' : '') + '>Refresh</button>'
     + '</div>';
   const search = histTab === 'dictation'
-    ? '<div class="search"><span style="color:var(--ink-dim)">\u2315</span>'
-      + '<input id="hq" placeholder="Search transcripts\u2026" autocomplete="off" value="'
-      + esc(histQuery) + '" /></div>'
+    ? '<label class="search">' + ICON.search
+      + '<input id="hq" placeholder="Search transcripts" aria-label="Search transcripts" autocomplete="off" value="'
+      + esc(histQuery) + '" /></label>'
     : '';
   const body = histErr
     ? '<p class="privacy-note">Could not load history: ' + esc(histErr) + '</p>'
@@ -3697,7 +3739,7 @@ function actUses(t) {
     // painted green: "we did not check" and "it worked" are exactly the pair
     // this page exists to keep apart.
     const cls = u.ok === true ? 'good' : u.ok === false ? 'bad' : '';
-    const mark = u.ok === true ? '\u2713' : u.ok === false ? '\u2717' : '\u00b7';
+    const mark = u.ok === true ? ICON.check : u.ok === false ? ICON.x : '<span class="dot"></span>';
     const verdict = u.ok === true ? 'This one landed.'
       : u.ok === false ? 'This one did not land.'
         : 'Nothing was recorded about how this one ended.';
@@ -3846,7 +3888,7 @@ function actServerCard(name, tools) {
 
   let head = '<div class="act-srv-head">'
     + '<button class="act-fold" type="button" data-act-fold="' + esc(name) + '">'
-    + (folded ? '\u25b6' : '\u25bc') + '</button>'
+    + '<span class="chev' + (folded ? '' : ' open') + '"></span></button>'
     + '<div class="info"><div class="lbl">' + esc(name || '(unnamed server)') + '</div>'
     + '<div class="desc">' + esc(tools.length + (tools.length === 1 ? ' thing' : ' things')
       + ', ' + on + ' in use'
@@ -3873,7 +3915,7 @@ function actServerCard(name, tools) {
       + (open ? ' act-open' : '') + '">'
       + '<button class="act-head" type="button" data-act-src="' + esc(t.source)
       + '" data-act-name="' + esc(t.name) + '" aria-expanded="' + open + '">'
-      + '<span class="chev">' + (open ? '\u25bc' : '\u25b6') + '</span>'
+      + '<span class="chev"></span>'
       + '<span class="info"><span class="lbl">' + esc(toolTitle(t)) + '</span>'
       + '<span class="desc"><span class="mono">' + esc(t.name) + '</span> ' + toolPills(t)
       + '</span>'
@@ -3964,9 +4006,9 @@ function actHousePanel() {
   const sum = [places.length + (places.length === 1 ? ' area' : ' areas'),
     devices.length + (devices.length === 1 ? ' device' : ' devices'),
     used.length ? used.length + ' ever reached' : 'none ever reached'].join(' \u00b7 ');
-  return '<details class="sec dsec" id="d-house"><summary><span class="chev">\u25b6</span>'
+  return '<details class="sec dsec" id="d-house"><summary>'
     + '<span class="t">What your home told Fono</span><span class="sum">' + esc(sum) + '</span>'
-    + '</summary><div class="body">'
+    + '<span class="chev"></span></summary><div class="body">'
     + '<p class="hint">Learned when each server was connected, and re-read on every refresh '
     + '\u2014 so naming an area costs nothing while you are waiting. These names go to the '
     + 'assistant and nowhere else.</p>' + body + '</div></details>';
@@ -3982,8 +4024,8 @@ function promptBlock(label, note, text, open) {
   return '<details class="prompt-d"' + (open ? ' open' : '') + '><summary>'
     + '<span class="lbl">' + esc(label) + '</span>'
     + '<span class="hint">' + esc(note) + '</span>'
-    + '<span style="margin-left:auto" class="hint">' + n.toLocaleString() + ' characters'
-    + '</span></summary><pre class="act-prompt mono">' + esc(text) + '</pre></details>';
+    + '<span class="hint">' + n.toLocaleString() + ' characters'
+    + '</span><span class="chev"></span></summary><pre class="act-prompt mono">' + esc(text) + '</pre></details>';
 }
 function actPromptPanel() {
   const p = toolsData.prompt || {};
@@ -4020,9 +4062,9 @@ function actPromptPanel() {
     + '</button><span class="hint">Catalogue fingerprint <span class="mono">'
     + esc((toolsData.catalogue_hash || '').slice(0, 12))
     + '</span> \u2014 changes exactly when these instructions would.</span></div>';
-  return '<details class="sec dsec" id="d-prompt"><summary><span class="chev">\u25b6</span>'
+  return '<details class="sec dsec" id="d-prompt"><summary>'
     + '<span class="t">The exact words the assistant is given</span>'
-    + '<span class="sum">' + esc(sum) + '</span></summary><div class="body">' + body + '</div></details>';
+    + '<span class="sum">' + esc(sum) + '</span><span class="chev"></span></summary><div class="body">' + body + '</div></details>';
 }
 // The phrases Fono has written down, and which of them it can run on its own.
 //
@@ -4049,9 +4091,9 @@ function actPhrasesPanel() {
   } else {
     body += '<div class="act-rows">' + phraseGroups(rows).map(phraseGroup).join('') + '</div>';
   }
-  return '<details class="sec dsec" id="d-say"><summary><span class="chev">\u25b6</span>'
+  return '<details class="sec dsec" id="d-say"><summary>'
     + '<span class="t">Things you can say</span><span class="sum">' + esc(sum) + '</span>'
-    + '</summary><div class="body">' + body + '</div></details>';
+    + '<span class="chev"></span></summary><div class="body">' + body + '</div></details>';
 }
 // Every wording of one command, gathered under the wording that earned it.
 //
@@ -4089,23 +4131,23 @@ const SAY_STATE = {
   paused: ['paused', 'weak', 'The command behind it is switched off, or its server has stopped offering it. It resumes when the tool does \u2014 nothing has to be learned again.'],
   changed: ['changed', 'weak', 'The command has changed shape since this was written down, so replaying it would no longer be what worked. Say it again and Fono will learn the new shape.'],
 };
-// Three small square buttons, one glyph each. Text buttons for "Another way"
+// Three small square buttons, one icon each. Text buttons for "Another way"
 // and "Forget" took more width than the phrase they belonged to and shouted for
 // attention the phrase deserved. Written out one by one rather than built from
 // an argument, so the check that every button has a handler can still read them.
 function sayAlsoBtn(p) {
   const t = 'Add another way of saying this. It runs the same command.';
   return '<button class="ibtn" type="button" data-say-also="' + esc(p)
-    + '" title="' + t + '" aria-label="' + t + '">+</button>';
+    + '" title="' + t + '" aria-label="' + t + '">' + ICON.plus + '</button>';
 }
 function sayJsonBtn(p) {
   const t = (sayJson.has(p) ? 'Hide' : 'Show') + ' exactly what this sends';
   return '<button class="ibtn" type="button" data-say-json="' + esc(p)
-    + '" title="' + t + '" aria-label="' + t + '">{ }</button>';
+    + '" title="' + t + '" aria-label="' + t + '">' + ICON.code + '</button>';
 }
 function sayForgetBtn(p, t) {
   return '<button class="ibtn" type="button" data-say-forget="' + esc(p)
-    + '" title="' + t + '" aria-label="' + t + '">\u00d7</button>';
+    + '" title="' + t + '" aria-label="' + t + '">' + ICON.x + '</button>';
 }
 // Exactly what would be sent, on request. Every row now reads as prose \u2014 the
 // tool and the thing it touches \u2014 so the arguments no longer leak into rows
@@ -4157,7 +4199,7 @@ function aliasRow(s) {
   const st = SAY_STATE[s.state] || SAY_STATE.written;
   const why = s.runs === 1 ? 'Said once.' : 'Said ' + s.runs + ' times.';
   return '<div class="say-alias' + (s.state === 'paused' ? ' act-dim' : '') + '">'
-    + '<span class="arr">\u21b3</span>'
+    + '<span class="arr"></span>'
     + '<span class="lbl">\u201c' + esc(s.phrase) + '\u201d</span>'
     + pill(st[0], st[1], st[2])
     + '<span class="ago" title="' + esc(why) + '">'
@@ -4224,9 +4266,9 @@ function actBody() {
     + ' <b>Open any row</b> to see the commands that have actually reached it \u2014 what was '
     + 'said, what was sent, and what came back.'
     + '</p>';
-  out += '<div class="search"><span style="color:var(--ink-dim)">\u2315</span>'
-    + '<input id="actq" placeholder="Filter what it can do\u2026" autocomplete="off" value="'
-    + esc(actQuery) + '" /><span class="kbd">/</span></div>';
+  out += '<label class="search">' + ICON.search
+    + '<input id="actq" placeholder="Filter what it can do" aria-label="Filter what it can do" autocomplete="off" value="'
+    + esc(actQuery) + '" /><span class="kbd" title="Press / to filter">/</span></label>';
   out += actPhrasesPanel();
 
   if (!shown.length) {
@@ -4252,7 +4294,7 @@ function renderActions() {
   // reader, which is worse than not offering the button at all.
   el.querySelectorAll('details.sec').forEach((d) => { actSecOpen[d.id] = d.open; });
   const bar = '<div class="doctor-bar">'
-    + '<a class="btn ghost" href="#/settings">\u2190 Settings</a>'
+    + '<a class="btn ghost" href="#/settings">' + ICON.back + 'Settings</a>'
     + '<span class="hint" style="margin-left:auto">'
     + (toolsBusy ? 'asking your servers\u2026' : actBulkBusy ? 'saving\u2026' : '') + '</span>'
     + '<button class="btn" type="button" id="actrefresh"' + (toolsBusy ? ' disabled' : '') + '>Refresh</button>'
@@ -4338,7 +4380,8 @@ async function setServerTools(server, enabled, solo) {
 let wel = null, welErr = null, welTimer = null, welChanged = false;
 let welOpenUrl = '', welLastText = null, welWatching = false, welTried = '';
 const WEL_PHASE = {
-  waiting: '\u23f3', testing: '\u23f3', connected: '\u2713', failed: '\u2715', timeout: '\u2715',
+  waiting: '<span class="spin"></span>', testing: '<span class="spin"></span>', connected: ICON.check,
+  failed: '<span class="sev fail"></span>', timeout: '<span class="sev fail"></span>',
 };
 
 function openWelcome() { renderWelcome(); loadWelcome(); }
@@ -4401,7 +4444,7 @@ function welCard(p) {
     ? '<span class="wel-badge">Recommended</span>' : '';
   let status = '', action;
   if (p.active && working) {
-    status = '<span class="wel-ok">\u2713 Connected</span>';
+    status = '<span class="wel-ok">' + ICON.check + 'Connected</span>';
   } else {
     if (p.key === 'rejected') status = '<span class="wel-bad">The saved key stopped working</span>';
     else if (working) status = '<span class="wel-ok">Key found on this computer</span>';
@@ -4422,9 +4465,9 @@ function welLocalCard() {
   const l = wel.local;
   const size = l.size_mb ? (l.size_mb >= 1000 ? (l.size_mb / 1000).toFixed(1) + ' GB' : l.size_mb + ' MB') : '';
   let foot;
-  if (l.phase === 'downloading') foot = '<span class="wel-wait">\u23f3 Downloading\u2026</span>';
+  if (l.phase === 'downloading') foot = '<span class="wel-wait"><span class="spin"></span>Downloading\u2026</span>';
   else if (l.phase === 'failed') foot = '<span class="wel-bad">Download failed. Fono retries on the next start.</span>';
-  else if (l.active && !wel.connected) foot = '<span class="wel-ok">\u2713 In use</span>';
+  else if (l.active && !wel.connected) foot = '<span class="wel-ok">' + ICON.check + 'In use</span>';
   else foot = '<button class="btn" type="button" data-wel-local>Use this computer</button>';
   return '<div class="wel-card' + (l.active && !wel.connected ? ' on' : '') + '">'
     + '<div class="wel-name">This computer</div>'
@@ -4467,7 +4510,7 @@ function renderWelcome() {
   const conn = wel.providers.find((p) => p.id === wel.connected);
   const ready = welReady();
   const tryIt = ready
-    ? '<section class="sec wel-try"><b>' + (conn ? '\u2713 ' + esc(conn.name) + ' is connected. ' : '')
+    ? '<section class="sec wel-try"><b>' + (conn ? esc(conn.name) + ' is connected. ' : '')
       + 'Try it:</b> press <span class="kbd">' + esc(wel.hotkey) + '</span>, say something, and press it again.'
       + '<p id="wel-tried" class="wel-tried"' + (welTried ? '>' + esc(welTried) : ' hidden>')
       + '</p></section>'
@@ -4480,8 +4523,8 @@ function renderWelcome() {
     + '<div class="wel-col wel-local"><div class="wel-h">Private</div>'
     + '<div class="wel-cards">' + welLocalCard() + '</div></div></div>'
     + welProgress()
-    + '<div class="wel-paste">Already have an API key? Paste it anywhere on this page '
-    + '(<span class="kbd">Ctrl</span>+<span class="kbd">V</span>), or here: '
+    + '<div class="wel-paste"><span>Already have an API key? Paste it anywhere on this page '
+    + '(<span class="kbd">Ctrl</span>+<span class="kbd">V</span>), or here:</span>'
     + '<input id="wel-paste" autocomplete="off" spellcheck="false" placeholder="paste a key" /></div>'
     + (other.length ? '<details class="wel-other"><summary>Other services (paid, trial credit, or partial)</summary>'
       + '<div class="wel-cards">' + other.map(welCard).join('') + '</div></details>' : '')
@@ -4569,12 +4612,13 @@ function applyFilter(q) {
 // ---------- init ----------
 async function init() {
   document.getElementById('q').addEventListener('input', (e) => applyFilter(e.target.value));
+  // index.html sets the theme before the first paint: the saved choice, else
+  // the system's. The button flips it and remembers the choice.
   document.getElementById('themebtn').addEventListener('click', () => {
-    const light = document.documentElement.toggleAttribute('data-theme');
-    if (light) document.documentElement.setAttribute('data-theme', 'light');
-    try { localStorage.setItem('fono-theme', light ? 'light' : 'dark'); } catch (e) { /* private mode */ }
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem('fono-theme', root.dataset.theme); } catch (e) { /* private mode */ }
   });
-  try { if (localStorage.getItem('fono-theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) { /* private mode */ }
   document.getElementById('savebtn').addEventListener('click', saveAll);
   document.getElementById('discardbtn').addEventListener('click', discardAll);
   showView();
@@ -4587,8 +4631,7 @@ async function init() {
     ]);
     cfg = c; orig = clone(c); meta = m;
     vocab = v; vocabOrig = v == null ? null : clone(v);
-    document.getElementById('verchip').textContent =
-      currentView() + ' \u00b7 v' + (meta.version || '');
+    paintTitle(currentView());
     document.getElementById('cfgpath').textContent = meta.config_path || '';
     renderAll();
     loadApiKeys(); // fire-and-forget: fills the API Keys section

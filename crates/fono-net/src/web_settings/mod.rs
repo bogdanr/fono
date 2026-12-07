@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Web settings UI server — embedded browser configuration screen.
 //!
-//! Serves three embedded static assets (`/`, `/app.css`, `/app.js`) and a
-//! small JSON API:
+//! Serves the embedded page (`/`, `/app.css`, `/app.js`, the favicon and the
+//! `/fono-sans.woff2` font) and a small JSON API:
 //!
 //! * `GET /api/config` — the full config as JSON (secret *references* only;
 //!   never secret values).
@@ -31,9 +31,11 @@
 //!
 //! Same rationale as `llm_server` (ADR 0036): the hyper stack is already in
 //! the shipped binary via reqwest, so this module adds **no new crate**. The
-//! HTML/CSS/JS assets are embedded with `include_str!` — no fonts and no
-//! external requests; tens of KB total. The only image is the favicon, and
-//! it is an inline-text SVG (a glyph, not a bitmap).
+//! HTML/CSS/JS assets are embedded with `include_str!` and the one font with
+//! `include_bytes!`: Fono Sans, a 32 KB Latin subset of Mona Sans under the
+//! SIL Open Font License 1.1 (`assets/OFL-FonoSans.txt`). The page makes no
+//! external requests. The only image is the favicon, an inline-text SVG (a
+//! glyph, not a bitmap); icons are inline SVG in the markup.
 //!
 //! Mirrors the `llm_server` pattern: one accept loop, one task per
 //! connection, hook closures invoked per request so config state is always
@@ -87,6 +89,10 @@ pub const APP_JS: &str = include_str!("assets/app.js");
 /// Kept byte-identical to `fono-site/favicon.svg` so the settings page and
 /// the website show the same φ mark.
 pub const FAVICON_SVG: &str = include_str!("assets/favicon.svg");
+/// The page's typeface, the same Fono Sans the website uses, cut down to the
+/// Latin characters the page shows. `app.css` names it by a relative URL so it
+/// still loads when a proxy serves the page under a path prefix.
+pub const FONO_SANS_WOFF2: &[u8] = include_bytes!("assets/fono-sans.woff2");
 
 /// Response body type used across the server.
 type ResBody = BoxBody<Bytes, Infallible>;
@@ -640,6 +646,7 @@ fn static_asset(method: &Method, path: &str) -> Option<Response<ResBody>> {
         (&Method::GET | &Method::HEAD, "/favicon.svg" | "/favicon.ico") => {
             Some(asset(FAVICON_SVG, "image/svg+xml"))
         }
+        (&Method::GET | &Method::HEAD, "/fono-sans.woff2") => Some(font_asset(FONO_SANS_WOFF2)),
         _ => None,
     }
 }
@@ -1294,6 +1301,18 @@ fn asset(body: &'static str, content_type: &str) -> Response<ResBody> {
         .expect("static response builder")
 }
 
+/// The embedded font, cached for a year. Unlike the page's own files it never
+/// changes between releases, so a browser need not ask for it again; a
+/// different font must therefore ship under a different file name.
+fn font_asset(body: &'static [u8]) -> Response<ResBody> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(hyper::header::CONTENT_TYPE, "font/woff2")
+        .header(hyper::header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+        .body(full(Bytes::from_static(body)))
+        .expect("static response builder")
+}
+
 fn json_ok<T: Serialize>(value: &T) -> Response<ResBody> {
     let Ok(bytes) = serde_json::to_vec(value) else {
         return error_response(StatusCode::INTERNAL_SERVER_ERROR, "serialization error");
@@ -1362,6 +1381,36 @@ mod tests {
         assert!(APP_JS.contains("/api/doctor"));
         assert!(INDEX_HTML.contains("favicon.svg"));
         assert!(FAVICON_SVG.contains("<svg"));
+        assert!(APP_CSS.contains("url(fono-sans.woff2)"), "the stylesheet must load the font");
+        assert!(FONO_SANS_WOFF2.starts_with(b"wOF2"), "the font must be a WOFF2 file");
+    }
+
+    /// Every URL the page asks for must be relative.
+    ///
+    /// Home Assistant shows this page in its sidebar from under a path of its
+    /// own, so `/app.css` would ask Home Assistant for its stylesheet rather
+    /// than Fono. Nothing breaks loudly when that happens: the page arrives
+    /// unstyled, or in the wrong typeface.
+    #[test]
+    fn the_page_asks_for_nothing_by_an_absolute_path() {
+        for (name, text) in [("index.html", INDEX_HTML), ("app.css", APP_CSS)] {
+            for absolute in ["href=\"/", "src=\"/", "url(/", "url('/", "url(\"/"] {
+                assert!(!text.contains(absolute), "{name} asks for `{absolute}…`");
+            }
+        }
+    }
+
+    /// The font is served with its own type, and cached for long enough that
+    /// a page reload never fetches it again.
+    #[test]
+    fn the_font_is_served_as_woff2_and_cached() {
+        for method in [Method::GET, Method::HEAD] {
+            let res = static_asset(&method, "/fono-sans.woff2").expect("the font route exists");
+            assert_eq!(res.status(), StatusCode::OK);
+            let header = |h| res.headers().get(h).and_then(|v| v.to_str().ok());
+            assert_eq!(header(hyper::header::CONTENT_TYPE), Some("font/woff2"));
+            assert!(header(hyper::header::CACHE_CONTROL).is_some_and(|v| v.contains("max-age=")));
+        }
     }
 
     /// The tools & actions page is a route of its own, reachable from the
