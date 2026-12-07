@@ -1,11 +1,11 @@
 # Building Fono for macOS
 
-Status: the macOS port is in progress — see
-`plans/2026-07-03-macos-port-v1.md` for the phased plan and
-`docs/status.md` for session history. This document describes how the
-darwin build works, the remote-Mac development loop, and the
-deferred-GUI checklist (the manual test pass that headless development
-cannot cover).
+Status: macOS (Apple Silicon) has shipped as an experimental release
+artefact since v0.15.0. It has been built and tested only on a headless
+Mac over SSH; the deferred-GUI checklist at the end of this page is the
+manual pass on a physical display that is still outstanding. This
+document describes how the darwin build works, the remote-Mac
+development loop, the smoke tests run so far, and that checklist.
 
 ## Build requirements
 
@@ -58,7 +58,7 @@ scripts/mac-remote.sh sh './target/release-slim/fono doctor'
 ```
 
 The Mac's address, credentials, and any machine-specific details are
-deliberately kept out of the repository (plan guiding constraint 7):
+deliberately kept out of the repository:
 `FONO_MAC_HOST` comes from your shell environment or an untracked local
 file. The script errors out when it is unset.
 
@@ -82,8 +82,8 @@ onnxruntime lib and the build cache survive every sync.
 ## Platform paths (pinned 2026-07-03)
 
 Fono resolves the same XDG-style dotfile paths on macOS as on Linux —
-there is **no** `~/Library/Application Support` drift (plan risk 5
-closed; any future remap would be a deliberate migration):
+there is **no** `~/Library/Application Support` drift (any future remap
+would be a deliberate migration):
 
 | Purpose | Path |
 |---|---|
@@ -102,8 +102,9 @@ features, debug build:
 - The **full daemon** starts and idles: locale auto-detection,
   headless tray, noop overlay, mDNS browser, update check (graceful
   "no published binary for macos/aarch64").
-- Local TTS: kokoro + piper voices auto-download (sha256-verified) at
-  daemon startup; `fono speak stream --out x.wav` synthesises via the
+- Local TTS: the on-device voices of the time (Kokoro + Piper; Supertonic
+  became the default later) auto-download (sha256-verified) at daemon
+  startup; `fono speak stream --out x.wav` synthesises via the
   statically-linked onnxruntime.
 - Round-trip: the synthesized WAV transcribed back correctly with
   `fono transcribe --stt local`.
@@ -112,9 +113,9 @@ features, debug build:
 - `fono history`, `config show|path`, `models install`, `use`,
   `voices list` — all functional.
 - Graceful degradation where it must: `test-inject` reports
-  `Detected key-injector: None` (Phase 6).
+  `Detected key-injector: None`.
 
-### Phase 4 smoke (cpal / CoreAudio) — 2026-07-03
+### Audio smoke (cpal / CoreAudio) — 2026-07-03
 
 - Playback: `fono speak stream` played synthesized speech to "Mac
   Studio Speakers" through the cpal worker (rc=0, ring drained).
@@ -127,7 +128,7 @@ features, debug build:
 - Auto-mute: `AudioStack::CoreAudio` toggles the system output mute
   via `osascript` — round-trip verified headless.
 
-### Phase 5 smoke (global hotkeys / Carbon) — 2026-07-03
+### Global hotkeys smoke (Carbon) — 2026-07-03
 
 - Backend: the same `global-hotkey` crate the Linux X11 listener uses;
   its Carbon `RegisterEventHotKey` backend needs **no TCC permission**.
@@ -139,7 +140,7 @@ features, debug build:
   skips the listener with a clear log line; on a console session it
   would select the `macos` (Carbon) backend.
 
-### Phase 6 smoke (text injection / focus) — 2026-07-03
+### Text injection and focus smoke — 2026-07-03
 
 - Injector: `enigo` (CGEvent) is the macOS default; `fono test-inject`
   detects it and `Enigo::new()`/`text()` **return Ok even over
@@ -155,7 +156,7 @@ features, debug build:
   empty `FocusInfo`, no error, matching the graceful-degradation
   contract.
 
-### Phase 7 smoke (menu-bar tray / NSStatusItem) — 2026-07-04
+### Menu-bar tray smoke (NSStatusItem) — 2026-07-04
 
 - The tray menu is defined once, platform-neutrally, in
   `fono-tray::menu::build`; macOS renders it via an `NSStatusItem` +
@@ -171,7 +172,7 @@ features, debug build:
   running (STT warmup, mDNS, servers all normal). Non-daemon
   subcommands never install the pump.
 
-### Phase 8 smoke (NSPanel overlay) — 2026-07-04
+### Overlay smoke (NSPanel) — 2026-07-04
 
 - Overlay backend `mac-panel`: a borderless, non-activating,
   click-through, always-on-top `NSPanel` (level 25, all Spaces,
@@ -189,7 +190,7 @@ features, debug build:
 - `FONO_OVERLAY_BACKEND=mac|macos|mac-panel|nspanel` forces the
   backend; `noop|none|off` disables, same as Linux.
 
-### Phase 9 smoke (install / autostart / permissions) — 2026-07-04
+### Install, autostart and permissions smoke — 2026-07-04
 
 - `fono install` (per-user, no sudo): assembles `~/Applications/Fono.app`
   around the running binary (`org.fono.app`, `LSUIElement`,
@@ -218,12 +219,12 @@ features, debug build:
   symlink + `~/.cache/fono` removed; config, history, and the signing
   keychain kept (re-install reuses the same identity).
 
-### Phase 10 smoke (`fono update`) — 2026-07-04
+### `fono update` smoke — 2026-07-04
 
 - `fono update --check` resolves the darwin asset name
   (`fono-vX.Y.Z-aarch64-apple-darwin`, single Metal variant) and
   reports truthfully that the latest release carries no matching
-  asset — correct until Phase 11 publishes one. The GPU-upgrade
+  asset — correct before the first darwin release. The GPU-upgrade
   suggestion machinery is Linux-only by construction (macOS ships one
   variant).
 - **Update swap + re-sign sequence bench-proven** (the exact steps
@@ -237,7 +238,7 @@ features, debug build:
   the hook silently; a failed re-sign warns and points at the
   re-grant + `fono install` recovery instead of failing the update.
 
-### Phase 11 dry-run (release artefact) — 2026-07-04
+### Release artefact dry-run — 2026-07-04
 
 - The exact `release.yml` step sequence was replicated on the bench:
   `scripts/fetch-onnxruntime.sh` (pinned static lib), `ORT_CXX_STDLIB=c++`,
@@ -253,7 +254,7 @@ features, debug build:
   `SHA256SUMS`) publishes automatically at the next `v*` tag; the
   end-to-end `fono update` onto it is on the checklist below.
 
-### Phase 12 (gating CI + size budget) — 2026-07-04
+### Gating CI and size budget — 2026-07-04
 
 - The `macos` CI job is now **blocking** (`continue-on-error` dropped):
   a red darwin build fails the PR like the Linux rows do.
@@ -273,12 +274,12 @@ features, debug build:
 ### Pre-push extra verification — 2026-07-04
 
 Before pushing the port, ran a broader pass on the bench release
-artefact beyond the per-phase smokes above, to catch anything a
+artefact beyond the smokes above, to catch anything a
 single-fixture check might miss:
 
 - **Multi-language transcription**: the `en`, `ro`, `es`, `fr`, and
   `zh` equivalence fixtures all transcribed correctly on the release
-  (Metal) artefact — not just the English one used in earlier phases.
+  (Metal) artefact — not just the English one used in earlier smokes.
 - **Daemon as the console user** (not root): copied the model cache to
   the `apple` account and ran the daemon via
   `launchctl asuser <uid> sudo -u apple -H fono`, the closest a
@@ -305,27 +306,25 @@ single-fixture check might miss:
 
 The dev Mac is headless-only, so anything that needs a seated user —
 TCC permission grants and on-screen behaviour — cannot be verified
-during development (plan guiding constraint 8). This checklist is the
-release-blocking manual pass on a physically accessible Mac before a
-macOS artefact is advertised as tested. Items accumulate as phases
-land:
+during development. This checklist is the manual pass on a physically
+accessible Mac before the macOS artefact is advertised as tested:
 
 - [ ] Grant Microphone (TCC) on first capture; live `fono record` →
-  STT → transcript round-trip (plan Task 4.2/4.3). Needs a Mac with a
+  STT → transcript round-trip. Needs a Mac with a
   microphone — the dev Mac Studio has none, so only the failure path
   is verified.
-- [ ] Global hotkeys F7 / F8 / Esc fire in a GUI session (Phase 5;
-  registration already proven headless — only event delivery is
+- [ ] Global hotkeys F7 / F8 / Esc fire in a GUI session
+  (registration already proven headless — only event delivery is
   untested).
 - [ ] Grant Accessibility (TCC); dictation lands at the cursor in
-  TextEdit, Safari address bar, VS Code; per-app rules fire (Phase 6).
+  TextEdit, Safari address bar, VS Code; per-app rules fire.
   Note: headless CGEventPost *accepts* events without the grant, so
   also verify the denial UX (deny the grant, confirm the clipboard
   fallback + notification) — it is unobservable over SSH.
 - [ ] Clipboard round-trip in a logged-in session: dictation →
   NSPasteboard via arboard → Cmd+V paste; `fono test-inject` readback
-  via pbpaste MATCHES (Phase 6; headless SSH has no pboard daemon).
-- [ ] Menu-bar icon visible with working menu (Phase 7): state tint
+  via pbpaste MATCHES (headless SSH has no pboard daemon).
+- [ ] Menu-bar icon visible with working menu: state tint
   changes while recording, all submenus present and firing actions,
   no Dock icon / no Cmd+Tab entry (Accessory policy), tooltip shows
   the FSM state line. Registration with WindowServer is confirmed via
@@ -336,7 +335,7 @@ land:
   no Dock/Cmd-Tab presence, bottom-centred on the primary display,
   correct retina sharpness (scale sync), and smooth animation —
   frames arrive event-driven via the GCD main queue at the producers'
-  ≈20–30 fps cadence (Phase 8). Panel registration with WindowServer
+  ≈20–30 fps cadence. Panel registration with WindowServer
   is confirmed via API introspection (2026-07-04); the actual pixels
   have not been seen.
 - [ ] `fono install` → logout/login → daemon + menu-bar icon running,
@@ -346,9 +345,8 @@ land:
   right Settings pane; after granting, `fono doctor` shows
   `Accessibility: granted` and injection types at the cursor. Then
   `fono update` (or a re-install simulating one) — the grant must
-  survive without re-toggling (stable designated requirement,
-  Phase 9 / Task 11.4).
+  survive without re-toggling (stable designated requirement).
 - [ ] End-to-end `fono update` against a real published darwin release
-  asset (Phase 10; needs Phase 11's artefact): download, sha256
+  asset: download, sha256
   verify, in-place swap, automatic re-sign, relaunch — and the
   Accessibility grant survives without re-toggling.

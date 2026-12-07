@@ -6,33 +6,38 @@ troubleshooting recipes for each scenario.
 
 ## How injection works
 
-For every dictation Fono runs three steps in sequence:
+For every dictation Fono:
 
-1. **Clipboard copy** — the cleaned text is written to the CLIPBOARD and
-   PRIMARY X selections and the Wayland clipboard, using whichever of
-   `wl-copy`, `xclip`, and `xsel` are installed. At least one is required
-   for the safety net to work.
-2. **Key injection** — Fono picks the first available backend (priority
-   order below) and types the text into the focused window.
-3. **Notification** (optional, default on) — a desktop toast confirms the
-   dictation landed and shows the cleaned text.
+1. **Types the text** into the focused window with the first available
+   backend (priority order below).
+2. **Falls back to the clipboard** if typing fails or no backend is
+   available. The first time this happens a notification says "Press
+   Ctrl+V or Shift+Insert to paste". The clipboard is written in-process
+   (Wayland data-control or X11), and `wl-copy`, `xclip` or `xsel` are
+   used only when that fails.
 
-If step 2 fails or no backend is available, the clipboard from step 1
-remains populated; press your usual paste shortcut to recover.
+The tray's *Preferences → Also copy transcript to clipboard*
+(`[general].also_copy_to_clipboard`, off by default) also puts every
+typed dictation on the clipboard, so it can be pasted again.
 
 ## Backend detection priority
 
-Fono picks the first match from this list at startup:
+On Linux, Fono picks the first match from this list:
 
 | # | Backend | Detection | Notes |
 |---|---|---|---|
-| 1 | `FONO_INJECT_BACKEND` env var | manual | `enigo`, `wtype`, `ydotool`, `xdotool`, `xtest`, `none` |
-| 2 | `enigo` | compile flag | Built-in libxdo binding; opt-in `enigo-backend` feature, X11 only |
-| 3 | `wtype` | `which wtype` | Wayland virtual-keyboard protocol; required for sway/Hyprland |
-| 4 | `ydotool` | `which ydotool` | Wayland uinput; needs ydotoold running |
-| 5 | `xdotool` | `which xdotool` | X11 / XWayland subprocess injection |
-| 6 | `xtest-type` | x11rb XTEST probe | **Pure-Rust X11 fallback** that types each character via XTEST. Default on Linux when nothing above is installed. |
-| 7 | `clipboard-only` | wl-copy/xclip/xsel | Last resort — populates clipboard, user pastes manually |
+| 1 | `[inject].backend` or `FONO_INJECT_BACKEND` | manual | `auto`, `clipboard`, `wtype`, `ydotool`, `xdotool`, `xtest`, `enigo`, `none`; set with `fono use inject <backend>` |
+| 2 | clipboard | GNOME on Wayland | GNOME asks "Allow input emulation?" for typed keys, so Fono pastes by default there; `fono use inject xdotool` opts in to typing |
+| 3 | `xdotool` | X11 session + `which xdotool` | X11 subprocess injection |
+| 4 | `wtype` | `which wtype` + the compositor offers the virtual-keyboard protocol | Wayland (sway, Hyprland and other wlroots compositors) |
+| 5 | `ydotool` | `which ydotool` | Wayland uinput; needs ydotoold running |
+| 6 | `xdotool` | `which xdotool` | XWayland apps on a Wayland session |
+| 7 | `xtest-type` | x11rb XTEST probe | **Pure-Rust X11 fallback** that types each character via XTEST. Used on X11 when nothing above is installed. |
+| 8 | clipboard only | — | Last resort — populates the clipboard, you paste manually |
+
+`enigo` is the only typing backend on macOS and Windows. On Linux it is an
+opt-in build feature (`enigo-backend`, needs libxdo) and, when built in,
+replaces `xdotool` at step 3.
 
 Run `fono doctor` to see which backend was picked on your machine, and run
 `fono test-inject "hello"` to send a test string without touching the
@@ -55,18 +60,17 @@ or accept the clipboard-only path.
 
 ### KDE Plasma Wayland (KWin)
 
-KWin currently does not implement the wlroots `virtual-keyboard-v1`
-protocol that `wtype` uses, so `wtype` either silently no-ops or
-crashes. **Use the XTEST fallback** — Fono's built-in `xtest-type` backend
-works under KWin's XWayland session for X11 apps; for Wayland-native KDE
-apps, the clipboard safety net plus a manual Ctrl+V is the workaround
-until KWin gains virtual-keyboard support.
+`wtype` needs the `virtual-keyboard-v1` protocol. Fono checks whether
+KWin offers it to clients and skips `wtype` when it does not, moving on
+to `ydotool` (works everywhere, needs `ydotoold` running) or `xdotool`
+(XWayland apps only). With neither installed, Wayland-native KDE apps get
+the clipboard fallback and a manual Ctrl+V.
 
 ### X11 (i3, KDE-X11, GNOME-X11, Xfce, MATE, LXQt)
 
 The built-in `xtest-type` backend works without any extra system
-packages. `xdotool` is detected first if present, but `xtest-type` covers
-the same ground without the subprocess overhead.
+packages. `xdotool` is picked first if it is installed; `xtest-type`
+covers the same ground without it.
 
 ### Terminals, Vim/Emacs, tmux
 
@@ -80,9 +84,8 @@ dictation finishes for the characters to enter the buffer.
 
 ### "Nothing pasted into the focused window"
 
-1. Run `fono test-inject "smoke-test" --no-clipboard` and check the log
-   line for `inject backend: <name>`. If it says `none`, install one of
-   the tools above.
+1. Run `fono test-inject "smoke-test" --no-clipboard` and check which
+   backend it reports. If it says `none`, install one of the tools above.
 2. If the backend ran successfully but the text didn't land, the focused
    app may not accept synthesized key events (some Electron-on-Wayland
    builds are picky). Try forcing a different backend with

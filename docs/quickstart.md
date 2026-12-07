@@ -18,9 +18,10 @@ There's no separate "record" button. The press duration decides between
 toggle and PTT, so you can use either one without changing config.
 
 A small overlay paints near the bottom of the screen while you speak,
-showing what the microphone is hearing (bars, oscilloscope, FFT, or
-heatmap — switch via the tray *Preferences → Waveform style*). The
-overlay disappears as soon as capture ends.
+showing what the microphone is hearing (FFT by default; also bars,
+oscilloscope, heatmap, Terrain 3D, System/360 and Glass Cortex — switch
+via the tray *Preferences → Visualisation overlay*). The overlay
+disappears as soon as capture ends.
 
 ![The four waveform overlay styles: bars, oscilloscope, FFT, and heatmap](../assets/styles.webp)
 
@@ -114,7 +115,8 @@ flags.
 | Config | `~/.config/fono/config.toml` |
 | Secrets (mode 0600) | `~/.config/fono/secrets.toml` |
 | Whisper models | `~/.cache/fono/models/whisper/` |
-| Polish models | `~/.cache/fono/models/polish/` |
+| Polish and assistant models | `~/.cache/fono/models/polish/` |
+| On-device voices | `~/.cache/fono/models/voices/` |
 | History DB | `~/.local/share/fono/history.sqlite` |
 | Conversations DB | `~/.local/share/fono/conversations.sqlite` |
 | IPC socket + PID | `~/.local/state/fono/` |

@@ -32,7 +32,7 @@ pointer events that land *on the overlay rectangle* are consumed by
 the overlay (and ignored) rather than passed through to the window
 underneath. The overlay is small (≈ 640 × 80 px) and only visible
 during dictation, so this is rarely noticeable; click-passthrough via
-`XFixesSetWindowShapeRegion` is a planned follow-up. The wlr layer-
+`XFixesSetWindowShapeRegion` is not implemented yet. The wlr layer-
 shell backend passes clicks through correctly via an empty
 `wl_region`.
 
@@ -41,9 +41,9 @@ shell backend passes clicks through correctly via an empty
 Force a specific backend for diagnostics:
 
 ```sh
-FONO_OVERLAY_BACKEND=wlr   fono dictate     # force wlr-layer-shell
-FONO_OVERLAY_BACKEND=x11   fono dictate     # force the X11 path (Xwayland)
-FONO_OVERLAY_BACKEND=noop  fono dictate     # disable the overlay entirely
+FONO_OVERLAY_BACKEND=wlr   fono test-overlay   # force wlr-layer-shell
+FONO_OVERLAY_BACKEND=x11   fono test-overlay   # force the X11 path (Xwayland)
+FONO_OVERLAY_BACKEND=noop  fono                # run the daemon with no overlay
 ```
 
 Unknown values fall through to automatic selection with a warning in
@@ -149,8 +149,12 @@ doas pkg_add  wtype        # OpenBSD
 # NimbleX / Slackware:  slapt-get --install wtype  (builds from SBo)
 ```
 
-KDE Plasma Wayland and GNOME use `ydotool`; ensure your user is in
-the `input` group and the user-level daemon is running:
+GNOME puts dictations on the clipboard for you to paste by default,
+because typed keys trigger its "Allow input emulation?" prompt;
+`fono use inject xdotool` (XWayland apps) or `fono use inject ydotool`
+opts in to typing. KDE Plasma Wayland uses `wtype` when KWin offers the
+virtual-keyboard protocol, otherwise `ydotool`. For `ydotool`, ensure
+your user is in the `input` group and the user-level daemon is running:
 
 ```
 sudo gpasswd -a "$USER" input

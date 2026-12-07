@@ -1,33 +1,60 @@
-# Home Assistant (Docker container)
+# Home Assistant
 
-Fono ships a Vulkan-capable server container that exposes the
+Fono gives Home Assistant speech-to-text, text-to-speech, a wake word and
+a conversation agent that can control your home, over the
 [Wyoming protocol](https://www.home-assistant.io/integrations/wyoming/)
-on TCP `10300`. Point Home Assistant at it and Fono becomes the
-speech-to-text **and** text-to-speech engine for your Assist pipelines —
-local-first, no cloud required.
+on TCP `10300`. Use all of it or only the parts you want — local-first,
+no cloud required.
 
-The image is multi-arch (`amd64` + `arm64`), so the same tag runs on an
-Intel/AMD mini-PC and on arm64 boards like the Raspberry Pi 5 or the
-NVIDIA Jetson Orin Nano.
+There are two ways to run it:
+
+- **The Home Assistant app** (recommended; Home Assistant OS or a
+  Supervised install). One install, Home Assistant finds Fono by itself,
+  and the settings page sits in the sidebar.
+- **The Docker image** (`ghcr.io/bogdanr/fono`) for Home Assistant
+  Container or Core, or to run Fono on a separate host. The image is
+  multi-arch (`amd64` + `arm64`), so the same tag runs on an Intel/AMD
+  mini-PC and on arm64 boards like the Raspberry Pi 5 or the NVIDIA Jetson
+  Orin Nano.
 
 > Looking for the native, non-Docker server install? See
 > [install.md → Server mode](install.md#server-mode-wyoming-stt-tts-and-wake-word-host).
 
-## Two ways to run it
+## The Home Assistant app (recommended)
 
-- **One-click add-on** (Home Assistant OS / Supervised): install Fono from the
-  Supervisor Add-on Store via the
-  [fono-hassio](https://github.com/bogdanr/fono-hassio) repository — no Docker
-  commands, and the options are a form. Add the repository URL
-  `https://github.com/bogdanr/fono-hassio`, install **Fono**, start it, then
-  connect the Wyoming integration as described below.
-- **Container anywhere** (any HA install type, or a separate host): run the
-  image yourself as described next. This also works on Home Assistant Core and
-  generic Docker setups, where add-ons are not available.
+1. In Home Assistant, go to **Settings → Apps → App store**.
+2. Open the **⋮** menu (top right) → **Repositories**, and add
+   `https://github.com/bogdanr/fono-hassio`.
+3. Install **Fono** and start it.
+4. Home Assistant finds Fono on its own: click **Add** on the Fono card under
+   **Settings → Devices & services**.
+5. In **Settings → Voice assistants**, open a voice assistant and choose
+   Fono for speech-to-text, text-to-speech, the conversation agent, or all
+   three.
 
-## Run it
+Everything runs on your machine out of the box. The **Fono** panel in the
+sidebar is where you add a cloud API key (Fono works out the provider and
+sets itself up), try voices, pick languages and models, and read past
+conversations. The app's **Configuration** tab has two options: an API
+key to add, and **Languages** (for example `ro, en`, the one you use most
+first). Left empty, the languages are read from Home Assistant's voice
+assistants on first start.
 
-### docker compose (recommended)
+On first start the app also sets up Home Assistant's **Model Context
+Protocol Server** integration, if you don't have it, so the conversation
+agent can control the devices you've exposed to Assist. Port `11434`
+offers the OpenAI- and Ollama-compatible API to other devices on your
+network; they need an API key created in the Fono panel.
+
+The app runs the same Fono release binary and container start-up script
+as the Docker image, so the rest of this page applies to it too, except
+the Docker commands and the environment variables. Its own documentation
+is in the
+[fono-hassio](https://github.com/bogdanr/fono-hassio) repository.
+
+## The Docker image
+
+### docker compose
 
 Grab [`packaging/container/compose.yaml`](../packaging/container/compose.yaml),
 then:
@@ -46,10 +73,11 @@ docker run -d --name fono \
   ghcr.io/bogdanr/fono:latest
 ```
 
-First start downloads the chosen Whisper model (and, for spoken
-responses, a Piper voice) into the `/data` volume, then the Wyoming
-endpoint answers on `10300`. Models persist across restarts because
-`/data` is a named volume.
+The Wyoming endpoint answers on `10300` within a second of the first
+start; the Whisper model and the voice pack download into the `/data`
+volume in the background, and until they arrive a request that needs one
+fails with "still downloading, try again in a minute". Models persist
+across restarts because `/data` is a named volume.
 
 ## What you get out of the box
 
@@ -61,7 +89,7 @@ endpoint answers on `10300`. Models persist across restarts because
 | Languages | `en` | comma-separated, e.g. `en,ro` |
 | Listener | `0.0.0.0:10300` | the Wyoming/Home Assistant port |
 
-No API keys, no internet calls — everything runs on the box.
+No API keys; once the models have downloaded, everything runs on the box.
 
 **Pick only what you need.** Home Assistant creates one entity per
 service Fono offers. To use Fono for speech-to-text but keep Piper for
@@ -74,13 +102,16 @@ services = ["asr"]     # any of "asr", "tts", "wake", "handle"
 
 Then reload the Wyoming entry in Home Assistant.
 
-## Connect Home Assistant
+## Connect Home Assistant to the Docker image
+
+The app is discovered by itself; for the Docker image:
 
 1. In Home Assistant: **Settings → Devices & Services → Add Integration**.
 2. Choose **Wyoming Protocol**.
 3. Enter the container host's IP (or hostname) and port `10300`.
 4. Open **Settings → Voice assistants**, edit (or create) a pipeline, and
-   select **Fono** for **Speech-to-text** and/or **Text-to-speech**.
+   select **Fono** for **Speech-to-text**, **Text-to-speech**, the wake
+   word or the conversation agent.
 
 That's the whole integration — Wyoming support is built into Home
 Assistant core, so there is nothing to install on the HA side.
@@ -177,15 +208,15 @@ a capable text model without you changing anything. Pin a different one
 with `[server.llm].model` if you prefer. See
 [configuration.md → Serve local inference](configuration.md#serve-local-inference-over-http-openai--ollama-api).
 
-**Cloud tool-calling (device control).** For Home Assistant to control
-devices, the model must emit tool calls that HA executes. Today the
-Ollama `/api/chat` surface is served through Fono's adapter; robust
-tool-call passthrough for **cloud** models over the Ollama surface is the
-Phase 2 translate-proxy (see
-[`plans/2026-07-01-local-llm-server-cloud-proxy-v1.md`](../plans/2026-07-01-local-llm-server-cloud-proxy-v1.md)).
-Clients that speak the **OpenAI** surface (`/v1/chat/completions`)
-against a cloud `[assistant]` backend already get full tool-calling
-today, because those requests are proxied to the provider verbatim.
+**Tool calls (device control).** For Home Assistant to control devices,
+the model must emit tool calls that Home Assistant executes. The Ollama
+`/api/chat` surface goes through Fono's own adapter for every backend,
+cloud included: it hands Home Assistant's tools to the model and reads
+the tool call out of the finished reply, so a reply that is offered
+tools is not streamed. Clients of the **OpenAI** surface
+(`/v1/chat/completions`) against a cloud `[assistant]` backend get the
+provider's own tool calling, because those requests are forwarded to the
+provider unchanged.
 
 > **Security.** Like the Wyoming listener, the LLM server has no
 > transport encryption. Access is gated by **inbound API keys**: with
@@ -201,7 +232,7 @@ today, because those requests are proxied to the provider verbatim.
 > account, so leave `auth` on and create a key before exposing it.
 > (Upgrading from an older version? The removed `auth_token_ref` field
 > is migrated into a named inbound key automatically; see
-> [configuration.md → Inbound API keys](configuration.md#inbound-api-keys-for-the-llmsttts-api-and-web-ui).)
+> [configuration.md → Inbound API keys](configuration.md#inbound-api-keys-for-the-llmstttts-api-and-web-ui).)
 
 ## GPU acceleration
 
@@ -232,12 +263,18 @@ environment on **every** start, so editing your compose file and running
 | `FONO_LANGUAGES` | `en` | recognised languages, comma-separated BCP-47 codes |
 | `FONO_STT_MODEL` | `small` | `tiny`, `small`, `large-v3-turbo`, … (local Whisper) |
 | `FONO_STT_BACKEND` | `local` | `local` or a cloud provider (see below) |
-| `FONO_TTS_BACKEND` | `local` | `local` Piper, a cloud provider, or `none` to disable TTS |
-| `FONO_TTS_LOCAL_VOICE` | (auto) | a Piper voice, e.g. `en_US-amy-medium` |
+| `FONO_TTS_BACKEND` | `local` | `local` (Supertonic), a cloud provider, or `none` to disable TTS |
+| `FONO_TTS_LOCAL_VOICE` | `0` | a Supertonic speaker, `0` to `9` |
 | `FONO_SERVICES` | `asr,tts,wake,handle` | which services Home Assistant sees; leave one out to use another engine for it |
 | `FONO_LLM_ENABLED` | `false` | serve the Ollama-compatible LLM API on `11434` (remote callers need an API key) |
 | `FONO_WEB_ENABLED` | `false` | serve the web settings page on `10808` (remote callers need an API key) |
 | `FONO_CONTAINER_WRITE_CONFIG` | `missing` | `always` regenerates config from env each start |
+
+For Piper or Kokoro voices instead of Supertonic, set `engine = "piper"`
+(or `"kokoro"`) under `[tts.local]` in `/data/.config/fono/config.toml`,
+or pick the engine on the settings page; with
+`FONO_CONTAINER_WRITE_CONFIG=always` that edit is overwritten at the next
+start.
 
 ### Cloud backends (optional)
 

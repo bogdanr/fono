@@ -31,12 +31,17 @@ Everything below serves two non-negotiable invariants, enforced in CI
      `opt-level = "s"`). The **enforced gate row is 25 MiB**
      (26 214 400 B) — see `.github/workflows/ci.yml`; the ~3 MiB gap to the
      hard cap is deliberate ceiling.
-   - `gpu` (Vulkan): **≤ 64 MiB**.
+   - `gpu` (Vulkan): ADR 0022 sets **≤ 64 MiB**; the CI row enforces a
+     looser **72 MiB** (75 497 472 B) ceiling. The 0.22.0 x86_64 `gpu`
+     asset is 61,898,072 B (59 MiB); the `cpu` one is 25,516,504 B
+     (24.3 MiB).
 2. **`NEEDED` allowlist.** `readelf -d` on the shipped binary must list
    **only** the universal glibc + libgcc ABI present on every desktop
    Linux since ~2018 — and nothing else:
-   - `cpu`: `{ libc.so.6, libm.so.6, libgcc_s.so.1, ld-linux-x86-64.so.2 }`
-   - `gpu`: the above **+ `libvulkan.so.1`**
+   - `cpu` and `gpu`: `{ libc.so.6, libm.so.6, libgcc_s.so.1,
+     ld-linux-x86-64.so.2 }`. The `gpu` variant loads `libvulkan.so.1`
+     lazily through an in-tree shim instead of linking it, so it starts
+     on hosts without a Vulkan loader and falls back to the CPU.
 
    Any other entry (libgtk, libstdc++, libonnxruntime, libgomp,
    libasound, …) fails the gate. Engine code is **compiled into the
@@ -48,8 +53,9 @@ statically" or "build only what we use," not "raise the cap."
 
 ## What's allowed to grow, and what isn't
 
-- **Model weights are never in the binary.** Whisper, Qwen, Piper,
-  Kokoro, Silero, Zipformer, KWS — all download at runtime via
+- **Model weights are never in the binary.** Whisper, the Gemma/Qwen
+  GGUFs, Supertonic, Piper, Kokoro, the wake-word classifiers and the
+  speaker-verification model — all download at runtime via
   `fono-download` (SHA-256-pinned, range-resume). The binary carries
   *engine code only*. Because the minimal ONNX runtime loads **`.ort`**
   (not `.onnx`) and no public hub hosts `.ort`, voices come from Fono's
@@ -77,8 +83,8 @@ statically" or "build only what we use," not "raise the cap."
 
 | Runtime | Linked via | Workloads | Acceleration |
 |---|---|---|---|
-| **ggml** | `whisper-rs` + `llama-cpp-2` | Whisper STT, LLM cleanup | CPU + **Vulkan** (`gpu` variant) |
-| **ONNX Runtime** | `ort` (static) | Piper/Kokoro TTS, Silero VAD, Zipformer streaming STT, KWS wake-word | **CPU only** (XNNPACK) |
+| **ggml** | `whisper-rs` + `llama-cpp-2` | Whisper STT, LLM cleanup and the local assistant | CPU + **Vulkan** (`gpu` variant) + Metal (macOS) |
+| **ONNX Runtime** | `ort` (static) | Supertonic/Piper/Kokoro TTS, openWakeWord wake word, ReDimNet2 speaker verification (a neural VAD and streaming STT would go here too; neither is wired yet) | **CPU only** (XNNPACK) |
 
 The split is deliberate (ADR 0032): only whisper-large and the LLM are
 GPU-hungry, and ONNX has **no Vulkan EP**, so the voice stack stays CPU
@@ -218,8 +224,7 @@ and discards the duplicate at link time.
 **The ~7 MiB once attributed to this duplicate is an archive-size
 inheritance, not a section measurement — and it does not survive the
 link.** Re-measured 2026-06-24 on the canonical `release-slim`
-`x86_64-unknown-linux-gnu` `cpu` artefact (26.60 MiB,
-`plans/2026-06-23-shared-ggml-size-reclaim-spike-v1.md`): a non-stripped
+`x86_64-unknown-linux-gnu` `cpu` artefact (26.60 MiB): a non-stripped
 relink shows `ggml_init` defined exactly **once**, **zero** duplicated
 ggml globals, and single-copy ggml/quant `.text` ≈ 1.03 MiB. The same
 `-ffunction-sections -fdata-sections` + `--gc-sections` that prune the
@@ -227,7 +232,7 @@ stale `libstdc++` bulk (§3) also collect the loser ggml copy's
 per-function sections. **Realised reclaim from a source-level shared ggml
 ≈ 0 MiB.**
 
-Consequence: **source-shared ggml (ADR 0022 Phase 1 Task 1.2) is
+Consequence: **source-shared ggml (proposed in ADR 0022) is
 deferred** — it buys no binary size. The only residual cost of the link
 trick is build time (ggml compiled twice), which the size budget does not
 count. If ever revisited, the front-runner is upstreaming a `system-ggml`
@@ -382,7 +387,8 @@ Before merging a feature that adds a model, runtime, or dependency:
    `NEEDED`. Update `deny.toml` and verify GPL-3.0 license compatibility.
 4. **New model weights?** They download at runtime via `fono-download`
    (SHA-256-pinned) — never bundled. Check the license (ADR 0004: no
-   Llama/Gemma defaults; OSI/GPL-compatible only).
+   Llama defaults, Gemma only under a plain Apache-2.0 licence;
+   OSI/GPL-compatible only).
 5. **Run the gate:** `tests/check.sh --size-budget` must pass — size
    under cap, `NEEDED` within the allowlist.
 6. **If the cap genuinely must rise,** amend ADR 0022 with the measured

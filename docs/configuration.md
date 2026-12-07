@@ -14,10 +14,12 @@ slate.
 
 ## Hot-reload
 
-The daemon listens on its IPC socket for a `Reload` message. Anything
-that mutates the file (`fono use`, the tray menu, `fono setup`, or a
-manual edit followed by `fono toggle` from any terminal) re-reads the
-config and applies the change atomically. The orchestrator's
+The daemon listens on its IPC socket for a `Reload` message. `fono use`,
+`fono keys`, the tray menu, the settings page and `fono setup` send it
+after they write the file, so the daemon re-reads the config and applies
+the change atomically. A manual edit (including `fono config edit`) is
+not watched: it takes effect on the next of those commands or the next
+daemon start. The orchestrator's
 single-in-flight cap means an active pipeline finishes first, then the
 new config takes effect on the next press.
 
@@ -39,7 +41,8 @@ field-level rustdoc comments. The user-facing sections are:
 | `[interactive]` | Streaming-pipeline tuning (live mode) | [interactive.md](interactive.md) |
 | `[inject]` | Injection backend override and clipboard safety net | [inject.md](inject.md) |
 | `[overlay]` | Waveform style; picking `transcript` enables live mode | [interactive.md](interactive.md) |
-| `[history]` | History DB retention, FTS5 settings | this file |
+| `[history]` | Dictation history on/off, retention, secret redaction | this file |
+| `[conversations]` | Saved assistant conversations: on/off, retention, idle timeout | this file |
 | `[update]` | Auto-check toggle, release channel | [install.md](install.md) |
 | `[server]` | Wyoming STT/TTS host + local LLM API (OpenAI/Ollama) + web settings UI | [install.md](install.md), below |
 | `[network]` | mDNS metadata overrides | — |
@@ -75,16 +78,14 @@ auto_stop_silence_ms = 3000         # 0 disables; tray presets: 0 / 3000 / 5000
 Only fires in toggle mode. Hold-to-talk and assistant-hold always honour
 the explicit release.
 
-### Force a specific input device
+### Pick the microphone
 
-```toml
-[audio]
-input_device = "alsa_input.pci-0000_00_1f.3.analog-stereo"
-```
-
-`fono doctor` lists the detected default and any candidates; `arecord
--l` (ALSA) or `pw-cli list-objects | grep node.name` (PipeWire) gives
-the system view.
+There is no config key for the input device: Fono records from the
+system's default source. On PulseAudio and PipeWire the tray's
+**Microphone** submenu lists the sources and switches the system
+default, which also affects other apps; `pactl set-default-source <name>`
+does the same from a terminal. `fono doctor` lists the detected default
+and the other inputs.
 
 ### Switch STT or polish
 
@@ -125,11 +126,12 @@ Useful when the polish step is slower than the dictation it cleans
 ### Live mode (streaming preview)
 
 Live mode is gated by the overlay style, not by a separate flag. Pick
-`transcript` in the tray (*Preferences → Waveform style*) or by hand:
+`transcript` in the tray (*Preferences → Visualisation overlay*) or by hand:
 
 ```toml
 [overlay]
-style = "transcript"        # bars | oscilloscope | fft | heatmap | transcript
+style = "transcript"        # bars | oscilloscope | fft (default) | heatmap | transcript
+                            # | terrain3d | system360 | cortex
 ```
 
 `[interactive]` tunes the streaming pipeline once it's on; most users
@@ -161,7 +163,7 @@ is on, callers reaching the server from another machine must present a
 valid inbound API key as `Authorization: Bearer <key>` (loopback callers
 — the local owner — are always trusted, so a local client is never locked
 out). There is no token string in this file: keys are managed separately
-(see [Inbound API keys](#inbound-api-keys-for-the-llmsttts-api-and-web-ui)
+(see [Inbound API keys](#inbound-api-keys-for-the-llmstttts-api-and-web-ui)
 below) and stored hashed in `api_keys.sqlite`, never in `config.toml`.
 Set `auth = false` only if you deliberately want an unauthenticated LAN
 endpoint.
@@ -205,9 +207,10 @@ model the provider offers, plus tool/function-calling, vision, JSON mode,
 and every request parameter, work exactly as if you called the provider
 directly; there is nothing to configure and no per-feature gaps. `GET
 /v1/models` lists the provider's full catalogue, and the `model` your
-client requests is honoured verbatim (the `model` override above is only
-the *default* used when a client omits it). The request body is forwarded
-byte for byte, so a coding agent's tool definitions arrive as it wrote them.
+client requests is honoured verbatim. The request body is forwarded byte
+for byte, so a coding agent's tool definitions arrive as it wrote them;
+Fono changes only `model`, and only when the client left it out or named a
+model the provider does not offer (then the served model above is used).
 A request may be up to 4 MiB, images included; a larger one is refused with
 413. Backends that are not
 OpenAI-shaped — the local llama.cpp engine, Anthropic, and the
@@ -329,28 +332,36 @@ you can update existing clients.
 
 ```toml
 [[context_rules]]
-match_class = "Slack"               # WM_CLASS / wl_compositor app-id
-prompt_append = "Format as a chat message; keep it casual."
+match_ = { window_class = "Slack" }          # WM_CLASS / Wayland app-id
+prompt_suffix = "Format as a chat message; keep it casual."
 
 [[context_rules]]
-match_class = "code"                # VSCode
-polish = "anthropic"                # override polish backend just for this app
+match_ = { window_title_regex = "pull request" }
+prompt_suffix = "Use GitHub markdown."
 ```
 
-Rules are evaluated in order; the first match wins. The `match_class`
-field matches the focused window's class id (`xprop WM_CLASS` on X11,
-`hyprctl activewindow` on Hyprland, etc.).
+A rule adds its `prompt_suffix` to the cleanup prompt when the focused
+window matches. Rules are evaluated in order; the first match wins, and
+its text is added after Fono's own per-app hint rather than replacing it.
+`window_class` is compared with the focused window's class id (`xprop
+WM_CLASS` on X11, `hyprctl activewindow` on Hyprland, etc.), ignoring
+case. Despite its name, `window_title_regex` is a plain substring match
+on the window title, also ignoring case. A rule with both fields needs
+both to match. Rules only change the cleanup prompt; they cannot pick a
+different backend.
 
 ### History retention
 
 ```toml
 [history]
-max_entries = 10_000        # rolling cap; older entries are pruned
-retention_days = 90         # transcripts older than this are dropped
+enabled = true              # false = save no transcripts
+retention_days = 90         # transcripts older than this are dropped at start; 0 keeps everything
+redact_secrets = true       # mask API keys and tokens before saving
 ```
 
-`fono history clear` truncates the table without touching the file;
-deleting `~/.local/share/fono/history.sqlite` wipes everything.
+Delete single entries or clear all transcripts on the History page of
+the [settings page](#settings-in-the-browser); deleting
+`~/.local/share/fono/history.sqlite` wipes everything.
 
 ### Assistant conversations
 
@@ -452,7 +463,7 @@ place_names = true          # tell the model your areas, devices and the rules (
 
 [[assistant.tools.mcp]]
 name = "Home Assistant"     # also names the token: HOME_ASSISTANT_TOKEN
-url = "http://homeassistant.local:8123"   # /mcp_server/sse is appended if absent
+url = "http://homeassistant.local:8123/api/mcp"   # a bare origin gets /mcp_server/sse
 # auth_token_ref = "MY_OWN_TOKEN"         # only to override the derived name
 ```
 
@@ -584,7 +595,7 @@ Voices are addressed by **positional gendered labels** — `Female 1`,
 `Male 2` — never the cryptic, backend-specific ids (`alloy`, an
 ElevenLabs/Cartesia UUID, `af_heart`). Each TTS backend exposes a short
 curated palette; the label is just a stable position *within a gender*,
-so an existing voice (e.g. Kokoro's `af_heart`, or the new male English
+so an existing voice (e.g. Kokoro's `af_heart`, or the male English
 voices `am_michael` / `bm_lewis`) keeps its intrinsic name and is merely
 *addressed* by label. Run `fono voices list` to see the active backend's
 palette with each label, its intrinsic id, and gender.
@@ -631,9 +642,10 @@ $ fono voices unset chat-cli            # revert a program to automatic
 ```
 
 Per-call voice override is honoured by all cloud backends and by the
-local on-device backend. Note the local English palette ships female
-voices plus two males (`am_michael` US, `bm_lewis` UK); other languages
-expose whatever the on-device catalog provides.
+local on-device backend. The local palette lists the Kokoro voices for
+English (female voices plus two males, `am_michael` US and `bm_lewis`
+UK) and the Piper voices for other languages, whichever
+`[tts.local].engine` is set; Supertonic's own voices are not in it.
 
 #### Discovering more voices
 
@@ -808,16 +820,22 @@ Wyoming, and whether the opt-in Wyoming client direction is active.
 
 ## Inject and clipboard
 
-Text injection has no per-key knobs in `config.toml` — the backend is
-auto-detected at startup and can be overridden per-session with the
-`FONO_INJECT_BACKEND` environment variable (`enigo`, `wtype`, `ydotool`,
-`xdotool`, `xtest`, `none`). See [inject.md](inject.md) for the
-priority table.
+```toml
+[inject]
+backend = "auto"    # auto | clipboard | xdotool | wtype | ydotool | xtest | enigo | none
+```
 
-The `[general].also_copy_to_clipboard` flag (default `true`) is a
-belt-and-suspenders that keeps the clipboard populated even on
-compositors where key injection silently fails (KDE Wayland with
-`wtype`). Disable only if you have a specific reason.
+`auto` (the default) detects the backend per session; on GNOME Wayland it
+means `clipboard`. `fono use inject <backend>` writes this and applies it
+without a restart. The `FONO_INJECT_BACKEND` environment variable
+overrides it for one run while `[inject].backend` is `auto`. See
+[inject.md](inject.md) for the priority table.
+
+When typing fails, Fono always falls back to the clipboard. The
+`[general].also_copy_to_clipboard` flag (default `false`, tray
+*Preferences → Also copy transcript to clipboard*) also copies text that
+was typed successfully, for compositors where a typing tool reports
+success but no keys arrive.
 
 ## Secrets
 
@@ -896,7 +914,8 @@ learning corrections stays opt-in.
 | Secrets | `$XDG_CONFIG_HOME/fono/secrets.toml` |
 | Vocabulary | `$XDG_CONFIG_HOME/fono/vocabulary.toml` |
 | Whisper models | `$XDG_CACHE_HOME/fono/models/whisper/` |
-| Polish models | `$XDG_CACHE_HOME/fono/models/polish/` |
+| Polish and assistant models | `$XDG_CACHE_HOME/fono/models/polish/` |
+| On-device voices | `$XDG_CACHE_HOME/fono/models/voices/` |
 | History DB | `$XDG_DATA_HOME/fono/history.sqlite` (mode `0600`) |
 | Conversations DB (assistant chats) | `$XDG_DATA_HOME/fono/conversations.sqlite` (mode `0600`) |
 | Speakers DB (voiceprints) | `$XDG_DATA_HOME/fono/speakers.sqlite` (mode `0600`) |
@@ -911,7 +930,10 @@ and `/run/fono/` instead. See [install.md](install.md).
 
 The top-level `version = N` field is bumped whenever the schema gains a
 breaking change. The daemon refuses to load a config from a future
-version; it loads older configs and migrates fields on the fly. Removed
-fields (the 2026-05-22 simplification, for example) are silently
-ignored — your old config keeps working, the dropped keys just no
-longer do anything.
+version; it loads older configs and migrates fields on the fly. Most
+removed fields are silently ignored — your old config keeps working, the
+dropped keys just no longer do anything. The exception is a value that
+was removed: `backend = "ollama"` under `[polish]` or `[assistant]`
+(change it to `local` or `network`) and `engine = "auto"` under
+`[tts.local]` (delete the line) make the config fail to load until you
+change them.

@@ -7,23 +7,31 @@ fono (bin)
   ├─ cli          clap dispatcher + subcommands
   ├─ wizard       first-run interactive setup
   ├─ daemon       orchestrator: tray + hotkeys + IPC + pipeline
+  ├─ assistant    the F8 assistant turn: STT → chat → TTS pump
+  ├─ actions      home control through MCP tool servers
+  ├─ agent_*      connecting coding agents (MCP) and handing them work (ACP)
   ├─ doctor       diagnostic report
   └─ models       ensure configured models exist on disk
 
-fono-core        paths (XDG), Config/Secrets (atomic TOML), SQLite+FTS5 history
-fono-audio       cpal capture → broadcast frame stream, VAD, envelope follower,
-                 silence watch, trim, playback worker
+fono-core        paths (XDG), Config/Secrets (atomic TOML), SQLite+FTS5 history,
+                 the cloud provider catalogue
+fono-audio       capture (parec on Linux, cpal on macOS/Windows) → broadcast
+                 frame stream, VAD, envelope follower, silence watch, trim,
+                 playback worker, wake word and speaker verification (ONNX)
 fono-hotkey      accelerator parser, FSM, global-hotkey listener thread,
                  xdg-desktop-portal GlobalShortcuts + gsettings fallbacks
 fono-stt         async SpeechToText + StreamingStt traits + registry + backends
 fono-polish      async TextCleanup trait + registry + backends
-fono-tts         async TextToSpeech trait + Wyoming + OpenAI-compat + native
-                 (Cartesia, Deepgram) backends
-fono-assistant   streaming chat (Anthropic + OpenAI-compat + native) +
-                 rolling history, sentence splitter for TTS hand-off
-fono-inject      wtype / ydotool / xdotool / xtest-paste + clipboard-paste
+fono-tts         async TextToSpeech trait + on-device engines (Supertonic,
+                 Piper, Kokoro on ONNX Runtime) + Wyoming + OpenAI-compat +
+                 native (Cartesia, Deepgram, ElevenLabs, Gemini, Speechmatics)
+fono-assistant   streaming chat (llama.cpp local + Anthropic + OpenAI-compat)
+                 + Gemini Live realtime + MCP and ACP clients, rolling history
+fono-mcp-server  `fono mcp serve`: the voice tools for coding agents
+fono-inject      wtype / ydotool / xdotool / xtest-type / enigo + clipboard
                  fallback, focus detection
-fono-tray        tray-icon lifecycle + menu, StatusNotifierItem
+fono-tray        tray lifecycle + menu: StatusNotifierItem (ksni) on Linux,
+                 tray-icon on macOS and Windows
 fono-overlay     pluggable overlay backends — `wlr-layer-shell` (sway,
                  Hyprland, KDE Plasma, COSMIC, niri, …), X11 override-redirect
                  (winit + softbuffer; native on Xorg, also covers GNOME via
@@ -40,6 +48,7 @@ fono-net-codec   length-prefixed JSON framing shared by Wyoming and the
                  fono-internal IPC protocols; protobuf for Cast and ESPHome
 fono-update      self-update: GitHub Releases poll, archive download,
                  SHA-256 verify, in-place atomic replace + re-exec
+fono-bench       benchmarks and the streaming↔batch equivalence harness
 ```
 
 The dictation pipeline goes **STT → polish → text injection**.
@@ -47,7 +56,7 @@ The voice-assistant pipeline (F8 hold-to-talk) diverges after STT:
 **STT → assistant chat → SentenceSplitter → TTS → AudioPlayback**,
 with no text injection. `fono::assistant` orchestrates the pump and
 hosts the rolling conversation history; `fono-audio::playback` is
-the cpal/paplay output worker the assistant flow uses.
+the paplay/cpal output worker the assistant flow uses.
 
 ## Runtime model
 
@@ -67,7 +76,7 @@ Dispatching an action goes:
 
 ```
 HotkeyAction::StartRecording
-   → fono-audio opens a cpal stream into a ring buffer
+   → fono-audio opens the capture stream into a ring buffer
    → on StopRecording: buffer handed to fono-stt backend
    → (if cfg.polish.enabled): raw text → fono-polish backend → cleaned text
    → fono-inject: type cleaned text at focused window
@@ -84,7 +93,7 @@ Pressed/Released, toggle transitions on each press. `Processing` returns
 to `Idle` on `ProcessingDone` from the orchestrator when STT + optional
 polish + inject completes. The orchestrator dispatches `LiveHold*` /
 `LiveToggle*` action variants instead of the plain `Hold*` / `Toggle*`
-ones when `[interactive].enabled = true`, routing capture through
+ones when `[overlay].style = "transcript"`, routing capture through
 `crates/fono/src/live.rs::LiveSession`.
 
 ## On-disk layout

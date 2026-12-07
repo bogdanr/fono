@@ -1,9 +1,9 @@
 # Installing Fono
 
-Fono is a single static binary (~22 MB) with four glibc dependencies.
-There is also a GPU-accelerated version (~60 MB). macOS (Apple Silicon)
-and Windows builds also ship, both experimental — see the Platforms
-section below.
+Fono is a single binary that links only four glibc libraries: about
+24 MiB for x86_64, or about 59 MiB for the GPU-accelerated (Vulkan)
+version. macOS (Apple Silicon, about 17 MB) and Windows (about 67 MB)
+builds also ship, both experimental — see the Platforms section below.
 
 There are three ways to install:
  - the one-liner script
@@ -16,10 +16,10 @@ There are three ways to install:
 curl -fsSL https://fono.page/install | sh
 ```
 
-The script (published at <https://fono.page/install>; source in
-`packaging/install.sh`) detects your CPU and probes for Vulkan, downloads
-the matching prebuilt binary into a temp dir, then runs `sudo fono
-install` in auto-detect mode. The self-installer places the binary on
+The script (published at <https://fono.page/install>; read it before
+piping it to `sh` if you like) detects your OS and CPU and probes for
+Vulkan, downloads the matching prebuilt binary into a temp dir, then runs
+`fono install` — on Linux `sudo fono install` in auto-detect mode. The self-installer places the binary on
 `$PATH`, writes the desktop entry / autostart hook / systemd unit (as
 appropriate for the host), starts the daemon, and opens the `fono setup`
 wizard in the same terminal.
@@ -70,8 +70,9 @@ voice server: it serves Wyoming speech-to-text, text-to-speech, and
 wake-word detection that Home Assistant, Rhasspy, or other Fono clients
 can auto-discover via mDNS.
 
-> Prefer Docker? See [home-assistant.md](home-assistant.md) for the
-> prebuilt multi-arch Wyoming STT/TTS container.
+> Running Home Assistant? The Home Assistant app or the prebuilt
+> multi-arch Docker image is usually simpler; see
+> [home-assistant.md](home-assistant.md).
 
 The installer seeds `/etc/fono/config.toml` (only when no config exists
 yet) with the Wyoming listener already enabled on `0.0.0.0:10300`:
@@ -83,11 +84,11 @@ bind = "0.0.0.0"
 port = 10300
 ```
 
-It chowns the file `root:fono 0640`, starts the systemd unit, and
-post-start probes `127.0.0.1:10300` over TCP to confirm the listener
-actually bound. The install summary prints the bound address, a
-security caveat, and a hint to install a Whisper model if
-`/var/lib/fono/models/` is empty.
+It also picks the local Whisper model that suits the host's CPU and
+memory and writes it as `[stt.local].model`. It chowns the file
+`root:fono 0640`, starts the systemd unit, and post-start probes
+`127.0.0.1:10300` over TCP to confirm the listener actually bound. The
+install summary prints the bound address and how to restrict it.
 
 **Security.** Wyoming v1 has no in-band authentication. Binding to
 `0.0.0.0` exposes inference to every host that can route to TCP/10300.
@@ -98,19 +99,23 @@ Restrict exposure by:
 - or blocking port 10300 at your firewall (iptables / nftables / ufw /
   firewalld).
 
+`[server.wyoming].auth_token_ref` makes remote peers present a token.
+Other Fono daemons can send one; Home Assistant cannot, so leave it empty
+when Home Assistant runs on another host.
+
 After any edit: `sudo systemctl restart fono.service`.
 
 Re-running `sudo fono install --server` is idempotent — an existing
 `/etc/fono/config.toml` is preserved byte-for-byte.
 
-The server lane requires an STT backend to actually transcribe. With
-the default `[stt].backend = "local"` you need at least one Whisper
-model under `/var/lib/fono/models/`:
-
-```sh
-sudo -u fono fono models install small             # 182 MB, multilingual
-sudo -u fono fono models install large-v3-turbo    # 834 MB, strongest local
-```
+With the default `[stt].backend = "local"`, the daemon downloads that
+Whisper model into `/var/cache/fono/` in the background at first start;
+the listener answers straight away, and until the model arrives a
+request that needs it fails with "still downloading, try again in a
+minute". To use another model, set `[stt.local].model` (e.g. `"small"`,
+182 MB, or `"large-v3-turbo"`, 834 MB) in `/etc/fono/config.toml` and
+restart the service. Text-to-speech is served once `[tts].backend` is
+set, e.g. `backend = "local"` for the on-device voice.
 
 ## Distro packages
 

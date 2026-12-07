@@ -14,156 +14,65 @@ The home page is [fono.page](https://fono.page).
 
 <table width="100%">
 <tr>
-<td valign="top" width="50%"><img src="https://img.shields.io/badge/Up_next-2ea44f?style=for-the-badge" alt="Up next"><br><br><strong><a href="#automatic-translation">Automatic translation</a></strong><br>Speak in any language, type in another — any pair, per-app rules, batch and live parity.<br><br><strong><a href="#talk-over-the-assistant">Talk over the assistant</a></strong><br>Just start speaking — Fono hears you over its own voice and hands the turn back. No hotkey, no escape, no awkward "stop, stop, stop".<br><br><strong><a href="#larger-than-ram-local-models">Larger-than-RAM local models</a></strong><br>Run a local model bigger than your RAM — the hot parts stay in memory, the rest streams from your SSD.</td>
+<td valign="top" width="50%"><img src="https://img.shields.io/badge/Up_next-2ea44f?style=for-the-badge" alt="Up next"><br><br><strong><a href="#hand-work-to-coding-agents">Hand work to coding agents</a></strong><br>Say "ask OpenCode why the tests fail" and the assistant hands the job to a coding agent, then tells you what it found.<br><br><strong><a href="#hey-fono-a-wake-word-of-fonos-own">“Hey Fono”</a></strong><br>A wake word of Fono's own, under Apache-2.0, so it can be the default.<br><br><strong><a href="#automatic-translation">Automatic translation</a></strong><br>Speak in any language, type in another — any pair, per-app rules, batch and live parity.<br><br><strong><a href="#talk-over-the-assistant">Talk over the assistant</a></strong><br>Just start speaking — Fono hears you over its own voice and hands the turn back. No hotkey, no escape, no awkward "stop, stop, stop".<br><br><strong><a href="#larger-than-ram-local-models">Faster larger-than-RAM models</a></strong><br>Big mixture-of-experts models at interactive speed — the hot parts stay in memory, the rarely used experts stream from your SSD.</td>
 <td valign="top" width="50%"><img src="https://img.shields.io/badge/On_the_horizon-0075ca?style=for-the-badge" alt="On the horizon"><br><br><strong><a href="#self-hosted-modelship-backend">Self-hosted Modelship backend</a></strong><br>One box on your LAN runs the LLM, speech-to-text, text-to-speech, and embeddings — every Fono desktop points at it, fully local.<br><br><strong><a href="#local-rest-api">Local REST API</a></strong><br>Every CLI verb over plain HTTP, so scripts and editor plugins can drive the daemon you already run — no MCP, no special tooling.<br><br><strong><a href="#openai-realtime-backend">OpenAI Realtime backend</a></strong><br>The same hands-free conversation, now on OpenAI's voice models.</td>
 </tr>
 </table>
 
 ![Recently shipped](https://img.shields.io/badge/Recently_shipped-6e7681?style=for-the-badge)
 
-**[v0.19.0 — A guided first start, and conversations kept on disk](#shipped)**  
-The first start opens a welcome screen that connects a free cloud service from
-one key, or keeps everything on this computer. Older assistant conversations are
-saved to disk, so returning to one takes about a second instead of over a
-minute. Local models run on the GPU whenever they fit. Also: dictated text is no
-longer lost when typing fails, the LAN speech server enforces its token, and the
-one-line installer works on Macs. *(2026-10-12)*
+**[v0.22.0 — Fono speaks through your network speakers](#shipped)**  
+Nest Hubs and other Cast devices, Google Home speaker groups, UPnP receivers and
+ESPHome voice satellites, with a speech volume of their own. If a speaker is busy
+or off, the speech plays on your computer instead. *(2026-12-06)*
 
-**[v0.18.1 — See what the assistant keeps warm](#shipped)**  
-Fono holds on to the work it has already done on a conversation so your next
-sentence starts warm instead of paying for the whole prompt again. Settings now
-shows you that cache as a live tree: what is kept, how full it is, what goes
-next, and the prompt behind any entry. About a fifth of the memory it reserved
-was being held for nothing and is now free, leaving room for one more
-conversation to stay warm. Also fixes a crash on Windows machines with no usable
-graphics driver. *(2026-08-06)*
+**[v0.21.0 — Coding agents connect themselves and take turns](#shipped)**  
+Fono adds its voice tools to every coding agent it finds, the tray sets how much
+each one talks, and agents no longer talk over each other. A failed cloud speech
+request is redone by a local model that is already downloaded. *(2026-12-02)*
 
-**[v0.18.0 — The assistant does things, not just answers](#shipped)**  
-Point Fono at a server that speaks the Model Context Protocol — Home Assistant,
-for example — and ask it to turn on the kitchen lights: it does, and tells you
-what happened. A settings page lists everything your servers offer, lets you
-switch off anything you would rather Fono never touched, and keeps a per-tool
-history for when a command does not work. A command you give often stops waiting
-for the model and fires straight away. Your conversations are now saved, so a
-restart no longer loses your train of thought, and a new History page lets you
-read back both your transcripts and your chats — with the recognised speaker
-beside each one. Live dictation also works with OpenAI now, painting your words
-into the overlay as you speak them. *(2026-08-03)*
-
-**[v0.17.1 — Natural multilingual voice by default](#shipped)**  
-Fono's built-in text-to-speech now speaks with the multilingual Supertonic
-voice out of the box — one compact download that covers many languages
-(Romanian included) in a single natural voice and stays comfortably faster than
-real time even on older laptops, replacing the old automatic switch between
-English-only and per-language voices. Piper and Kokoro are still there if you
-prefer them, and Settings gains a speed control and an optional quality toggle
-for the on-device voice. *(2026-07-21)*
-
-**[v0.17.0 — Fono recognises who is speaking](#shipped)**  
-Enrol your voice once and Fono can tell it's you when you dictate or talk to the
-assistant, tagging each history entry with the recognised person — all on
-device. A new Speakers settings page and `fono speaker` commands handle
-enrolment, a "test my voice" check that charts how reliably you're told apart
-and sets the match sensitivity for you, and sample review that drops weak clips.
-Your voiceprint never leaves the machine; only the recognised name is saved.
-Also: other apps on your LAN can now use Fono's speech-to-text and voices,
-gated by inbound API keys you manage with per-key usage tracking; plus
-settings-page improvements (local voice-engine picker and tester, inline
-system health, network options). *(2026-07-20)*
-
-**[v0.16.0 — Windows support](#shipped)**  
-Fono now runs on Windows: one `fono.exe` with the tray icon, push-to-talk
-dictation and the voice assistant, text typed at the cursor, the recording
-overlay, local and cloud providers, and local text-to-speech. Like the macOS
-build it is a single download that uses your GPU when a driver is present and
-falls back to the processor otherwise. This is an early port, built and
-exercised remotely rather than daily-driven — give it a try and file an issue
-with what you find. Also: an interrupted model download can no longer leave a
-broken model behind, on any platform. *(2026-07-14)*
-
-**[v0.15.0 — macOS support](#shipped)**  
-Fono now runs on Apple Silicon Macs: dictation, the voice assistant, a native
-menu-bar icon with the full menu, the on-screen recording indicator, global
-hotkeys, cursor injection, and local text-to-speech, all Metal-accelerated.
-`fono install` sets up a self-signed app bundle and start-at-login with a
-guided one-time permissions flow — no Apple developer account needed, and the
-grant survives every update. Verified headless on remote Apple Silicon
-hardware; give it a try and file an issue with what you find.
-*(2026-07-04)*
-
-**[v0.14.0 — Settings in your browser](#shipped)**  
-Pick *Settings…* in the tray (or run `fono config web`) and every Fono option
-opens as a searchable page in your browser — live section summaries, an
-unsaved-changes bar, press-to-set hotkey capture, provider cards, dark and
-light themes. Saves hot-reload the daemon, keys are write-only, and the server
-stays loopback-only and off by default. Also: live transcript mode now degrades
-gracefully on non-streaming STT backends instead of wedging the overlay.
-*(2026-07-02)*
-
-**[v0.13.0 — Share your model over a local API](#shipped)**  
-Turn on one switch and Fono serves the assistant you already have on a local,
-OpenAI- and Ollama-compatible HTTP API — so your editor, Open WebUI, `llm`,
-LangChain, and Home Assistant's Ollama agent all talk to it unchanged. Cloud
-backends pass straight through with full tool and vision fidelity, the key never
-leaving the machine, and a realtime voice model automatically serves its fast
-text sibling on the side. *(2026-07-01)*
-
-**[v0.12.0 — Hands-free wake-word activation](#shipped)**  
-Idle, listen for a spoken wake phrase, and start dictating or talking to the
-assistant with no key and no hands — detection runs locally on the ONNX runtime
-already in the binary, so it adds no new dependency and no measurable size. When
-the LAN Wyoming server is on, Fono auto-serves wake detection over it, so Home
-Assistant discovers it as a drop-in wake-word provider with audio staying on the
-machine. *(2026-06-24)*
-
-**[v0.11.1 — Hands-free realtime conversation](#shipped)**  
-Tap the assistant hotkey to open one persistent realtime session and hold a
-natural, back-and-forth spoken conversation — the model hears when you stop and
-replies in its own voice, with no key between turns. The overlay shows whose turn
-it is and animates to the live audio, and the session closes itself on a short
-silence, a goodbye, or a hard cap so it never quietly burns cloud credits. The
-realtime path now connects strictly on demand. *(2026-06-22)*
-
-**[v0.11.0 — Realtime voice assistant + one-key Gemini](#shipped)**  
-Hold a spoken conversation straight over the Gemini Live WebSocket — with memory
-of earlier turns and an optional look at your screen — drive the whole pipeline
-with a single Google Gemini key, and hear cloud voices stream back gaplessly.
-Plus universal cloud-voice autodiscovery, per-program voices, and ElevenLabs and
-Speechmatics backends. *(2026-06-18)*
-
-**[v0.10.0 — Faster local AI, local voice out of the box](#shipped)**  
-The embedded engine reuses prompt checkpoints so warm dictations and assistant
-turns stay quick, offline Piper/Kokoro text-to-speech ships in the default
-binary, and local AI cleanup now types into the cursor word-by-word instead of
-making you wait for the whole pass. The speed work is written up in
-[Making local LLM fast](https://bogdan.nimblex.net/programming/2026/06/10/making-local-llm-fast.html).
-*(2026-06-12)*
-
-**[v0.9.1 — See your screen, dictate in any language](#shipped)**  
-The voice assistant and your coding agents can now look at your screen when you
-point at something. AI cleanup no longer drops text or accents on non-English
-dictation. Three new overlay looks. *(2026-05-29)*
-
-**[v0.9.0 — Voice loop for coding agents](#shipped)**  
-Talk to Forge, Claude Code, Cursor, Codex CLI, Gemini CLI and other
-MCP-capable agents entirely by voice. Short spoken answers, A/B/C choices,
-no keyboard between turns. Plus a Debian/Ubuntu install fix so the overlay
-shows up on first run. *(2026-05-26)*
-
-**[v0.8.2 — Context-aware dictation + Esc-to-cancel](#shipped)**  
-Window-aware Whisper and LLM prompting (terminal, code editor, private windows),
-Wayland Esc cancel, sharper wizard recommendations on older iGPUs,
-assistant memory that survives a dictation pivot, PipeWire capture fix,
-native aarch64 binary. *(2026-05-26)*
-
-**[v0.8.1 — Two more cloud providers](#shipped)**  
-Deepgram + Cartesia STT, headless install, pause UI polish. *(2026-05-23)*
+**[v0.20.0 — Fono as a Home Assistant voice app](#shipped)**  
+One app serves speech-to-text, text-to-speech, the wake word and a conversation
+agent that controls the devices you expose, with its settings in Home
+Assistant's sidebar. Replies start speaking after about 0.7 s instead of 2.8 s.
+*(2026-11-06)*
 
 [Full changelog ↓](#shipped)
 
 ---
 
 ## Up next
+
+### Hand work to coding agents
+
+*Done on `main`; ships in the next release.*
+
+> "Ask OpenCode why the tests fail." The assistant hands the job over and tells
+> you what the agent found.
+
+Fono already gives coding agents a voice over MCP: they speak to you and hear
+your answer. This is the other direction, over ACP (Agent Client Protocol): you
+ask the assistant for something that needs files or programs, and it hands the
+job to a coding agent, which works in the background. When it is done, Fono
+says a short report, shows a notification and saves the agent's whole answer in
+the conversation history. Follow-ups continue the same agent session.
+
+It works with OpenCode, Goose and Gemini CLI, with Claude Code and Codex through
+their ACP adapters, and with any command that speaks ACP, so an agent on another
+machine or in a container is one `ssh` or `podman exec` away. Every installed
+agent is on with no setup. Fono refuses every permission request the agent sends,
+and after the wake word only enrolled voices may hand work over. Guide:
+[`docs/coding-agents.md`](docs/coding-agents.md#handing-work-to-an-agent).
+
+### "Hey Fono", a wake word of Fono's own
+
+*Ships in the next release.*
+
+The wake word works today with openWakeWord's community phrases ("Hey Jarvis",
+"Alexa", "Hey Mycroft"). Their license (CC-BY-NC-SA-4.0) allows non-commercial
+use only, so Fono never makes one the default and shows a notice when one is
+downloaded. Fono's own "Hey Fono" model is published under Apache-2.0, with no
+usage restriction, and becomes the default wake phrase.
 
 ### Automatic translation
 
@@ -216,11 +125,12 @@ spoken refocus preamble.
 > Run a model bigger than your memory. The hot parts stay in RAM; the rest
 > streams from your SSD.
 
-Today a local model has to fit in your RAM. This work lifts that ceiling: Fono
-keeps the always-needed parts of a mixture-of-experts model resident in fast
-memory and streams the rarely-used expert weights from your SSD on demand, so
-you can run a noticeably bigger, smarter local model than your machine could
-normally hold — at speeds that still feel interactive.
+Since v0.17.1 Fono can run a local model larger than your free RAM by
+streaming its weights from disk, at a cost in speed. This work makes that
+fast: Fono keeps the always-needed parts of a mixture-of-experts model resident
+in fast memory and streams the rarely used expert weights from your SSD on
+demand, so you can run a noticeably bigger, smarter local model than your
+machine could normally hold — at speeds that still feel interactive.
 
 This is a measurement-first campaign, not a shipped feature yet. Proven so far:
 with the right build (memory-mapped weights, no weight repacking) a

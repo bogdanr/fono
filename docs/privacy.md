@@ -1,6 +1,6 @@
 # Fono privacy
 
-Fono is designed so that audio and transcripts leave your machine
+Fono is designed so that audio and transcripts leave your machine only
 when you have explicitly chosen a cloud provider.
 
 ## What never leaves your machine
@@ -64,7 +64,9 @@ cloud to this computer, never the other way.
 | `stt.backend` / `tts.backend` = wyoming | recorded audio out / synthesized audio back | the Wyoming peer on your LAN |
 | `[tts.speak_on]` set (a Google Nest / Cast speaker, a UPnP device or an ESPHome device) | the synthesized speech, fetched by the device over HTTP on your LAN | the device you chose |
 | A coding agent that is on (installed, and not switched off under `[[delegate]]`), when you ask the assistant to hand it a job | the task the assistant wrote and the words you said that turn; the agent then works with its own model and tools | the agent's command (local, or wherever that command runs it); the agent's own provider |
-| Model download (`fono models install`) | HTTP GET (no auth, no identifiers) | `https://huggingface.co` or `FONO_MODEL_MIRROR` |
+| Whisper and language-model download (automatic, or `fono models install`) | HTTP GET (no auth, no identifiers) | `https://huggingface.co` or `FONO_MODEL_MIRROR` |
+| On-device voice, wake-word and speaker-model download | HTTP GET (no auth, no identifiers) | `github.com/bogdanr/fono-voice` releases (or a mirror you configure) |
+| Update check (`[update].auto_check`, on by default) | HTTP GET of the release list (no identifiers) | `api.github.com` |
 
 The wake-word Wyoming **client** mode is the one flow that streams idle
 audio off the machine. It is never a default, requires both
@@ -82,8 +84,8 @@ values are never sent to the browser), and request logs record metadata
 only — prompt and reply content are never logged.
 
 Cloud providers' retention and training policies are **their** policies,
-not Fono's. `docs/providers.md` lists each endpoint's documented TOS
-link; please read before pasting a key.
+not Fono's. Read the provider's terms before pasting a key;
+[providers.md](providers.md) lists the endpoint each one is reached at.
 
 ## Deleting history
 
@@ -93,7 +95,6 @@ assistant conversations and can delete a single entry or clear either
 store. From the shell:
 
 ```sh
-fono history clear          # truncates the dictation table
 rm ~/.local/share/fono/history.sqlite        # wipe dictation entirely
 rm ~/.local/share/fono/conversations.sqlite  # wipe assistant conversations
 ```
@@ -107,8 +108,10 @@ records automatically; set either to `0` to keep forever.
 
 The SlackBuild / PKGBUILD / dpkg `prerm` scripts **never** delete your
 `~/.config/fono`, `~/.cache/fono`, `~/.local/share/fono`, or
-`~/.local/state/fono` directories. Those are user data. Remove them by
-hand if you want a clean slate.
+`~/.local/state/fono` directories. Those are user data. `sudo fono
+uninstall` removes `~/.cache/fono` (downloaded models, which can be
+fetched again) but never the other three. Remove them by hand if you want
+a clean slate.
 
 ## Reporting a vulnerability
 

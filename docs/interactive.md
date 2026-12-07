@@ -44,19 +44,20 @@ what gets typed into the focused window.
 
 Live mode ships in the default build (`interactive` is in the default
 cargo features). It is toggled by picking the **Transcript** overlay
-style — either through the tray (*Preferences → Waveform style →
+style — either through the tray (*Preferences → Visualisation overlay →
 Transcript*) or by editing `~/.config/fono/config.toml`:
 
 ```toml
 [overlay]
-style = "transcript"     # bars | oscilloscope | fft | heatmap | transcript
+style = "transcript"     # bars | oscilloscope | fft (default) | heatmap | transcript
+                         # | terrain3d | system360 | cortex
 ```
 
 `fono_core::Config::live_preview()` is `true` iff `overlay.style ==
 "transcript"`; that single flag flips the daemon between the batch and
-streaming code paths. The four passive visualisations
-(`bars` / `oscilloscope` / `fft` / `heatmap`) keep the daemon on the
-batch path; only `transcript` triggers the streaming STT pipeline.
+streaming code paths. The passive visualisations (every style except
+`transcript`) keep the daemon on the batch path; only `transcript`
+triggers the streaming STT pipeline.
 
 Once live mode is on, the `[interactive]` block tunes the streaming
 behaviour. Most users never need to touch it; see the
@@ -67,9 +68,10 @@ behaviour. Most users never need to touch it; see the
 chunk_ms_initial = 600   # window before the first preview pass (ms)
 ```
 
-The overlay style is re-read on every `Reload` IPC, so editing the file
-or running any `fono use` command applies immediately — no daemon
-restart. Custom builds that compile without `--features interactive`
+The overlay style is re-read on every `Reload` IPC, so the tray, the
+settings page and any `fono use` command apply it immediately — no
+daemon restart. A hand edit of the file takes effect on the next of
+those, or the next daemon start. Custom builds that compile without `--features interactive`
 ignore the streaming code path even with `style = "transcript"` (the
 overlay falls back to a static "live preview unavailable" indicator).
 
@@ -86,7 +88,7 @@ fono record --live --max-seconds 30
 fono record --live --no-inject     # print the text, don't inject
 ```
 
-Captures from the configured input device, paints the overlay, runs
+Captures from the default microphone, paints the overlay, runs
 the streaming pipeline live, and prints the final cleaned text. Press
 Ctrl+C to stop early. The default cap is 30 s; `--max-seconds 0`
 disables the cap entirely.
@@ -159,12 +161,12 @@ end-of-utterance dangling words. The heuristics ship with built-in
 defaults baked into `HeuristicConfig::default` in
 `crates/fono/src/live.rs`; the matching `commit_*` / `eou_*` /
 `resume_grace_ms` config keys (and the budget / session-cap knobs)
-were removed in the 2026-05-22 schema simplification because they were
-never plumbed from `[interactive]` into the live session. See
-`docs/decisions/0015-boundary-heuristics.md` for the rationale. The
-reserved `mode` and `quality_floor` keys followed in the 2026-07-02
-web-settings simplification — each only ever had a single implemented
-value.
+were removed because they were never plumbed from `[interactive]` into
+the live session. See
+[ADR 0015](decisions/0015-boundary-heuristics.md) for the rationale. The
+reserved `mode` and `quality_floor` keys were removed too — each only
+ever had a single implemented value. Old configs that still carry these
+keys load fine; the keys are ignored.
 
 The surviving user-tunable knobs under `[interactive]`:
 

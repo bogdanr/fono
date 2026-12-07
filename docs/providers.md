@@ -22,13 +22,13 @@ rationale.
 |----------------|-----|-------------|----------------|------------------------------|----------------------------------|---------------------------|
 | **OpenAI**     | ✓   | ✓           | ✓              | ✓ (`gpt-5.6-luna`)          | ✓ `web_search_preview`           | ✓ `tts-1`                 |
 | **Groq**       | ✓   | ✓           | ✓              | —                            | —                                | ✓ Orpheus                 |
-| **Anthropic**  | —   | ✓           | ✓              | ✓ (Claude Haiku 4.5)         | ✓ `web_search_20250305`          | —                         |
+| **Anthropic**  | —   | ✓           | ✓              | ✓ (Claude Haiku 5.5)         | ✓ `web_search_20250305`          | —                         |
 | **Cerebras**   | —   | ✓           | ✓              | —                            | —                                | —                         |
 | **Gemini**     | ✓   | ✓           | ✓              | ✓ (`gemini-flash-lite-latest`) | native `google_search` *(not wired)* | ✓ native (24 kHz, 30 voices) |
-| **OpenRouter** | ✓   | ✓           | ✓              | *(route-dependent)*          | *(route-dependent)*              | ✓ OpenAI Mini TTS         |
+| **OpenRouter** | ✓   | ✓           | ✓              | *(route-dependent)*          | *(route-dependent)*              | ✓ Grok Voice              |
 | **Cartesia**   | ✓   | —           | —              | —                            | —                                | ✓ Sonic-3.5               |
 | **Deepgram**   | ✓   | —           | —              | —                            | —                                | ✓ Aura-2                  |
-| **AssemblyAI** | ✓   | —           | —              | —                            | —                                | —                         |
+| **AssemblyAI** | *(not wired)* | —     | —              | —                            | —                                | —                         |
 | **Speechmatics** | ✓ | —           | —              | —                            | —                                | ✓ preview (English)       |
 | **ElevenLabs** | ✓   | —           | —              | —                            | —                                | ✓ Eleven v3               |
 
@@ -36,7 +36,7 @@ Picking any cloud provider as the *primary* now walks its whole row:
 every capability the provider covers with a wired backend is taken
 from the catalogue, and every capability it doesn't cover transparently
 leans on the local backend (local Whisper for STT, embedded GGUF for
-cleanup, on-device Piper/Kokoro for TTS). The primary picker therefore
+cleanup, the on-device voice for TTS). The primary picker therefore
 lists **every** provider with at least one wired capability — including
 speech-only ones like Speechmatics, Deepgram, AssemblyAI, and Cartesia
 — not just the LLM-capable rows. Assistant chat stays opt-in. Any
@@ -161,10 +161,10 @@ Every cloud-backed pipeline (STT, polish, voice-assistant chat,
 TTS, wizard key validation) emits one structured log line per HTTP
 request under the `fono.http` tracing target. The lines are silent at
 the default `info` log level and turn on per session via the
-`RUST_LOG` env var:
+`FONO_LOG` env var:
 
 ```
-RUST_LOG=info,fono.http=debug fono
+FONO_LOG=info,fono.http=debug fono
 ```
 
 Schema (one line per HTTP request):
@@ -199,10 +199,13 @@ retries once automatically on a stall.
 | Groq          | cloud HTTP | `whisper-large-v3`, `whisper-large-v3-turbo` | `GROQ_API_KEY`        | yes (pseudo-stream, opt-in) |
 | OpenAI        | cloud HTTP + WS | `gpt-transcribe` (default), `gpt-4o-transcribe`, `whisper-1`; live preview always uses `gpt-live-transcribe` | `OPENAI_API_KEY`      | yes (realtime session, opt-in) |
 | Deepgram      | cloud WS   | `nova-2`, `nova-3`                     | `DEEPGRAM_API_KEY`    | yes |
-| Cartesia      | cloud HTTP | `ink-whisper` (batch only; `ink-2` is realtime-only and arrives in a Phase 2 streaming slice) | `CARTESIA_API_KEY`    | no  |
-| AssemblyAI    | cloud HTTP | `best`, `nano`                         | `ASSEMBLYAI_API_KEY`  | yes |
+| Cartesia      | cloud HTTP | `ink-whisper` (batch only; `ink-2` is realtime-only and not wired yet) | `CARTESIA_API_KEY`    | no  |
+| AssemblyAI    | —          | in the catalogue, but no client is built yet: selecting it fails with "not yet implemented" | `ASSEMBLYAI_API_KEY`  | —   |
 | Speechmatics  | cloud WS   | `enhanced`, `standard` (accuracy tiers) | `SPEECHMATICS_API_KEY` | yes |
 | ElevenLabs    | cloud HTTP | `scribe_v1` (Scribe; batch only) | `ELEVENLABS_API_KEY`  | no  |
+| Gemini        | cloud HTTP | `gemini-flash-lite-latest` (prompt-driven; batch only) | `GEMINI_API_KEY` | no |
+| OpenRouter    | cloud HTTP | `openai/whisper-large-v3-turbo` (batch only) | `OPENROUTER_API_KEY` | no |
+| Wyoming       | LAN TCP    | whatever the server runs (`[stt.wyoming].uri`) | — | no |
 
 Whisper model files land in `~/.cache/fono/models/whisper/ggml-<name><suffix>.bin`
 where `<suffix>` is empty for fp16 or `-q5_1` / `-q8_0` for the
@@ -251,8 +254,8 @@ api_key_ref = "GROQ_API_KEY"
 model = "whisper-large-v3-turbo"
 ```
 
-Pick the Transcript overlay style (tray *Preferences → Waveform style →
-Transcript*, or set `[overlay].style = "transcript"` by hand) and Fono
+Pick the Transcript overlay style (tray *Preferences → Visualisation
+overlay → Transcript*, or set `[overlay].style = "transcript"` by hand) and Fono
 auto-routes the Groq STT through the pseudo-stream lane. To bound cost,
 set `interactive.streaming_interval` above `3.0`: only finalize requests
 fire on VAD boundaries, previews are disabled.
@@ -444,11 +447,14 @@ entries are accepted for forward compatibility but unused on the wire.
 |--------------------|--------------|-------------------------------|------------------------|
 | `local`            | embedded GGUF (llama.cpp) | `gemma-4-e2b` (q4_0) | —                  |
 | `network`          | any OpenAI-compatible server | `[polish.network].model` | — (optional bearer) |
-| Cerebras           | cloud HTTP   | `llama-3.3-70b`               | `CEREBRAS_API_KEY`     |
-| Groq               | cloud HTTP   | `llama-3.3-70b-versatile`     | `GROQ_API_KEY`         |
-| OpenAI-compatible  | cloud HTTP   | `gpt-4o-mini` (configurable)  | `OPENAI_API_KEY`       |
-| Anthropic          | cloud HTTP   | `claude-3-5-haiku-latest`     | `ANTHROPIC_API_KEY`    |
+| Cerebras           | cloud HTTP   | `gpt-oss-120b`                | `CEREBRAS_API_KEY`     |
+| Groq               | cloud HTTP   | `qwen/qwen3.8-27b`            | `GROQ_API_KEY`         |
+| OpenAI             | cloud HTTP   | `gpt-5.6-luna`                | `OPENAI_API_KEY`       |
+| Anthropic          | cloud HTTP   | `claude-haiku-5-5`            | `ANTHROPIC_API_KEY`    |
 | Gemini             | cloud HTTP (OpenAI-compat) | `gemini-flash-lite-latest` | `GEMINI_API_KEY`       |
+| OpenRouter         | cloud HTTP   | `openai/gpt-5.6-luna`         | `OPENROUTER_API_KEY`   |
+
+Every cloud default can be replaced with `model` under `[polish.cloud]`.
 
 `backend = "local"` always runs the **embedded** `llama-cpp-2` engine on a
 local GGUF — it never talks to an Ollama server. The GGUF is downloaded to
@@ -580,17 +586,17 @@ continuous voice** (no per-sentence drift) and streams audio back
 Gemini TTS path cannot — see
 [ADR 0035](decisions/0035-realtime-assistant-gemini-live.md). It is **opt-in by
 model id**: the default Gemini assistant stays staged. Push-to-talk is one-shot
-for now (capture on release, then stream in); tool-calling is deliberately
-absent until the `fono-action` dispatcher lands. `fono doctor` shows
+for now (capture on release, then stream in), and this path does not use your
+tool servers, so home control needs the staged assistant. `fono doctor` shows
 `assistant: … (realtime speech-to-speech)` when it is active.
 
 **Free-tier limits.** Each model has its own requests-per-minute (RPM),
 tokens-per-minute (TPM), and requests-per-day (RPD) caps; the daily counts reset
 at **midnight Pacific**. A burst of dictation or a long assistant session can hit
 the RPD wall — Fono surfaces the 429 as an actionable error and keeps running.
-The TTS and Live models are **Preview**; their model ids and wire shapes may
-change, so they live only in the catalogue and `fono doctor` reports the active
-id. Gemini STT is prompt-driven transcription (no per-segment confidence,
+The Live model (`gemini-3.1-flash-live-preview`) is a **Preview**; its id and
+wire shape may change, so it lives only in the catalogue and `fono doctor`
+reports the active id. Gemini STT is prompt-driven transcription (no per-segment confidence,
 batch-only), so it is an opt-in choice rather than the default — streaming
 dictation (F7) stays on the dedicated streaming STT backends.
 
@@ -648,17 +654,17 @@ back, not as an instruction going out.
   both Apache-2.0. Per-model quantization picks are recorded
   in [ADR 0027](decisions/0027-stt-quantization-ladder.md).
 * **Cloud presets:** `fono use cloud groq` pairs Groq whisper-large-v3-turbo
-  with Groq llama-3.3-70b-versatile (single key, sub-1 s end-to-end).
-  `fono use cloud cerebras` pairs Groq STT with Cerebras llama-3.3-70b
-  (Cerebras has no STT, so STT falls back to Groq). Both have generous
-  free tiers and permissive TOS. `fono use show` prints the active pair.
+  with Groq `qwen/qwen3.8-27b` (single key, sub-1 s end-to-end).
+  `fono use cloud cerebras` pairs Groq STT with Cerebras `gpt-oss-120b`
+  (Cerebras has no STT, so STT falls back to Groq). Both have
+  free tiers. `fono use show` prints the active pair.
 
 ## Text-to-speech (assistant audio replies)
 
 The voice assistant streams its reply sentence-by-sentence to whichever
-TTS backend is selected in `[tts].backend`. v2 (issue #11) adds four
-cloud providers next to the existing Wyoming + OpenAI options so
-assistant audio works without an OpenAI key.
+TTS backend is selected in `[tts].backend`: the on-device voice
+(`local`), a Wyoming server, or one of the cloud providers in the table
+below.
 
 **Text-only mode (no TTS).** TTS is optional. When `[tts].backend` is
 `none` (the default), the assistant no longer refuses to run — instead
@@ -670,19 +676,22 @@ end-to-end. `fono doctor` reports this as an informational line, not a
 warning.
 
 **Local engines.** The default binaries bundle three on-device TTS engines,
-selected via `[tts.local].engine` (`auto` | `piper` | `kokoro` | `supertonic`):
-**Kokoro** (highest-quality English, six voices on one shared model), **Piper**
-(42 voices across 38 languages), and **Supertonic** (opt-in: one shared pack
-serving 31 languages in 10 voices at 44.1 kHz). `auto` routes English to
-Kokoro and other languages to Piper; pinning `supertonic` downloads its pack
-on the daemon's next start.
+selected via `[tts.local].engine` (`supertonic` | `piper` | `kokoro`):
+**Supertonic** (the default: one shared pack of about 140 MiB serving 31
+languages in 10 voices at 44.1 kHz), **Piper** (opt-in: 42 voices across 38
+languages, one download per voice), and **Kokoro** (opt-in: English only, six
+voices on one shared model). There is no automatic engine choice any more;
+pinning `piper` or `kokoro` downloads one voice per configured language, or
+the voice named in `[tts.local].voice`. `[tts.local].speed` (default `1.0`) and `[tts.local].num_steps`
+(default `5`; `10` is the "extra passes" toggle on the settings page) tune
+Supertonic only.
 
 | Backend       | Type       | Default model       | Endpoint                                               | Auth header                  |
 |---------------|------------|---------------------|--------------------------------------------------------|------------------------------|
 | Wyoming       | local LAN  | server-side voice   | `tcp://<host>:10200`                                   | —                            |
 | OpenAI        | cloud HTTP | `tts-1`             | `https://api.openai.com/v1/audio/speech`               | `Authorization: Bearer <k>`  |
 | Groq          | cloud HTTP | `canopylabs/orpheus-v1-english` | `https://api.groq.com/openai/v1/audio/speech`          | `Authorization: Bearer <k>`  |
-| OpenRouter    | cloud HTTP | `openai/tts-1`      | `https://openrouter.ai/api/v1/audio/speech`            | `Authorization: Bearer <k>`  |
+| OpenRouter    | cloud HTTP | `x-ai/grok-voice-tts-1.0` | `https://openrouter.ai/api/v1/audio/speech`            | `Authorization: Bearer <k>`  |
 | Cartesia      | cloud HTTP | `sonic-3.5`         | `https://api.cartesia.ai/tts/bytes`                    | `X-API-Key: <k>`             |
 | Deepgram      | cloud HTTP | `aura-2-thalia-en`  | `https://api.deepgram.com/v1/speak`                    | `Authorization: Token <k>`   |
 | Speechmatics  | cloud HTTP | preview (voice in URL) | `https://preview.tts.speechmatics.com/generate/<voice>` | `Authorization: Bearer <k>`  |
@@ -713,59 +722,33 @@ Orpheus replaces the PlayAI family that previously powered Groq TTS,
 which Groq decommissioned in 2026; requests against the retired model
 ids now return `model_not_found`.
 
-### OpenRouter TTS (OpenAI `tts-1`)
+### OpenRouter TTS (xAI Grok Voice)
 
 OpenRouter ships its own OpenAI-compatible TTS endpoint at
 `https://openrouter.ai/api/v1/audio/speech`. The default model is
-`openai/tts-1` (OpenAI's classical single-pass TTS, priced at
-$15 / 1 M characters at the time of writing), with default voice
-`alloy`. Same body shape as OpenAI; the response is 24 kHz raw PCM.
+`x-ai/grok-voice-tts-1.0` (xAI's Grok Voice, multilingual) with voice
+`ara`. Same body shape as OpenAI; the response is 24 kHz raw PCM.
 Useful for users who already route their LLM through OpenRouter and
 want a single key covering chat + audio.
 
-`tts-1` produces audio in roughly 0.5-2 s regardless of input
-length, so the user hears the assistant's reply within a couple of
-seconds.
-
-The full OpenAI voice catalogue is available: `alloy`, `echo`,
-`fable`, `onyx`, `nova`, `shimmer`, `sage`, `coral`, `ash`, `verse`.
-Override the default by setting `voice` in `[tts.cloud]` of
-`config.toml`, e.g.:
+OpenRouter has no voice list Fono can read, so the palette holds only
+`ara` and `fono voices` cannot give each program a different voice on
+this backend. To use another model or voice, set them by hand:
 
 ```toml
-[tts.cloud]
-provider = "openrouter"
-voice = "sage"
-```
+[tts]
+backend = "openrouter"
+voice = "coral"
 
-#### Why not `gpt-4o-mini-tts`?
-
-`openai/gpt-4o-mini-tts-2025-12-15` produces noticeably more
-expressive voices and is natively multilingual (no per-language
-voice map required), but OpenRouter's `/audio/speech` proxy was
-empirically unable to forward that model's output reliably: the
-proxy flushed an ~9.6 KB preamble immediately and then buffered
-the rest of the synthesised body until upstream finished, which
-for a typical 200-character assistant reply exceeded every
-reasonable client timeout. Verified via the `fono.http`
-instrumentation's one-shot stall hex dump — bytes were valid PCM,
-just never delivered. `tts-1` sidesteps the buffering problem
-because its synthesis is fast and single-pass; the whole body is
-forwarded in one go before any proxy buffer matters.
-
-Users who explicitly want the LLM-based voice can pin it in
-`config.toml` and accept the failure mode on long replies (or
-switch to OpenAI direct, where streaming works correctly):
-
-```toml
 [tts.cloud]
 provider = "openrouter"
 model = "openai/gpt-4o-mini-tts-2025-12-15"
-voice = "coral"
 ```
 
-When/if OpenRouter fixes their proxy's streaming behaviour, the
-default may flip back.
+Not every model behind the proxy streams well: with
+`openai/gpt-4o-mini-tts` OpenRouter was observed to hold back most of
+the audio until synthesis finished, which made long replies time out.
+If that happens, use OpenAI directly.
 
 ### OpenRouter app attribution
 
@@ -787,14 +770,6 @@ public rankings (https://openrouter.ai/rankings), in the "Apps" tab of
 each model it routes through, and gets a public usage dashboard at
 https://openrouter.ai/apps?url=https://fono.page. The shared source
 of truth is `fono_core::openrouter_attribution`.
-
-Kokoro (`hexgrad/kokoro-82m`, voice `af_heart`) was the previous
-default. It is deferred until Kokoro can ship as a symmetric
-local-and-cloud backend where picking Kokoro local vs cloud yields the
-same audio for the same text, language, and voice. Existing users
-who prefer Kokoro today can pin
-`[tts.cloud] model = "hexgrad/kokoro-82m"` and `voice = "af_heart"`
-manually.
 
 ### Cartesia TTS (Sonic-3.5)
 
@@ -901,9 +876,9 @@ There are 30 prebuilt voices (`Kore`, `Puck`, `Charon`, `Aoede`,
 `Fenrir`, …); Fono curates a gender-balanced subset of ten into the
 positional voice palette, default `Kore`. A per-call `[tts].voice`
 override (or `fono voices`) selects any voice by name. Gemini TTS renders
-40+ languages and auto-detects the spoken language from the text, so it
-is **not** flagged English-only. The TTS model is **Preview** — its id
-and wire shape may change — so it lives only in the catalogue.
+130+ languages and auto-detects the spoken language from the text, so it
+is **not** flagged English-only. Set `model` under `[tts.cloud]` to use a
+different Gemini TTS model.
 
 For low-latency playback Gemini overrides `synthesize_stream` to call the
 same model with `:streamGenerateContent?alt=sse`, decoding each SSE event's

@@ -1,16 +1,18 @@
 # Building Fono for Windows
 
-Status: Phase 0 of `plans/2026-05-26-windows-port-v1.md` (remote dev
-environment) is complete and verified end-to-end. Phase 1 (the
-Linux-only trait-split refactor that makes IPC/inject/etc. compile on
-Windows) has not started — see `docs/status.md` for session history.
-This document describes the remote-Windows development loop and the
-toolchain gotchas the design plan didn't originally call out.
+Status: Windows x86_64 has shipped as an experimental release artefact
+since v0.16.0 (`fono-vX.Y.Z-x86_64.exe`, about 67 MB for 0.22.0). It is
+built and exercised on a remote Windows 10 box over SSH; the tray,
+hotkey, typing and overlay checks need a person at the desktop (see
+"Interactive window station required" below). This document describes
+the remote-Windows development loop, the toolchain gotchas, and what
+each part of the port ran into. Dated notes record what was true when
+that part landed.
 
 ## Dev host
 
-- Windows 10 (build 19045/22H2 confirmed working; the design plan's
-  1809+ baseline holds), 64-bit, reachable over LAN via OpenSSH Server
+- Windows 10 (build 19045/22H2 confirmed working; 1809 or newer is the
+  baseline), 64-bit, reachable over LAN via OpenSSH Server
   with key-only auth (`PasswordAuthentication no`).
 - Everything lives under `C:\fono-dev\fono` (rsync target mirroring the
   Linux working tree) so there is one place to look, though — unlike
@@ -21,9 +23,9 @@ toolchain gotchas the design plan didn't originally call out.
 
 ## One-time Windows-box setup
 
-Beyond what the design plan's Phase 0 already lists (OpenSSH, key auth,
-VS Build Tools "Desktop development with C++", Rust via rustup,
-rsync), three gotchas surfaced only by actually running a full build:
+Beyond the basics (OpenSSH, key auth, VS Build Tools "Desktop
+development with C++", Rust via rustup, rsync), four gotchas surfaced
+only by actually running a full build:
 
 1. **libclang is missing.** VS Build Tools does **not** bundle
    `libclang.dll`, but `bindgen` (used by `llama-cpp-sys-2` and
@@ -62,7 +64,7 @@ rsync), three gotchas surfaced only by actually running a full build:
    a build dependency — it is installed by the GPU vendor driver and
    loaded lazily at runtime (see "Vulkan single build" below).
 
-None of the above needs a GUI session — all three were done, and
+None of the above needs a GUI session — all four were done, and
 verified, entirely over SSH (`reg add` to `HKLM` does not trigger a
 UAC consent prompt the way running an installer does; see the
 `vs_buildtools.exe` note below).
@@ -88,7 +90,7 @@ scripts/win-remote.sh sh 'cargo --version & cl.exe /?'
 ```
 
 The Windows box's address and credentials are deliberately kept out of
-the repository (mirrors the macOS plan's guiding constraint):
+the repository, as for the Mac:
 `FONO_WIN_HOST` comes from your shell environment or an untracked
 local file. The script errors out when it is unset.
 
@@ -156,14 +158,14 @@ constant — portable regardless of which ABI's bindgen output is in
 play. Verified: all 7 `brain_tap` tests pass on Linux;
 `fono-core --features llama-local` now builds clean on both platforms.
 
-### Phase 1 boundary confirmed (expected, not a setup problem)
+### The next boundary at that point (since fixed)
 
-`cargo build/check -p fono` (the full binary) fails past `fono-core`
-at exactly the crates the design plan's Phase 1 trait-split targets:
+`cargo build/check -p fono` (the full binary) then failed past
+`fono-core` at the crates that still assumed Unix:
 
 - `fono-ipc`: `crates/fono-ipc/src/lib.rs:10` unconditionally imports
   `tokio::net::{UnixListener, UnixStream}` — no Windows named-pipe path
-  exists yet.
+  existed. (IPC now maps the socket name to a named pipe on Windows.)
 - `fono-inject`: `crates/fono-inject/src/focus.rs:189` unconditionally
   imports `std::os::unix::net::UnixStream` (the sway/i3 IPC probe) —
   needs a `#[cfg(unix)]` (or `target_os = "linux"`) gate plus a
@@ -171,25 +173,23 @@ at exactly the crates the design plan's Phase 1 trait-split targets:
   elsewhere in `fono-inject` (`wayland_probe.rs`, `terminal.rs`) for
   Linux-only functionality.
 
-Both are exactly the shape of change Phase 1 describes (move
-Linux-specific code behind a platform gate, add a Windows sibling
-later) — this is the toolchain doing its job, not a gap in the
-environment setup.
+Both needed the same kind of change (move Linux-specific code behind a
+platform gate, add a Windows sibling) — the toolchain doing its job,
+not a gap in the environment setup.
 
-## CI: the non-blocking `windows` job (Phase 2)
+## CI: the non-blocking `windows` job
 
 `.github/workflows/ci.yml` has a `windows` job (`windows-2022` runner,
-`continue-on-error: true`) added by Windows port plan Phase 2. It
+`continue-on-error: true`). It
 builds and tests the shippable **`windows-defaults`** feature set
 (`cargo build -p fono --no-default-features --features
 windows-defaults`, then the matching `cargo test`), which links
-cleanly as of Phase 5 (plan Tasks 3.3/3.5/5.1). It stays
-`continue-on-error` — progress-surfacing only, never blocking the
-Linux/macOS pipeline — and will be promoted to a blocking gate when the
-Windows release artefact ships (plan Phase 13/14), the same way the
-macOS job was promoted in its Phase 12.
+cleanly. It is still `continue-on-error` — progress-surfacing only,
+never blocking the Linux/macOS pipeline — although the Windows release
+artefact now ships; promoting it to a blocking gate, as was done for
+the macOS job, has not happened yet.
 
-The job encodes the Phase 0 environment findings for the hosted
+The job encodes the environment findings above for the hosted
 runner: git-side long paths are enabled before checkout (the vendored
 llama.cpp git dependency exceeds legacy `MAX_PATH`) and `LIBCLANG_PATH`
 points at the image's preinstalled standalone LLVM (VS Build Tools
@@ -199,9 +199,9 @@ the SHA-verified merged `onnxruntime.lib` from the fono-voice mirror
 (same fetch script as every other row) and blanks `ORT_CXX_STDLIB`.
 There is no Windows size / import-table gate yet — the PE/dumpbin
 analogue of the Linux ELF `NEEDED` check and macOS dylib allowlist is
-deferred to plan Phase 14.
+not built yet.
 
-## Link-stage findings (Phase 3)
+## Link-stage findings
 
 As of 2026-07-11 the `fono` binary **links and runs** on
 `x86_64-pc-windows-msvc`: `target\debug\fono.exe --version` prints
@@ -227,7 +227,7 @@ failures, in the order they surfaced:
    Note `llama-cpp-sys-2` is already MSVC-aware here — it gates its
    `gomp`/OpenMP link on `gnu` targets and links the MSVC CRT (not
    `stdc++`) on Windows — so the anticipated OpenMP-on-MSVC problem
-   (plan Task 3.3) never materialised; `ort-sys` was the sole offender.
+   never materialised; `ort-sys` was the sole offender.
 
 2. **`LNK1120: 157 unresolved externals` from `libort_sys` —
    sidestepped at first, properly fixed in 0.16.** With the `stdc++`
@@ -351,7 +351,7 @@ failures, in the order they surfaced:
    comfortably inside the known-good range). The staging step picks the
    binary up from `D:\t\release-slim\` accordingly.
 
-## Hotkeys and the daemon on Windows (Phase 8)
+## Hotkeys and the daemon on Windows
 
 As of 2026-07-12 the daemon runs on Windows and its push-to-talk
 hotkeys resolve to the Win32 `RegisterHotKey` backend. Two
@@ -391,16 +391,15 @@ headless-SSH limitation is worth knowing about:
 **Rebinding hotkeys.** The default push-to-talk keys are F7
 (dictation) and F8 (the second action); Esc cancels an in-progress
 recording. F7/F8 can clash with an app's own shortcuts on Windows.
-Users can rebind them with `fono use hotkey` — same command and
-behaviour as on Linux; there is no Windows-specific hotkey config for
-v1.
+Rebind them under `[hotkeys]` in the config file or on the settings
+page, as on Linux; there is no Windows-specific hotkey config.
 
-## The recording overlay on Windows (Phase 10)
+## The recording overlay on Windows
 
 As of 2026-07-12 Fono's recording overlay paints on Windows via a
 dedicated Win32 backend (`crates/fono-overlay/src/backends/windows.rs`).
 
-- **Why not winit + softbuffer.** The plan called for winit with a
+- **Why not winit + softbuffer.** The first design used winit with a
   softbuffer surface, but softbuffer presents through GDI `BitBlt`,
   which discards per-pixel alpha. The overlay renderer produces a
   premultiplied-ARGB framebuffer with rounded-corner transparency, so
@@ -429,7 +428,7 @@ dedicated Win32 backend (`crates/fono-overlay/src/backends/windows.rs`).
   the tray/hotkeys). Everything up to backend selection is verified
   over SSH.
 
-## Install and autostart on Windows (Phase 11)
+## Install and autostart on Windows
 
 As of 2026-07-12 `fono install` works on Windows, per-user and with no
 elevation (`crates/fono/src/install/windows.rs`).
@@ -447,7 +446,7 @@ elevation (`crates/fono/src/install/windows.rs`).
   `%LOCALAPPDATA%\fono\` directory, but keeps `%APPDATA%\fono\` (config
   + history) so a reinstall picks up where you left off.
 - **`--server` is Linux-only.** `fono install --server` is refused on
-  Windows (no Windows service install in v1), matching macOS. Run
+  Windows (there is no Windows service install), matching macOS. Run
   `fono` manually with `[server.wyoming].enabled = true` if you need
   the Wyoming server.
 - **Why `reg.exe`, not `winreg`.** The installer shells out to the
@@ -459,7 +458,7 @@ elevation (`crates/fono/src/install/windows.rs`).
   desktop needed. The only manual check is that the Run entry actually
   launches the daemon at a real login.
 
-## Self-update on Windows (Phase 12)
+## Self-update on Windows
 
 As of 2026-07-12 `fono update` works on Windows.
 
@@ -482,11 +481,9 @@ As of 2026-07-12 `fono update` works on Windows.
   and fail mid-swap) and instead tells you to reinstall under your user
   profile with `fono install`. A per-user install under
   `%LOCALAPPDATA%\fono\` stays self-updatable.
-- **No Windows release asset yet.** `fono update --check` resolves the
-  asset name (`fono-vX.Y.Z-x86_64.exe`) and queries GitHub, but returns
-  "no matching release asset" until the release workflow starts
-  publishing a Windows artefact (Phase 13). The download→swap→relaunch
-  round-trip becomes exercisable then.
+- **Asset name.** `fono update --check` resolves the asset name
+  (`fono-vX.Y.Z-x86_64.exe`), which every release since v0.16.0
+  publishes.
 
 ## Vulkan single build (soft-load, 2026-07-13)
 
@@ -496,8 +493,8 @@ falls back to the CPU when it isn't. There is no separate CPU-only vs
 GPU Windows download (unlike Linux, which keeps the two-variant split
 for the ~42 MB SPIR-V shader payload). This was a deliberate
 simplicity-over-size trade for a target the maintainer rarely tests;
-see `plans/2026-07-12-vulkan-soft-load-single-build-v1.md` and
-`docs/status.md`.
+see the 2026-07-13 amendment in
+[ADR 0022](decisions/0022-binary-size-budget.md).
 
 The enabler is the in-tree Vulkan loader shim
 (`crates/fono-core/src/vk_loader_shim.rs`). ggml references three bare
@@ -524,7 +521,7 @@ Verified end-to-end on the Windows 10 bench (2026-07-13):
   back to CPU with identical accuracy. `doctor` reports
   `Vulkan: not available (vulkan-1.dll not loadable: …)`.
 
-## Release artefact on Windows (Phase 13)
+## Release artefact on Windows
 
 As of 2026-07-13 the release workflow (`.github/workflows/release.yml`)
 builds and uploads a Windows binary on every tag.
@@ -532,7 +529,7 @@ builds and uploads a Windows binary on every tag.
 - **What ships.** A single `x86_64` binary named
   `fono-vX.Y.Z-x86_64.exe`, plus its `.sha256` sidecar and a line in
   `SHA256SUMS`. No MSI, no code signing, no distro-style package — a
-  bare `.exe` is the whole Windows v1 deliverable. It is
+  bare `.exe` is the whole Windows deliverable. It is
   Vulkan-accelerated with CPU fallback (see "Vulkan single build"
   above), not CPU-only.
 - **How it's built.** A `windows-2022` matrix row runs
@@ -541,25 +538,33 @@ builds and uploads a Windows binary on every tag.
   reuses the ci.yml windows job's environment prep: git long paths
   before checkout, `LIBCLANG_PATH` at the runner's LLVM, and the
   pinned LunarG Vulkan SDK install (headers + `vulkan-1.lib` +
-  `glslc`). The onnxruntime fetch is skipped (no `ort` in the v1
-  feature set), and `/FORCE:MULTIPLE` comes from
-  `.cargo/config.toml`'s MSVC block.
+  `glslc`), plus the pinned `onnxruntime.lib` from the fono-voice
+  mirror (`windows-defaults` includes `tts-local` and `wakeword-onnx`
+  since 0.16). `/FORCE:MULTIPLE` comes from `.cargo/config.toml`'s
+  MSVC block.
 - **Size.** Adding Vulkan brings the `release-slim` `fono.exe` up to
   ~60 MiB (from the earlier CPU-only ~15.7 MiB) — the SPIR-V shader
   payload — and enabling local text-to-speech and wake-word (the
   statically-embedded ONNX Runtime, matching Linux/macOS) adds a
-  further ~3 MiB, to ~72 MiB. This is the accepted cost of the
+  further ~3 MiB, to ~72 MiB when this landed; the 0.22.0 asset is
+  about 67 MB. This is the accepted cost of the
   single-build decision; the Windows size budget in ADR 0022 is set
   accordingly (enforced ≤ 75 MiB, hard cap ≤ 80 MiB, per the 2026-07-14
   amendment).
 - **Not yet gated.** The PE import-table allowlist + size budget (the
-  Windows analogue of the Linux ELF `NEEDED` gate) is deferred to
-  Phase 14, along with promoting the non-blocking CI windows job to a
-  required check. When it lands it must assert `vulkan-1.dll` is
+  Windows analogue of the Linux ELF `NEEDED` gate) is not built yet,
+  and the CI windows job is not a required check yet. When it lands it must assert `vulkan-1.dll` is
   *absent* from the import table (the soft-load guarantee).
 
-## Platform paths (not yet implemented for Windows)
+## Platform paths
 
-The design plan's locale/config-path unification (Phase 1, Tier-1
-constraint 3) hasn't landed; Windows path resolution is future work,
-not yet exercised.
+| Purpose | Path |
+|---|---|
+| config | `%APPDATA%\fono\config.toml` (+ `secrets.toml`, `vocabulary.toml`) |
+| data | `%LOCALAPPDATA%\fono\data` |
+| cache (models) | `%LOCALAPPDATA%\fono\cache` |
+| state | `%LOCALAPPDATA%\fono\state` |
+| installed binary | `%LOCALAPPDATA%\fono\fono.exe` |
+
+`fono uninstall` removes `%LOCALAPPDATA%\fono` and keeps
+`%APPDATA%\fono`.

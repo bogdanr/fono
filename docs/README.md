@@ -5,26 +5,29 @@ Pick the section that matches what you're trying to do.
 
 ## Get started
 
-- [Install Fono](install.md) — the one-liner, manual install, updating,
-  uninstalling.
+- [Install Fono](install.md) — the one-liner, manual install, server mode,
+  macOS and Windows, updating, uninstalling.
 - [Do your first dictation](quickstart.md) — first dictation, first assistant
   turn, and the follow-up commands you'll reach for next.
 
 ## Use it
 
 - [Change any setting](configuration.md) — every section of `config.toml`,
-  hotkey rebinding, secrets, XDG paths.
+  the settings page in the browser, hotkey rebinding, secrets, XDG paths.
 - [Pick your STT, polish, and TTS providers](providers.md) — the full provider
-  matrices, per-provider quirks, and the setup wizard.
+  matrices, the on-device voices, per-provider quirks, wake-word models, and
+  first-run setup.
 - [Lock dictation to your own voice](speakers.md) — on-device speaker
-  verification: enrolling, calibration, the `fono speaker` commands.
+  verification: enrolling, calibration, what each voice may do, the
+  `fono speaker` commands.
 - [Speak through a network speaker](network-speakers.md) — play Fono's
-  voice on a Google Nest Hub, Cast speaker, UPnP device or ESPHome
-  satellite elsewhere in the house.
+  voice on a Google Nest Hub, Cast speaker or speaker group, UPnP (DLNA)
+  device or ESPHome voice satellite elsewhere in the house, and listen for
+  answers through the satellite.
 - [Watch words appear while you speak](interactive.md) — live streaming
   dictation and how the overlay paints during it.
 - [Fix where text lands](inject.md) — text-injection backends, the clipboard
-  safety net, per-compositor notes.
+  fallback, per-compositor notes.
 - [Sort out Wayland quirks](wayland.md) — overlay backends, hotkey registration
   (portal vs gsettings), per-compositor caveats.
 - [Diagnose a problem](troubleshooting.md) — symptom-first recipes, plus
@@ -33,12 +36,23 @@ Pick the section that matches what you're trying to do.
   and where files live on disk.
 - [Report a vulnerability](../SECURITY.md) — disclosure process.
 
+## Work with coding agents
+
+- [Talk to your coding agents by voice, and hand them work](coding-agents.md) —
+  Fono connects its voice tools to Claude Code, Codex, OpenCode, Cursor,
+  Gemini CLI, Goose, Forge and Crush by itself; the tray sets how much each
+  agent talks. The assistant can also hand a job to OpenCode, Goose, Gemini
+  CLI, Claude Code or Codex over ACP (`fono agent on|off|list|test`) and tell
+  you the result.
+
 ## Serve your network
 
-- [Connect Home Assistant](home-assistant.md) — run the Docker container as a
-  Wyoming STT/TTS server for your voice assistant.
-- [Run a headless STT host](install.md#server-mode-wyoming-stt-tts-and-wake-word-host) — server
-  mode from the install guide.
+- [Connect Home Assistant](home-assistant.md) — install the Fono app from the
+  Home Assistant app store (recommended), or run the Docker image, for
+  speech-to-text, text-to-speech, the wake word and a conversation agent that
+  controls your home.
+- [Run a headless voice server](install.md#server-mode-wyoming-stt-tts-and-wake-word-host) —
+  server mode from the install guide.
 - [Serve your assistant as a local LLM API](configuration.md#serve-local-inference-over-http-openai--ollama-api)
   — an OpenAI- and Ollama-compatible HTTP endpoint for editors, Open WebUI, and
   Home Assistant.
@@ -47,9 +61,6 @@ Pick the section that matches what you're trying to do.
 
 ## Build on it
 
-- [Talk to your coding agent by voice](coding-agents.md) — the MCP server,
-  `fono agent-setup`, and per-agent configs for Claude Code, Cursor, Forge, and
-  more.
 - [Understand how Fono is put together](architecture.md) — workspace crate map,
   runtime model, the dictation FSM.
 - [Keep the binary small](binary-size.md) — the size budget and how it's

@@ -1,9 +1,12 @@
 # Voice-driven coding agents
 
-Fono ships an MCP server with three voice tools (`fono.speak`, `fono.listen`,
-`fono.confirm`), so any MCP-capable coding agent such as Claude Code, Cursor, or
-Forge can talk to you and hear your answers, keyboard optional. This page covers
-the one-command setup and the manual config for each agent.
+Fono ships an MCP server with voice tools (`fono.speak`, `fono.listen`,
+`fono.confirm`, plus `fono.screen` and `fono.summarize`), so any MCP-capable
+coding agent such as Claude Code, Codex, OpenCode, Cursor, or Forge can talk to
+you and hear your answers, keyboard optional. The assistant can also hand work
+to an agent over ACP and tell you the result. This page covers how Fono
+connects itself, the manual config for each agent, and
+[handing work to an agent](#handing-work-to-an-agent).
 
 > **Early preview.** This integration is young: the protocol, the defaults, and
 > the tool surface may still shift between releases. Re-running
@@ -83,7 +86,7 @@ ignores the instructions the server sends. It does three idempotent steps:
 
 | Step | Action |
 |---|---|
-| 0/3 Agent check | Verifies the agent's launcher is on `$PATH`. If missing **and** the registry has an `install_command` for it (e.g. `curl -fsSL https://forgecode.dev/cli \| sh` for Forge, `curl -fsSL https://claude.ai/install.sh | bash` for Claude Code), prompts before running the installer. Bails with manual-install instructions when no install command is registered (e.g. Cursor — a GUI editor). Skipped in `--dry-run` (prints what would happen). |
+| 0/3 Agent check | Verifies the agent's launcher is on `$PATH`. If missing **and** the registry has an `install_command` for it (e.g. `curl -fsSL https://forgecode.dev/cli \| sh` for Forge, `curl -fsSL https://claude.ai/install.sh \| sh` for Claude Code), prompts before running the installer. Bails with manual-install instructions when no install command is registered (e.g. Cursor — a GUI editor). Skipped in `--dry-run` (prints what would happen). |
 | 1/3 MCP server | Sets `mcp.enabled = true` in `~/.config/fono/config.toml`. No-op if already on. |
 | 2/3 Agent config | Adds a `fono` MCP server that runs `fono mcp serve --agent <name>` to the agent's own config file, in that agent's format (JSON, TOML for Codex, YAML for Goose). Other entries are untouched, and so is a `fono` entry you wrote by hand. |
 | 3/3 Voice preset | Appends the shared voice-mode system prompt to `AGENTS.md` / `CLAUDE.md` in the current directory. Guarded by a sentinel — running twice never double-injects. |
@@ -138,6 +141,7 @@ use it for speech input and audio output. The tools are:
 | `fono.speak { text, importance? }` | Synthesise `text` and block until audio finishes. With `importance: "status"` the line is skipped when another agent is talking. |
 | `fono.listen { prompt?, max_seconds? }` | Optionally speak `prompt`, then record until silence; returns transcript. |
 | `fono.confirm { question, choices, timeout_seconds? }` | Speak question + choices, listen for a spoken A/B/C answer; returns matched choice or `timeout`. |
+| `fono.screen { mode }` | Capture the focused window (`automatic`) or a region you select (`interactive`) and return the image. See [providers.md → Screen capture](providers.md#screen-capture). |
 | `fono.summarize { message_text, sender_name?, chat_name?, silent?, … }` | Summarise an incoming notification (chat message, log, alert) into 1-2 spoken sentences via the configured `[assistant]` backend, then speak the summary (skipped with `silent: true`). Raw content is never read aloud verbatim. Failed requests are retried once on the same backend, then once on the first other backend with a usable key/model (cloud timeouts are short, local timeouts long). Returns the summary. |
 
 The integration is **agent-agnostic**: every agent session starts its own
@@ -182,9 +186,9 @@ gemini | fono speak stream
 
 **Requirements:**
 
-- A TTS backend must be configured: `fono use tts openai` (or `wyoming`, `piper`,
-  `groq`, `cartesia`, `deepgram`). Without a backend the command exits with a clear
-  error message.
+- A TTS backend must be configured: `fono use tts local` (or `openai`, `gemini`,
+  `wyoming`, `groq`, `cartesia`, `deepgram`, `elevenlabs`, …). Without a backend
+  the command exits with a clear error message.
 - The daemon does **not** need to be running for `fono speak stream` — it is
   completely standalone.
 
@@ -223,8 +227,8 @@ them back.
 
 ### Latency expectations
 
-- **`fono.speak`** — TTS synthesis: ~200 ms (local Piper/Wyoming) or ~400 ms (cloud
-  OpenAI/Cartesia). Audio plays while the synthesis streams, so first audio is heard
+- **`fono.speak`** — TTS synthesis: ~200 ms (on-device voice or Wyoming) or ~400 ms
+  (cloud OpenAI/Cartesia). Audio plays while the synthesis streams, so first audio is heard
   sooner.
 - **`fono.listen`** — depends on your silence-detection settings
   (`auto_stop_silence_ms` in your config). Typical turn: 2–10 seconds.
@@ -330,8 +334,7 @@ Add to `~/.forge/.mcp.json`:
   "mcpServers": {
     "fono": {
       "command": "fono",
-      "args": ["mcp", "serve"],
-      "transport": "stdio"
+      "args": ["mcp", "serve", "--agent", "forge"]
     }
   }
 }
@@ -341,8 +344,8 @@ Add to `~/.forge/.mcp.json`:
 `AGENTS.md` (or append it to the existing file). Forge reads `AGENTS.md`
 automatically on every session. `fono agent-setup forge` does this for you.
 
-**Audio-device note:** `fono.listen` and `fono.speak` are serialised in v1 — they will
-not run simultaneously. Full-duplex is planned for v2.
+**Audio-device note:** `fono.listen` and `fono.speak` are serialised: they do not
+run at the same time.
 
 **Privacy note:** if you use a cloud Forge backend, your voice transcripts will be sent
 to the backend provider along with the rest of your session — the same trade-off as any
@@ -361,8 +364,7 @@ merges in the `mcpServers.fono` entry without touching anything else):
   "mcpServers": {
     "fono": {
       "command": "fono",
-      "args": ["mcp", "serve"],
-      "transport": "stdio"
+      "args": ["mcp", "serve", "--agent", "claude-code"]
     }
   }
 }
@@ -401,7 +403,7 @@ files or settings, so they run in plan mode without asking too.
 ## Cursor
 
 Go to **Settings → Features → MCP Servers → Add Server**. Set the command to
-`fono mcp serve` with stdio transport.
+`fono mcp serve --agent cursor` with stdio transport.
 
 Alternatively, add to `~/.cursor/mcp.json`:
 
@@ -410,7 +412,7 @@ Alternatively, add to `~/.cursor/mcp.json`:
   "mcpServers": {
     "fono": {
       "command": "fono",
-      "args": ["mcp", "serve"]
+      "args": ["mcp", "serve", "--agent", "cursor"]
     }
   }
 }
@@ -448,7 +450,7 @@ other keys):
   "mcpServers": {
     "fono": {
       "command": "fono",
-      "args": ["mcp", "serve"]
+      "args": ["mcp", "serve", "--agent", "gemini"]
     }
   }
 }
@@ -497,7 +499,7 @@ writes. A config with no `extensions:` section is left alone; run
 ## OpenCode and Crush
 
 Both use a JSON file with an `mcp` object: `~/.config/opencode/opencode.json`
-(`{"type": "local", "command": ["fono", "mcp", "serve", "--agent", "opencode"]}`)
+(`{"type": "local", "command": ["fono", "mcp", "serve", "--agent", "opencode"], "enabled": true}`)
 and `~/.config/crush/crush.json`
 (`{"type": "stdio", "command": "fono", "args": ["mcp", "serve", "--agent", "crush"]}`).
 An `opencode.jsonc` file is not edited, because rewriting it would drop its

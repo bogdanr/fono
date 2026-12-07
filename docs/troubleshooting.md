@@ -123,7 +123,7 @@ Honours `NO_COLOR`.
 
 For per-phase debug logging (the individual `STT:`, `first LLM delta`,
 `first audio queued` lines that used to appear at INFO level) run with
-`RUST_LOG=fono::assistant=debug`.
+`FONO_LOG=info,fono::assistant=debug`.
 
 ### Deep dive: per-turn performance traces
 
@@ -213,8 +213,13 @@ form, you're running an older daemon — `pkill fono` and start fresh.
 
 ### Wayland (sway, Hyprland, KDE-Wayland, GNOME-Wayland)
 
-Most Wayland compositors don't deliver global keys to applications. Bind
-your compositor's hotkey to `fono toggle` (IPC fallback):
+Fono registers its keys through the xdg-desktop-portal GlobalShortcuts
+interface (KDE Plasma, Hyprland, sway with `xdg-desktop-portal-wlr`,
+GNOME 47+), or through gsettings custom keybindings on GNOME 46; accept
+the portal's consent dialog on first start. `fono doctor` shows which
+path was picked; [wayland.md](wayland.md#global-hotkeys) has the details.
+If neither works, bind your compositor's hotkey to `fono toggle` (IPC
+fallback):
 
 ```
 # sway / Hyprland
@@ -301,10 +306,13 @@ in different orders behave identically.
 
 ## Pipeline ran but nothing pasted
 
-The clipboard safety net should always populate the clipboard even when
-key injection fails. Press your normal paste shortcut (Ctrl+V or
-Shift+Insert) into a text field. If text appears, the problem is purely
-key injection — see `docs/inject.md` for backend selection.
+When typing fails, Fono puts the text on the clipboard instead (and says
+so in a notification the first time). On GNOME Wayland it does this by
+default. Press your normal paste shortcut (Ctrl+V or Shift+Insert) into a
+text field. If text appears, the problem is purely key injection — see
+[inject.md](inject.md) for backend selection. If a typing tool reports
+success but nothing arrives, also tick *Preferences → Also copy
+transcript to clipboard* in the tray.
 
 If even Ctrl+V/Shift+Insert produces nothing, run:
 
@@ -312,8 +320,10 @@ If even Ctrl+V/Shift+Insert produces nothing, run:
 fono test-inject "diag" --no-inject
 ```
 
-Inspect the per-tool table. If every clipboard tool shows `✗ not
-installed`, install one:
+Inspect the per-tool table. It checks the command-line tools only: Fono
+itself writes the clipboard in-process first and needs these tools only
+when that fails. If every tool shows `✗ not installed` and pasting still
+gives nothing, install one:
 
 ```sh
 sudo pacman -S xsel              # Arch
@@ -425,30 +435,28 @@ keep working.
 
 ### XEmbed-only systems
 
-`tray-icon` 0.19 doesn't speak XEmbed. Bind the hotkey via your
-compositor's keyboard config; the tray icon will be skipped automatically
-on hosts where no StatusNotifier watcher is registered.
+On Linux the tray speaks StatusNotifierItem only, not XEmbed. Run a shim
+such as `snixembed`, or bind the hotkey via your window manager's
+keyboard config; the tray icon is skipped automatically on hosts where no
+StatusNotifier watcher is registered.
 
 ## Recording is empty / "no audio captured"
 
 ```sh
-fono doctor              # check the Audio section for input device
+fono doctor              # check the Audio section for the default input
 ```
 
-If `device=""`, your default ALSA/PipeWire input isn't detected. List
-candidates:
+Fono records from the system's default source. If that is the wrong one
+(a dock or HDMI capture endpoint that records silence, say), pick another
+in the tray's **Microphone** submenu, which switches the system default,
+or from a terminal:
 
 ```sh
-arecord -l               # ALSA
-pw-cli list-objects | grep node.name | head -20    # PipeWire
+pactl list short sources                 # PulseAudio / PipeWire
+pactl set-default-source <name>
 ```
 
-Set the device explicitly in config:
-
-```toml
-[audio]
-input_device = "alsa_input.pci-0000_00_1f.3.analog-stereo"
-```
+There is no config key for the input device.
 
 ## Provider switch doesn't take effect
 
@@ -513,17 +521,11 @@ The text reply was generated but you didn't hear it.
    server is running and reachable on the configured `host:port`. The
    daemon logs `wyoming tts: connect <host>:<port>` on the first turn.
 4. Lower the system mixer or the per-app volume? The daemon doesn't
-   touch volume — `pactl list sink-inputs` will show the playback
-   stream while a reply is speaking.
-
-## Assistant overlay disappears before audio finishes
-
-Known follow-up tracked for v0.7.1: the thinking / speaking overlay
-returns to idle as soon as the TTS pump enqueues its last chunk, but
-`paplay` keeps playing the buffered audio for up to a second after.
-The reply is still complete and audible — only the visual cue is
-early. There's a `TODO` marker in `fono::assistant::run_assistant_turn`
-where the drain wait will land.
+   touch this computer's volume — `pactl list sink-inputs` will show the
+   playback stream while a reply is speaking.
+5. Check the tray's **Speak on** menu: when a network speaker is chosen,
+   replies play there, not on this computer. See
+   [network-speakers.md](network-speakers.md).
 
 ## Wake word doesn't trigger
 

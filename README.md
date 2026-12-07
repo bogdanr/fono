@@ -1,17 +1,12 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
-  <img src="assets/logo-dark.svg" alt="fono" width="400">
-</picture>
+<img src="assets/logo.svg" alt="fono" width="400">
 
 ### Talk to your computer.
 
-Press a key and speak, and Fono types into any app, answers as a voice assistant,<br>
-drives your coding agent or smart home. It's a complete voice-AI stack<br>
-(speech-to-text, natural voices, a local LLM, wake word, speaker ID)<br>
-in one small binary. Everything runs locally, and every stage can switch<br>
-to a cloud provider if that fits you better.
+Press a key and speak. Fono types what you say into any app, answers out loud,<br>
+talks with your coding agents and gives your home a voice.<br>
+Free, open source, and it runs on your own computer.
 
 <a href="https://github.com/bogdanr/fono/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bogdanr/fono/ci.yml?branch=main&amp;style=flat-square&amp;label=ci&amp;labelColor=16140f" alt="CI status"></a>
 <a href="https://github.com/bogdanr/fono/releases/latest"><img src="https://img.shields.io/github/v/release/bogdanr/fono?style=flat-square&amp;label=release&amp;labelColor=16140f&amp;color=d9342f" alt="Latest release"></a>
@@ -21,16 +16,15 @@ to a cloud provider if that fits you better.
 <a href="docs/README.md">Docs</a> ·
 <a href="docs/install.md">Install</a> ·
 <a href="docs/quickstart.md">Quickstart</a> ·
-<a href="docs/providers.md">Providers</a> ·
 <a href="docs/coding-agents.md">Coding agents</a> ·
-<a href="ROADMAP.md">Roadmap</a> ·
-<a href="CONTRIBUTING.md">Contributing</a>
+<a href="docs/home-assistant.md">Home Assistant</a> ·
+<a href="ROADMAP.md">Roadmap</a>
 
-<a href="assets/fono.webp"><img src="assets/fono.webp" alt="Fono demo — press a hotkey, speak, and the text lands in the focused window" width="720"></a>
+<a href="assets/fono.webp"><img src="assets/fono.webp" alt="Fono demo: press a key, speak, and the text appears in the focused window" width="720"></a>
 
 </div>
 
-No setup marathon, no account, no stack of services to babysit. One small file: install it, press a key, talk. And it's not just for you; anything on your network can use it too: Home Assistant, Open WebUI, your editor. (If you're an engineer: think *SQLite of voice AI*. The entire stack, self-contained, in one binary.)
+Speech-to-text, a language model, natural voices, a wake word and voice ID, in one small program. No account, no services to run: install it, press a key, talk. Every part runs on your computer by default, and any part can use a cloud provider instead. If you're an engineer, think *SQLite for voice AI*.
 
 ## Install
 
@@ -38,112 +32,141 @@ No setup marathon, no account, no stack of services to babysit. One small file: 
 curl -fsSL https://fono.page/install | sh
 ```
 
-The script picks the right binary for your CPU (and the Vulkan build if you have a GPU), starts the daemon, and opens the setup wizard in the same terminal. Everything runs locally unless you opt into a cloud provider.
+The script picks the right build for your machine, including the GPU build if you have a graphics card, starts Fono and runs setup in the same terminal. Setup measures your hardware and picks the Whisper model it can run comfortably. It works on Linux, macOS on Apple silicon, and Windows from Git Bash.
 
-Already installed? `fono update` keeps you current. Prefer packages? See [other ways to install](#other-ways-to-install).
+Already installed? `fono update` keeps you current. Packages and manual installs: [other ways to install](#other-ways-to-install).
 
-## Sixty seconds
+## Two keys
 
-Two keys, one escape hatch. Each key auto-detects how you press it: a quick tap toggles recording, holding it turns into push-to-talk that stops on release.
+Tap a key to start and again to stop, or hold it and let go when you're done.
 
-| Key   | What it does |
-|-------|--------------|
-| `F7`  | **Dictate.** Your words are typed into the focused window. Terminal, browser, editor, anything. |
-| `F8`  | **Ask.** Talk to an AI and get the reply read aloud, streamed sentence-by-sentence so audio starts before the model finishes thinking. |
-| `Esc` | Cancel a recording, or interrupt an assistant reply. |
+| Key | |
+|---|---|
+| `F7` | **Dictate.** Your words are typed into the focused window: terminal, browser, editor, anything, on X11 and Wayland. If typing fails, they go to the clipboard. GNOME on Wayland asks permission before an app may type, so there Fono puts them on the clipboard for you to paste ([details](docs/inject.md)). |
+| `F8` | **Ask.** Hear the answer, spoken sentence by sentence while the rest is still being written. |
+| `Esc` | Cancel a recording, or stop a reply. |
 
 ```
-F7     mic ▸ speech-to-text ▸ optional LLM polish ▸ typed into the focused window (+ clipboard)
-F8     mic ▸ speech-to-text ▸ LLM assistant       ▸ spoken reply, streamed into TTS
-AI   voice ▸ MCP ▸ Claude Code / Cursor / Forge   ▸ the agent talks back and listens for more
+F7   mic ▸ speech-to-text ▸ optional cleanup ▸ typed into the focused window (or clipboard)
+F8   mic ▸ speech-to-text ▸ assistant        ▸ spoken reply, streamed sentence by sentence
 ```
 
-Prefer no keys at all? Fono can idle and listen for a spoken wake phrase instead. Detection runs locally, and it's off until you enable it.
+Rather not press anything? Turn on the wake word. It's detected on your computer, and it's off until you enable it.
 
-While you speak, a small overlay shows what the microphone hears — `bars`, `oscilloscope`, `fft`, or `heatmap`. Switch via the tray or `[overlay].style` in `~/.config/fono/config.toml`.
+While you speak, a small panel shows what the microphone hears. Pick its style in the tray: bars, oscilloscope, FFT or heatmap.
 
 <p align="center">
   <a href="assets/styles.webp"><img src="assets/styles.webp" alt="Four overlay styles: bars, oscilloscope, FFT, heatmap" width="720"></a>
 </p>
 
-## What you get
+## What it does
 
-- 🎙️ **It does everything voice.** Dictate into any window, ask a question and hear the answer, or drive your tools by voice. It bundles speech-to-text, natural text-to-speech, a local LLM, wake word, and speaker ID, all in one box. Dictation lands straight into the focused window on X11 or Wayland ([details](docs/wayland.md)) with a clipboard mirror as a safety net; the assistant streams its reply sentence-by-sentence and can call tools, including MCP-capable coding agents like Claude Code, Cursor, and Forge *(early preview, [docs](docs/coding-agents.md))*.
-- 🧭 **Easy from minute one.** One command installs Fono and walks you through setup in the same terminal. The wizard measures your hardware and picks the right models for it, so there's no model shopping and no config file to learn. Switching providers is one command, and settings open as a searchable page in your browser, served locally by the daemon.
-- 📦 **In one small binary.** ~22 MB on CPU or ~60 MB with cross-vendor GPU acceleration (Vulkan: NVIDIA / AMD / Intel), four glibc dependencies, and no Electron, no Node, no Python, no WebKit. `fono update` probes your host and pulls the matching build automatically.
-- 🔒 **Local-first, actually.** With the default setup nothing leaves your machine. Whisper speech-to-text and a shared llama.cpp instance for polish and the assistant all run locally, with no duplicated memory, and every stage stays cloud-capable independently: swap just speech-to-text, or just text-to-speech, to any of a dozen providers with one command.
-- 🏎️ **Fast, with receipts.** Pinned KV-cache snapshots and append-only prompts get the local assistant's first spoken word out in ~⅓ s on a laptop CPU, 2–4× ahead of Ollama on identical weights ([how we did it](https://bogdan.nimblex.net/programming/2026/06/10/making-local-llm-fast.html)). The model picker is backed by [900+ benchmark runs](https://fono.page/calibration), not guesses, and the installer auto-picks the GPU build so acceleration costs you nothing.
-- 📡 **It serves, not just consumes.** Speaks the [Wyoming protocol](https://github.com/rhasspy/wyoming) as both client and server plus an OpenAI/Ollama-compatible API, so one Fono can be the voice backend for Home Assistant, another Fono, or your whole LAN, and mDNS finds peers automatically.
-- 🔓 **Open source, GPL-3.0.** No telemetry, no account, no strings.
-- ✨ **Nice touches everywhere.** Hands-free realtime conversation where you just keep talking. On-device voice ID that tags who's speaking ([docs](docs/speakers.md)). An assistant that can look at your screen when you point at something. Dictation that adapts to the focused app: shell vocabulary in terminals, identifier casing in editors. A searchable dictation history, and per-app voices so different programs answer in different, stable voices.
+**Dictation that fits the app.** Optional cleanup removes filler words and fixes punctuation, and it adapts to where you're typing: shell syntax in terminals, identifier casing in code editors. A searchable history keeps what you said.
+
+**An assistant that answers and acts.** The local assistant starts its answer in about ⅓ s on a laptop processor, 2–4× sooner than Ollama with the same model ([how](https://bogdan.nimblex.net/programming/2026/06/10/making-local-llm-fast.html)). It can look at your screen when you point at something, switch things through Home Assistant or any other MCP server, and keep a hands-free conversation going with Gemini Live. In the next release it also hands jobs to coding agents: say "ask OpenCode why the tests fail" and hear what it found.
+
+**A voice for your coding agents.** Fono connects itself to Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Goose, Forge and Crush over MCP. Agents tell you out loud when they're done or stuck, ask their questions by voice and hear your answer. You set how much each one talks from the tray, and they take turns, so two never talk at once. [Guide](docs/coding-agents.md)
+
+**A voice for your home.** Install the Fono app in Home Assistant and it provides speech-to-text, voices, the wake word and a conversation agent that controls the devices you expose, all on your own hardware. [Guide](docs/home-assistant.md)
+
+[![Add the Fono repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio)
+
+**Speakers around the house.** Replies and agent speech can play on a Google Nest Hub, a Cast speaker group, a UPnP receiver or an ESPHome satellite, at a volume of their own. If the speaker is busy or off, Fono plays on your computer instead. [Guide](docs/network-speakers.md)
+
+**It knows who's talking.** On-device voice ID tags each entry in your history with the person who said it. The voiceprint never leaves your computer. [Guide](docs/speakers.md)
+
+## Why Fono
+
+- **Light.** One native program and a 24 MB download (about 60 MB with GPU support through Vulkan), with no browser engine, Python or Node inside. On Linux it links four system libraries from glibc and libgcc. Your memory and processor stay free for your work, and the local language model is loaded once and shared by cleanup and the assistant.
+- **Private by default.** With the default setup, audio and text never leave your computer. No telemetry, no account. [What leaves, when, and to whom](docs/privacy.md).
+- **Any cloud you like, part by part.** Switch only speech-to-text, or only the voice, to any of a dozen providers with one command, using your own key.
+- **Linux first.** Used every day on Linux, on GNOME, KDE Plasma, sway, Hyprland, COSMIC and X11. The macOS and Windows builds are newer.
+- **Measured, not guessed.** Setup's choice of speech model rests on more than 900 benchmark runs on real machines. The [629 that use the current method](https://fono.page/calibration/) are published.
+- **It serves your network.** One Fono can be the voice of Home Assistant over Wyoming, the model behind your editor, Open WebUI or LangChain through an OpenAI- and Ollama-compatible API, and the speech server for other Fono computers, which find it over mDNS.
+- **Open source.** GPL-3.0, developed in the open.
+
+## How it compares
+
+|  | Fono | Wispr Flow | Superwhisper | OpenWhispr | Handy |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Free and open source | ✓ | – | – | ✓ | ✓ |
+| Works offline | ✓ | – | ✓ | ✓ | ✓ |
+| Linux, macOS and Windows | ✓ | Partly | Partly | ✓ | Partly |
+| Spoken answers | ✓ | – | – | Partly | – |
+| Voice for coding agents | ✓ | – | Partly | – | – |
+| Home Assistant voice | ✓ | – | – | – | – |
+| Download size | **24 MB** | 318 MB | 44 MB | 464 MB | 33 MB |
+
+<sub>Partly means with limits. Sizes are Linux downloads; Wispr Flow has no Linux version, so its macOS download is shown. Fono on macOS needs Apple silicon. Checked December 2026 against each project's own site. The <a href="https://fono.page/compare/">full comparison</a> adds Talon, more features and a source for every cell.</sub>
 
 ## Providers
 
-Local by default; every stage can be swapped to a cloud provider independently.
-Full matrix with models and config keys: [docs/providers.md](docs/providers.md).
+Local by default, and each part can switch to a cloud provider on its own. Models and config keys for every provider: [docs/providers.md](docs/providers.md).
 
-| Stage | Local (default) | Cloud |
-|-------|-----------------|-------|
+| Part | On your computer | Cloud |
+|------|------------------|-------|
 | Speech-to-text | Whisper (bundled) | Groq · OpenAI · Gemini · Deepgram · Cartesia · AssemblyAI · Speechmatics · ElevenLabs |
-| Polish | llama.cpp (bundled)\* · Ollama | Cerebras · Groq · OpenAI · Anthropic · Gemini · OpenRouter |
+| Cleanup | llama.cpp (bundled)\* · Ollama | Cerebras · Groq · OpenAI · Anthropic · Gemini · OpenRouter |
 | Assistant | llama.cpp (bundled)\* · Ollama | OpenAI · Groq · Anthropic · Cerebras · Gemini · OpenRouter |
-| Realtime assistant | — | Gemini Live (hands-free, back-and-forth conversation) |
-| Text-to-speech | Kokoro (En) · Piper (International) · Supertonic (31 languages, opt-in) | OpenAI · Groq · Gemini · OpenRouter · Cartesia · Deepgram · ElevenLabs |
+| Live conversation | — | Gemini Live, hands-free back-and-forth |
+| Text-to-speech | Supertonic (31 languages, default) · Kokoro (English) · Piper (38 languages) | OpenAI · Groq · Gemini · OpenRouter · Cartesia · Deepgram · ElevenLabs |
 
-<sub>\* Polish and the assistant share a single llama.cpp instance — the local model is loaded once, not twice.</sub>
+<sub>\* Cleanup and the assistant share one llama.cpp instance, so the local model is loaded once, not twice.</sub>
 
-Switching is one command or web config save. No restart necessary, the daemon hot-reloads:
+Switching is one command, or one save on the settings page. Fono picks up the change without a restart:
 
 ```sh
-fono use cloud groq           # one key covers STT + polish + assistant + TTS
-fono use stt deepgram         # change a single stage
+fono use cloud groq           # one key covers speech-to-text, cleanup, assistant and voice
+fono use stt deepgram         # change a single part
 fono use tts cartesia
 fono use local                # back to fully local
 
 fono keys add GROQ_API_KEY    # keys live in ~/.config/fono/secrets.toml
-fono keys check               # reachability probe per stored key
+fono keys check               # test every stored key
 ```
 
-## One box for the whole house
+## Run it as a server
 
-Fono doesn't need a desktop. `sudo fono install --server` sets up a hardened systemd service on a headless box, and that one machine becomes the voice backend for everything else: Home Assistant discovers it over mDNS as a Wyoming speech-to-text, text-to-speech, and wake-word provider; editors, Open WebUI, `llm`, and LangChain talk to its OpenAI- and Ollama-compatible API on port 11434; and other Fono desktops on the LAN route their dictation through it. Audio stays on your network. There's a Docker container too — see [docs/home-assistant.md](docs/home-assistant.md).
+Fono doesn't need a desktop. `sudo fono install --server` sets up a hardened systemd service on a headless machine, and that machine becomes the voice of your house:
+
+- Home Assistant finds it over mDNS as a Wyoming speech-to-text, text-to-speech and wake word provider.
+- Editors, Open WebUI, `llm` and LangChain use its OpenAI- and Ollama-compatible API on port 11434.
+- Other Fono computers on your network send their dictation through it.
+
+Audio stays on your network. A Docker image runs the same server for Home Assistant Container and Core installs; see [docs/home-assistant.md](docs/home-assistant.md).
 
 ## Settings in your browser
 
-Pick **Settings…** in the tray and every option opens as a searchable page in your browser. Saves apply instantly, no restart. It's a local page served by the daemon itself — loopback-only, off until you open it, and API keys are write-only: the page can set them but never read them back. Curious? [Click around the demo](https://fono.page/setup-demo/).
-
-## Privacy
-
-Local-first, by design. With the default setup, audio and text never leave your machine. Cloud providers are strictly opt-in, per stage. The full data-flow map — what leaves, when, and to whom — is in [docs/privacy.md](docs/privacy.md).
+Pick **Settings…** in the tray and every option opens as a searchable page in your browser. Changes apply when you save, with no restart. The page is served by Fono itself, only to your own computer, and API keys are write-only: the page can set them but never read them back. [Try the demo](https://fono.page/setup-demo/).
 
 ## Other ways to install
 
-- **Distro packages.** `.deb`, `.pkg.tar.zst`, and `.txz` files are built by CI and attached to each [release](https://github.com/bogdanr/fono/releases/latest). They are not regularly tested — file an issue if one misbehaves.
-- **macOS (Apple Silicon, experimental).** Each release attaches a Metal-accelerated `fono-vX.Y.Z-aarch64-apple-darwin` binary. Download it, `chmod +x`, and run `fono install` — it sets up start-at-login and walks you through the one-time permission grants. It's only been tested on a headless remote Mac so far, not eyeballed on a real display yet — if you try it, an issue report (good or bad) is genuinely useful. Details in [docs/build-macos.md](docs/build-macos.md).
-- **Windows (experimental).** Each release attaches a `fono-vX.Y.Z-x86_64.exe`. Download it and run `fono install` — it copies the app into your user folder and starts it at login, no administrator prompt. One download uses your GPU when a driver is present and falls back to the processor otherwise. This is an early port, built and exercised remotely rather than daily-driven, so expect rough edges — if you try it, an issue report (good or bad) is genuinely useful. Details in [docs/build-windows.md](docs/build-windows.md).
+- **Distro packages.** `.deb`, `.pkg.tar.zst` and `.txz` files are built by CI and attached to each [release](https://github.com/bogdanr/fono/releases/latest). They aren't tested regularly; please open an issue if one misbehaves.
+- **macOS (Apple silicon, experimental).** Each release has a Metal-accelerated `fono-vX.Y.Z-aarch64-apple-darwin` binary. Download it, `chmod +x` it and run `fono install`, which sets up start at login and walks you through the one-time permission grants. It has been tested on a headless remote Mac but not yet on a physical display, so a report from a real Mac, good or bad, helps. Details in [docs/build-macos.md](docs/build-macos.md).
+- **Windows (experimental).** Each release has a `fono-vX.Y.Z-x86_64.exe`. Download it and run `fono install`, which copies Fono into your user folder and starts it at login, with no administrator prompt. It uses your GPU when a driver is present and the processor otherwise. It's an early port, built and tested remotely rather than used daily, so expect rough edges and please report what you find. Details in [docs/build-windows.md](docs/build-windows.md).
 
 ## Documentation
 
-- [Documentation index](docs/README.md) — the full map
-- [Install](docs/install.md) — one-liner, manual install, server mode, updating
-- [Quickstart](docs/quickstart.md) — first dictation, common follow-ups
-- [Configuration](docs/configuration.md) — every key in `config.toml`
-- [Provider matrix](docs/providers.md) — STT, polish, assistant, and TTS endpoints
-- [Coding agents](docs/coding-agents.md) — voice loop for Claude Code, Cursor, Forge, and other MCP agents
-- [Privacy](docs/privacy.md) — exactly what leaves your machine, and when
-- [Speaker verification](docs/speakers.md) — on-device "who is speaking" tagging
-- [Network speakers](docs/network-speakers.md) — speak through a Google Nest Hub, Cast speaker, UPnP device or ESPHome satellite
-- [Home Assistant](docs/home-assistant.md) — run the Docker container as a Wyoming STT/TTS server
-- [Live dictation](docs/interactive.md) — streaming overlay, latency budget
-- [Troubleshooting](docs/troubleshooting.md) — symptom-first recipes
+- [Documentation index](docs/README.md): the full map
+- [Install](docs/install.md): the one-liner, manual install, server mode, updating
+- [Quickstart](docs/quickstart.md): your first dictation and the commands you'll reach for next
+- [Configuration](docs/configuration.md): every key in `config.toml`
+- [Providers](docs/providers.md): speech-to-text, cleanup, assistant and text-to-speech providers
+- [Coding agents](docs/coding-agents.md): voice tools for Claude Code, Codex, OpenCode, Cursor and others, and handing them work
+- [Home Assistant](docs/home-assistant.md): the Home Assistant app, or the Docker image as a Wyoming server
+- [Network speakers](docs/network-speakers.md): speak through a Nest Hub, Cast speaker, UPnP device or ESPHome satellite
+- [Voice ID](docs/speakers.md): on-device speaker recognition
+- [Privacy](docs/privacy.md): exactly what leaves your computer, and when
+- [Live dictation](docs/interactive.md): words on screen while you speak
+- [Troubleshooting](docs/troubleshooting.md): recipes by symptom, and `fono doctor`
 
 ## Status
 
-Linux-first; used daily by the maintainer. macOS support is new and has not yet run on a real display — see [Other ways to install](#other-ways-to-install). Rough edges exist — issues and patches are welcome. See the [roadmap](ROADMAP.md) for what's next.
+Linux first, and used daily by the maintainer. The macOS and Windows builds are experimental (see [above](#other-ways-to-install)). There are rough edges; issues and patches are welcome. The [roadmap](ROADMAP.md) shows what's next.
 
 ## Contributing
 
-Pull requests welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow (DCO sign-off required).
+Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow; commits need a DCO sign-off.
 
 ## License
 

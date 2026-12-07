@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The assistant can hand work to coding agents.** Ask for something that
+  needs this computer, such as "turn the volume up to 100%" or "ask OpenCode
+  why the tests fail", and the assistant hands the job to a coding agent and
+  says it is on it. While the job runs, the tray icon is a gear instead of a
+  dot. When the agent is done, Fono says its one-sentence result as soon as
+  nothing else is speaking or recording, or shows it as a notification when it
+  cannot be said. The conversation history lists the commands the agent ran
+  and the files it read, what failed or was refused, and how to open the
+  agent's session to see everything. "What did it find?" reads the report back, and a
+  follow-up continues the same agent session. This
+  works with OpenCode, Goose and Gemini CLI, with Claude Code and Codex
+  through their ACP adapters, and with any command that speaks ACP, such as an
+  agent on another machine reached over `ssh`. See `docs/coding-agents.md`.
+- **Installed agents are on with no setup.** The first agent on is the
+  default; say an agent's name to choose another. Switch one off in the tray
+  (Coding agents → an agent → Assistant can hand it work), on the settings
+  page, with `fono agent off <name>`, or with `enabled = false` under
+  `[[delegate]]`. `fono agent test` checks an agent and names the step that
+  failed; `fono doctor` and `fono agent list` show each agent as on, default,
+  off, or not installed with the command that installs it.
+- **Each voice has its own permissions.** On the Speakers page, every enrolled
+  voice has Tools and Agents ticks for turns that the wake word or a satellite
+  started. The assistant key is never limited.
+
+### Changed
+
+- **Fono says no to every permission request an agent sends,** because nobody
+  is at a screen to answer it. The report says what was refused; what an agent
+  may do on its own is set in the agent itself.
+- **Unrecognised voices may use tools, as before, but may not hand work to
+  agents.** With voice ID off, every voice is unrecognised, so the wake word
+  cannot start an agent job until you enroll your voice or allow any voice.
+- **The settings page has a new look** that matches fono.page: the same type,
+  colours and line icons, one container per section, and light or dark
+  following the system unless you pick one. It carries its own font, Fono Sans
+  (a renamed subset of Mona Sans, OFL-1.1).
+- **Coding agents are checked by themselves** when you open their section on
+  the settings page and when you switch one on. A tick or cross beside each
+  agent replaces the Test buttons; hover it for the details.
+
 ## [0.22.0] — 2026-12-06
 
 ### Added
