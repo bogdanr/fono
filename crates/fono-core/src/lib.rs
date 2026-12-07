@@ -74,7 +74,7 @@ pub use provider_catalog::{
 };
 pub use screen_capture::{CaptureError, CaptureMode, CaptureSource, CapturedImage, GrabberProbe};
 pub use secrets::Secrets;
-pub use speakers::{Calibration, SpeakerStore, SpeakerView, Utterance};
+pub use speakers::{Access, Calibration, SpeakerStore, SpeakerView, Utterance};
 
 #[cfg(feature = "budget")]
 pub use budget::{BudgetController, BudgetVerdict, PerSecondCostUMicros, PriceTable, QualityFloor};

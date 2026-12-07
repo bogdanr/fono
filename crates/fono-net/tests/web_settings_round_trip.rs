@@ -108,6 +108,13 @@ fn stub_hooks() -> WebSettingsHooks {
         delete_api_key: Arc::new(|_| Ok(())),
         list_speakers: Arc::new(|| Ok(serde_json::json!({ "speakers": [] }))),
         rename_speaker: Arc::new(|_, _| Ok(())),
+        set_speaker_access: Arc::new(|id, _, _| {
+            if id == 404 {
+                Err("no speaker with id 404".to_string())
+            } else {
+                Ok(())
+            }
+        }),
         delete_speaker: Arc::new(|_| Ok(())),
         enroll_speaker: Arc::new(|_| {
             Box::pin(async { Err("enrollment disabled in test".to_string()) })
@@ -127,6 +134,20 @@ fn stub_hooks() -> WebSettingsHooks {
         edit_shortcut,
         probe_llm: Arc::new(|_spec| {
             Box::pin(async { Err("no LLM server reachable in test".to_string()) })
+        }),
+        list_agents: Arc::new(|| {
+            Ok(serde_json::json!({
+                "known": [{"name": "opencode", "label": "OpenCode", "command": ["opencode", "acp"],
+                           "installed": true, "install": ""}],
+                "jobs": [],
+            }))
+        }),
+        test_agent: Arc::new(|body| {
+            Box::pin(async move {
+                let name = body["name"].as_str().unwrap_or_default().to_owned();
+                let command = body["entry"]["command"].clone();
+                Ok(serde_json::json!({ "steps": [format!("{name} {command}")], "failed": null }))
+            })
         }),
         list_dictation,
         list_threads,
@@ -733,5 +754,59 @@ async fn oauth_callback_checks_state_and_renders_a_page() {
     assert_eq!(r.status(), 400);
     assert!(r.text().await.unwrap().contains("nothing changed"));
 
+    handle.shutdown().await;
+}
+
+/// What an enrolled voice may do is changed with the same `PATCH` as its
+/// name, and either half can be sent alone.
+#[tokio::test]
+async fn a_voice_can_be_allowed_or_barred_by_voice() {
+    let handle = start(true).await;
+    let base = format!("http://{}", handle.local_addr());
+    let client = reqwest::Client::new();
+    let patch = |id: i64, body: serde_json::Value| {
+        client
+            .patch(format!("{base}/api/speakers/{id}"))
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+    };
+    assert_eq!(patch(1, serde_json::json!({ "agents": false })).await.unwrap().status(), 200);
+    assert_eq!(patch(1, serde_json::json!({ "tools": true })).await.unwrap().status(), 200);
+    assert_eq!(
+        patch(1, serde_json::json!({ "name": "Ada", "agents": true })).await.unwrap().status(),
+        200
+    );
+    // Nothing to change is the caller's mistake.
+    assert_eq!(patch(1, serde_json::json!({ "agents": "yes" })).await.unwrap().status(), 400);
+    // The store's refusal reaches the page.
+    assert_eq!(patch(404, serde_json::json!({ "tools": false })).await.unwrap().status(), 422);
+    handle.shutdown().await;
+}
+
+/// The agents page lists what can be handed work, and its Test button sends
+/// the settings as they stand on the page.
+#[tokio::test]
+async fn agents_are_listed_and_tested_with_unsaved_settings() {
+    let handle = start(true).await;
+    let base = format!("http://{}", handle.local_addr());
+    let client = reqwest::Client::new();
+    let r = client.get(format!("{base}/api/agents")).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let body: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(body["known"][0]["name"], "opencode");
+    let r = client
+        .post(format!("{base}/api/agents/test"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({ "name": "box", "entry": { "command": ["ssh", "box"] } })
+                .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let body: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(body["steps"][0], "box [\"ssh\",\"box\"]");
     handle.shutdown().await;
 }

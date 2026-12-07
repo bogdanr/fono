@@ -47,6 +47,7 @@ field-level rustdoc comments. The user-facing sections are:
 | `[[context_rules]]` | Per-app prompt/behaviour overrides | this file |
 | `[wakeword]` | Always-on "hey fono" wake-word activation | below |
 | `[speaker]` | On-device "who is speaking" voice verification | [speakers.md](speakers.md) |
+| `[[delegate]]` | Coding agents the assistant may hand work to (ACP) | [coding-agents.md](coding-agents.md#handing-work-to-an-agent), below |
 
 ## Common knobs by example
 
@@ -393,12 +394,47 @@ threshold = "auto"          # "auto" resolves from the shipped impostor cohort
                             # strict, fixed operating point
 min_speech_secs = 3.0       # speech gathered (wake phrase + command) before a
                             # decision; short commands accumulate until met
+anyone_tools = true         # a voice Fono does not recognise may use tools when
+                            # the wake word or a satellite opened the microphone
+anyone_agents = false       # … and may hand work to coding agents
 ```
+
+What each enrolled voice may do is set per voice on the Speakers page (the
+**Tools** and **Agents** ticks). The assistant key is never limited by any of
+this; see [speakers.md](speakers.md#what-a-voice-may-do).
 
 > Speaker verification is **identification plus a convenience gate, not
 > authentication** — voiceprints can be defeated by cloning or replay, so
 > never gate a fail-deadly action on the voice channel alone. Voiceprints
 > live in `speakers.sqlite` (mode `0600`) and never leave the machine.
+
+### Coding agents (`[[delegate]]`)
+
+Every known agent that is installed (OpenCode, Goose, Gemini CLI, and Claude
+Code or Codex with their adapters) may be handed work with no entry here. An
+entry sets where an agent works, switches one off, or adds an agent of your
+own. The first agent on — entries in order, then known agents — is the one
+used when a request names none. See
+[coding-agents.md](coding-agents.md#handing-work-to-an-agent);
+`fono agent on|off` and the **Coding agents** settings page write this for you.
+
+```toml
+[[delegate]]
+name = "opencode"           # first, so the default
+workdir = "~/Work"          # where its jobs start; "" = your home directory
+
+[[delegate]]
+name = "goose"
+enabled = false             # switched off
+
+[[delegate]]
+name = "box"                # any other name brings its own command
+command = ["ssh", "-o", "BatchMode=yes", "box", "/home/me/.opencode/bin/opencode", "acp"]
+workdir = "/home/me/Work"   # an absolute path on the machine the agent runs on
+label = "OpenCode on the box"
+```
+
+An agent process with no job is stopped after 10 minutes.
 
 ### Voice-controlled devices (`[assistant.tools]`)
 

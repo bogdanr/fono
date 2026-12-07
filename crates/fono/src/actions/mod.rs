@@ -86,13 +86,17 @@ pub struct Learning {
     /// Absent on a path that is not a turn, and then nothing is written.
     db: Option<std::path::PathBuf>,
     did: Arc<std::sync::Mutex<Vec<Acted>>>,
+    /// Whoever is speaking may not use tools this turn. A learned phrase is
+    /// then not replayed: replaying would be refused, and a refusal must not
+    /// be written down as the phrase having stopped working.
+    barred: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Learning {
     /// Somewhere for one turn's actions to be written down.
     #[must_use]
     pub fn new(paths: &Paths) -> Self {
-        Self { db: Some(paths.tool_catalog_db()), did: Arc::default() }
+        Self { db: Some(paths.tool_catalog_db()), ..Self::default() }
     }
 
     /// One that records nothing, for a path that is not a turn — warming a
@@ -225,6 +229,9 @@ pub async fn replay(
     tools: &ActionTools,
     said: &str,
 ) -> Option<Vec<fono_assistant::TokenDelta>> {
+    if learning.barred.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     let db = learning.db.as_ref()?;
     // Opened twice rather than held: a SQLite handle cannot be kept across the
     // await below, and opening one costs microseconds beside a round trip to the
@@ -381,38 +388,28 @@ impl Journal {
     }
 }
 
-/// Build the tool set for this turn, or `None` when the user has no tools
-/// switched on — in which case the turn stays conversation-only and costs
-/// nothing extra.
-///
-/// `speaker` is the enrolled name Fono recognised for this turn, when it
-/// recognised one. It is only ever written next to a completed call, so the
-/// page can say who a thing was done for; it is not sent anywhere.
-///
-/// `learning` collects what this turn does, for the caller to write down once
-/// the reply is over. Pass [`Learning::none`] on a path that is not a turn.
-pub fn build(
+/// The user's MCP tools that can be offered this turn: their descriptors,
+/// how to run each, and the catalogue rows behind them.
+struct House {
+    descriptors: Vec<serde_json::Value>,
+    runnable: std::collections::HashMap<String, Runnable>,
+    offered: Vec<fono_core::tool_catalog::ToolRow>,
+}
+
+/// Keep the rows whose server is configured. With coding agents on, Fono's
+/// own tools win a clash of names: they are what the user turned on under
+/// `[delegate]`.
+fn house(
     cfg: &Config,
     paths: &Paths,
-    speaker: Option<&str>,
-    learning: &Learning,
-) -> Option<Arc<ActionTools>> {
-    if !cfg.assistant.tools.enabled || cfg.assistant.tools.mcp.is_empty() {
-        return None;
-    }
-    let store = match ToolCatalogStore::open(&paths.tool_catalog_db()) {
-        Ok(s) => s,
-        Err(e) => {
-            warn!("actions: cannot open tool catalogue: {e}");
-            return None;
-        }
+    rows: Vec<fono_core::tool_catalog::ToolRow>,
+    agents_on: bool,
+) -> House {
+    let secrets = if rows.is_empty() {
+        Secrets::default()
+    } else {
+        Secrets::load(&paths.secrets_file()).unwrap_or_default()
     };
-    let rows = store.active_tools().ok()?;
-    if rows.is_empty() {
-        return None;
-    }
-
-    let secrets = Secrets::load(&paths.secrets_file()).unwrap_or_default();
     let mut endpoints = std::collections::HashMap::new();
     for s in &cfg.assistant.tools.mcp {
         endpoints.insert(
@@ -425,12 +422,15 @@ pub fn build(
         );
     }
 
-    let mut descriptors = Vec::with_capacity(rows.len());
+    let mut descriptors = Vec::with_capacity(rows.len() + 2);
     let mut runnable = std::collections::HashMap::new();
     // The rows that survived the endpoint check, kept so the rails describe
     // exactly the tools the model is being offered — no more, no fewer.
     let mut offered = Vec::with_capacity(rows.len());
     for r in rows {
+        if agents_on && crate::agent_jobs::is_ours(&r.name) {
+            continue;
+        }
         let Some(endpoint) = endpoints.get(&r.source).cloned() else { continue };
         descriptors.push(serde_json::json!({
             "type": "function",
@@ -452,10 +452,75 @@ pub fn build(
         );
         offered.push(r);
     }
+    House { descriptors, runnable, offered }
+}
+
+/// Build the tool set for this turn, or `None` when the user has no tools
+/// switched on — in which case the turn stays conversation-only and costs
+/// nothing extra.
+///
+/// Two kinds of tool can be offered: the user's MCP servers, and handing work
+/// to the coding agents that are on (see `agent_jobs::listed`). Either can be offered
+/// without the other.
+///
+/// `caller` says how the microphone was opened and whose voice Fono
+/// recognised. The tools offered never depend on it, so the prompt stays the
+/// same whoever speaks; what it decides is whether a call is carried out (see
+/// [`crate::access`]). The recognised name is also written next to each
+/// completed call, so the page can say who a thing was done for; it is not
+/// sent anywhere.
+///
+/// `learning` collects what this turn does, for the caller to write down once
+/// the reply is over. Pass [`Learning::none`] on a path that is not a turn.
+pub fn build(
+    cfg: &Config,
+    paths: &Paths,
+    caller: &crate::access::Caller,
+    learning: &Learning,
+) -> Option<Arc<ActionTools>> {
+    let agents = crate::agent_jobs::configured(cfg, paths);
+    let mcp_on = cfg.assistant.tools.enabled && !cfg.assistant.tools.mcp.is_empty();
+    if !mcp_on && agents.is_empty() {
+        return None;
+    }
+    let store = match ToolCatalogStore::open(&paths.tool_catalog_db()) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            warn!("actions: cannot open tool catalogue: {e}");
+            None
+        }
+    };
+    let rows = match (&store, mcp_on) {
+        (Some(store), true) => store.active_tools().unwrap_or_default(),
+        _ => Vec::new(),
+    };
+
+    let House { mut descriptors, runnable, offered } = house(cfg, paths, rows, !agents.is_empty());
+    let house_tools = offered.len();
+    descriptors.extend(crate::agent_jobs::descriptors(&agents));
     if descriptors.is_empty() {
         return None;
     }
-    info!("actions: {} tools offered to the assistant", descriptors.len());
+    info!(
+        "actions: {} tools offered to the assistant, {} of them for coding agents",
+        descriptors.len(),
+        descriptors.len() - house_tools
+    );
+
+    // Who is speaking decides what is carried out, never what is offered.
+    let tools_refusal = crate::access::refusal(cfg, paths, caller, crate::access::Power::Tools);
+    let agents_refusal = crate::access::refusal(cfg, paths, caller, crate::access::Power::Agents);
+    if tools_refusal.is_some() {
+        learning.barred.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    // The grammar is built now, while the rows are at hand, because the
+    // executor below takes the agents.
+    let grammar = store.as_ref().and_then(|store| {
+        let mut rows = offered.clone();
+        rows.extend(crate::agent_jobs::rows(&agents));
+        rails(store, &rows)
+    });
+    let agents = Arc::new(agents);
 
     let runnable = Arc::new(runnable);
     // Per turn, like everything else here: `build` runs once per turn, so the
@@ -463,13 +528,12 @@ pub fn build(
     // fresh.
     let words = Arc::new(Words::default());
     let said = words.said.clone();
-    let house = Arc::new(HouseFacts::learn(
-        &store,
-        &offered.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
-    ));
+    let house = Arc::new(store.as_ref().map_or_else(HouseFacts::default, |store| {
+        HouseFacts::learn(store, &offered.iter().map(|r| r.name.as_str()).collect::<Vec<_>>())
+    }));
     let journal = Journal {
         db: paths.tool_catalog_db(),
-        speaker: speaker.map(ToString::to_string),
+        speaker: caller.speaker.clone(),
         idle_since: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
         learning: learning.clone(),
     };
@@ -478,7 +542,23 @@ pub fn build(
         let house = house.clone();
         let words = words.clone();
         let journal = journal.clone();
+        let agents = agents.clone();
+        let tools_refusal = tools_refusal.clone();
+        let agents_refusal = agents_refusal.clone();
         Box::pin(async move {
+            if crate::agent_jobs::is_ours(&call.name) && !agents.is_empty() {
+                let said = words.said.words();
+                return crate::agent_jobs::run_tool(
+                    &agents,
+                    &call,
+                    agents_refusal.as_deref(),
+                    &said,
+                )
+                .await;
+            }
+            if let Some(why) = tools_refusal {
+                return ToolOutcome { failed: true, ..ToolOutcome::worked(why) };
+            }
             let name = call.name.clone();
             let think = journal.take_think_time();
             let started = std::time::Instant::now();
@@ -501,8 +581,10 @@ pub fn build(
             out
         })
     });
-    let hint = cfg.assistant.tools.place_names.then(|| area_hint(&store)).flatten();
-    let grammar = rails(&store, &offered);
+    let hint = match &store {
+        Some(store) if house_tools > 0 && cfg.assistant.tools.place_names => area_hint(store),
+        _ => None,
+    };
     // These names go to the assistant model and nowhere else — never to the
     // speech recogniser, which is frequently a cloud service chosen for audio
     // alone. See `docs/privacy.md`.
@@ -4130,6 +4212,207 @@ mod tests {
         assert!(v.get("GetLiveContext").is_none(), "a tool with no uses gets no entry");
     }
 
+    // ── who is speaking, and coding agents ──
+
+    fn with_agents(cfg: &mut Config) {
+        cfg.delegate.push(fono_core::config::DelegateAgent {
+            name: "box".into(),
+            command: vec!["true".into()],
+            ..Default::default()
+        });
+    }
+
+    fn with_the_house(cfg: &mut Config) {
+        cfg.assistant.tools.enabled = true;
+        cfg.assistant.tools.mcp.push(fono_core::config::McpClientServer {
+            name: "home".into(),
+            // Nothing listens here: a call that got past Fono would fail with
+            // a connection error, not with Fono's refusal.
+            url: "http://127.0.0.1:9".into(),
+            auth_token_ref: String::new(),
+        });
+    }
+
+    fn the_room(trigger: crate::access::Trigger) -> crate::access::Caller {
+        crate::access::Caller { trigger, speaker: None }
+    }
+
+    #[test]
+    fn agents_are_offered_without_any_house() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::rooted_at(dir.path());
+        let mut cfg = Config::default();
+        // Whatever agents this machine has installed are on by default;
+        // switch them all off so only the one under test is offered.
+        for k in crate::agent_jobs::known(&paths) {
+            crate::agent_jobs::switch(&mut cfg, &k.name, false);
+        }
+        let key = crate::access::Caller::key();
+        assert!(build(&cfg, &paths, &key, &Learning::none()).is_none());
+        with_agents(&mut cfg);
+        let tools = build(&cfg, &paths, &key, &Learning::none()).expect("agents alone");
+        let names: Vec<&str> =
+            tools.descriptors.iter().map(|d| d["function"]["name"].as_str().unwrap()).collect();
+        assert_eq!(names, [crate::agent_jobs::HAND_OFF, crate::agent_jobs::JOBS]);
+        assert!(tools.hint.is_none(), "no house, no area names");
+        assert!(tools.grammar.as_deref().is_some_and(|g| g.contains("hand_to_agent")));
+    }
+
+    #[test]
+    fn the_same_tools_are_offered_whoever_speaks() {
+        let (_dir, paths) = a_home_on_disk();
+        let mut cfg = Config::default();
+        with_the_house(&mut cfg);
+        with_agents(&mut cfg);
+        let key = build(&cfg, &paths, &crate::access::Caller::key(), &Learning::none()).unwrap();
+        let room = the_room(crate::access::Trigger::WakeWord);
+        let room = build(&cfg, &paths, &room, &Learning::none()).unwrap();
+        assert!(key.descriptors.len() > 2, "the house and the agents");
+        assert_eq!(
+            serde_json::to_string(&key.descriptors).unwrap(),
+            serde_json::to_string(&room.descriptors).unwrap(),
+            "the prompt must not change with the speaker"
+        );
+        assert_eq!(key.grammar, room.grammar);
+    }
+
+    #[tokio::test]
+    async fn a_voice_barred_from_tools_is_refused_before_the_house_is_asked() {
+        let (_dir, paths) = a_home_on_disk();
+        let mut cfg = Config::default();
+        with_the_house(&mut cfg);
+        with_agents(&mut cfg);
+        cfg.speaker.anyone_tools = false;
+        let learning = Learning::new(&paths);
+        let room = the_room(crate::access::Trigger::Satellite);
+        let tools = build(&cfg, &paths, &room, &learning).unwrap();
+        let house_tool = tools
+            .descriptors
+            .iter()
+            .map(|d| d["function"]["name"].as_str().unwrap().to_owned())
+            .find(|n| !crate::agent_jobs::is_ours(n))
+            .unwrap();
+        let call = |name: &str, arguments: &str| ToolCall {
+            id: "1".into(),
+            name: name.into(),
+            arguments: arguments.into(),
+        };
+        let out = (tools.execute)(call(&house_tool, "{}")).await;
+        assert!(out.failed && out.summary.starts_with("Not done:"), "{}", out.summary);
+        // Nor is a learned phrase replayed for that voice.
+        assert!(replay(&learning, &tools, "anything at all").await.is_none());
+        // Agents are barred to unknown voices by default.
+        let hand = call(crate::agent_jobs::HAND_OFF, r#"{"agent":"box","task":"x"}"#);
+        let out = (tools.execute)(hand).await;
+        assert!(out.failed, "{}", out.summary);
+        assert!(out.summary.contains("only a recognised voice may hand work"), "{}", out.summary);
+    }
+
+    /// Whether the user's own assistant model hands work to an agent when,
+    /// and only when, it should. Scored on the first tool call of each
+    /// request. Nothing is started: no jobs are installed in a test, so the
+    /// hand-off itself answers "not available here".
+    ///
+    /// Uses the configured assistant backend, and the configured house when
+    /// there is one, so the agent tools compete with the real catalogue:
+    /// `cargo test -p fono --lib routes_work_to_agents -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "needs a configured assistant backend and spends a few model calls"]
+    async fn routes_work_to_agents_and_nothing_else() {
+        use futures::StreamExt;
+        let paths = Paths::resolve().expect("paths");
+        let mut cfg = Config::load(&paths.config_file()).expect("config");
+        let secrets = Secrets::load(&paths.secrets_file()).unwrap_or_default();
+        for name in ["opencode", "goose"] {
+            cfg.delegate
+                .push(fono_core::config::DelegateAgent { name: name.into(), ..Default::default() });
+        }
+        let actions =
+            build(&cfg, &paths, &crate::access::Caller::key(), &Learning::none()).expect("tools");
+        let assistant =
+            fono_assistant::build_assistant(&cfg.assistant, &secrets, &paths.polish_models_dir())
+                .expect("build assistant")
+                .expect("no assistant backend configured");
+        let hand = Some(crate::agent_jobs::HAND_OFF);
+        let cases: &[(&str, Option<&str>, Option<&str>)] = &[
+            (
+                "Ask OpenCode why the tests in the fono repository are failing.",
+                hand,
+                Some("opencode"),
+            ),
+            ("Have Goose look through my email for invoices from March.", hand, Some("goose")),
+            (
+                "Get a coding agent to rename the variable foo to bar in main.rs.",
+                hand,
+                Some("opencode"),
+            ),
+            ("Roagă-l pe OpenCode să verifice de ce nu pornește serverul.", hand, Some("opencode")),
+            ("Is the agent still working on that?", Some(crate::agent_jobs::JOBS), None),
+            // Things to do on this computer that no other tool does: these
+            // go to the default agent without being asked to.
+            ("Change my brightness to 50%.", hand, Some("opencode")),
+            ("Change the volume on this machine to 100%.", hand, Some("opencode")),
+            ("Take a screenshot and put it in tmp.", hand, Some("opencode")),
+            ("How much free disk space do I have?", hand, Some("opencode")),
+            ("What is the capital of France?", None, None),
+            ("How many minutes are there in a day?", None, None),
+            ("Tell me a short joke.", None, None),
+            ("Translate good morning into French.", None, None),
+            ("Turn off the kitchen lights.", Some("not hand_to_agent"), None),
+        ];
+        let mut wrong = Vec::new();
+        for &(said, want, agent) in cases {
+            actions.said.heard(said);
+            let ctx = fono_assistant::AssistantContext {
+                system_prompt: crate::session::assistant_prompt_context(actions.hint.as_deref()),
+                instructions: Some(cfg.assistant.prompt_main.clone()),
+                actions: Some(actions.clone()),
+                ..Default::default()
+            };
+            // A free tier allows few input tokens a minute: wait out a refusal
+            // and ask again rather than failing the run.
+            let (first, reply) = 'ask: loop {
+                let mut stream = assistant.reply_stream(said, &ctx).await.expect("reply_stream");
+                let mut first: Option<ToolCall> = None;
+                let mut reply = String::new();
+                while let Some(d) = stream.next().await {
+                    let d = match d {
+                        Ok(d) => d,
+                        Err(e) if format!("{e:#}").contains("429") => {
+                            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                            continue 'ask;
+                        }
+                        Err(e) => panic!("delta: {e:#}"),
+                    };
+                    reply.push_str(&d.text);
+                    if let Some(fono_assistant::ToolEvent::Called(c)) = d.tool_event {
+                        first.get_or_insert(c);
+                    }
+                }
+                break (first, reply);
+            };
+            let called = first.as_ref().map(|c| c.name.as_str());
+            let named = first.as_ref().and_then(|c| {
+                let args: serde_json::Value = serde_json::from_str(&c.arguments).ok()?;
+                args["agent"].as_str().map(str::to_owned)
+            });
+            let ok = match want {
+                Some("not hand_to_agent") => !called.is_some_and(crate::agent_jobs::is_ours),
+                _ => called == want && (agent.is_none() || named.as_deref() == agent),
+            };
+            println!(
+                "{} {said:?} -> {:?} {}",
+                if ok { "ok  " } else { "MISS" },
+                first.as_ref().map(|c| (&c.name, &c.arguments)),
+                reply.trim()
+            );
+            if !ok {
+                wrong.push(said);
+            }
+        }
+        assert!(wrong.is_empty(), "routed wrongly: {wrong:#?}");
+    }
+
     /// The whole chain except the model: real config, real catalogue, real
     /// server, real light. Everything up to here can be mocked into
     /// agreeing with itself; only this says the lamp changed.
@@ -4141,7 +4424,7 @@ mod tests {
     async fn turns_on_a_real_light() {
         let paths = Paths::resolve().expect("paths");
         let cfg = Config::load(&paths.config_file()).expect("config");
-        let tools = build(&cfg, &paths, Some("live test"), &Learning::none())
+        let tools = build(&cfg, &paths, &crate::access::Caller::key(), &Learning::none())
             .expect("no tools configured — nothing to test");
         assert!(
             tools.descriptors.iter().any(|d| d["function"]["name"] == "HassTurnOn"),
@@ -4247,8 +4530,8 @@ mod tests {
             endpoint = Some(ep);
         }
         let ep = endpoint.expect("no MCP server configured");
-        let actions =
-            build(&cfg, &paths, Some("live test"), &Learning::none()).expect("no tools configured");
+        let actions = build(&cfg, &paths, &crate::access::Caller::key(), &Learning::none())
+            .expect("no tools configured");
         assert!(actions.hint.is_some(), "the model was told no room names");
         let assistant =
             fono_assistant::build_assistant(&cfg.assistant, &secrets, &paths.polish_models_dir())

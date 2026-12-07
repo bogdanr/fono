@@ -53,6 +53,16 @@ pub struct UtteranceQuality {
     pub snr_db: Option<f32>,
 }
 
+/// What one enrolled voice may do when the microphone was opened by the wake
+/// word or a satellite. A press of the assistant key is not limited by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Access {
+    /// Use the assistant's tools (Home Assistant and other MCP servers).
+    pub tools: bool,
+    /// Hand work to coding agents.
+    pub agents: bool,
+}
+
 /// Metadata view of an enrolled speaker. Never carries raw embeddings.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SpeakerView {
@@ -231,6 +241,51 @@ impl SpeakerStore {
                     "ALTER TABLE speaker_utterances ADD COLUMN {col} REAL"
                 ))?;
             }
+        }
+        // What each enrolled voice may do. On for everyone already enrolled:
+        // enrolling a voice is how the user says it belongs to them.
+        for col in ["may_tools", "may_agents"] {
+            if !self.column_exists("speakers", col)? {
+                self.conn.execute_batch(&format!(
+                    "ALTER TABLE speakers ADD COLUMN {col} INTEGER NOT NULL DEFAULT 1"
+                ))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What each enrolled speaker may do, as `(id, access)`.
+    pub fn access(&self) -> Result<Vec<(i64, Access)>> {
+        let mut stmt = self.conn.prepare("SELECT id, may_tools, may_agents FROM speakers")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, i64>(0)?, Access { tools: r.get(1)?, agents: r.get(2)? }))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// What the speaker with this (exact, trimmed) name may do, or `None`
+    /// when nobody of that name is enrolled.
+    pub fn access_of(&self, name: &str) -> Result<Option<Access>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT may_tools, may_agents FROM speakers WHERE name = ?1",
+                params![name.trim()],
+                |r| Ok(Access { tools: r.get(0)?, agents: r.get(1)? }),
+            )
+            .optional()?)
+    }
+
+    /// Change what a speaker may do. `None` leaves that half as it is.
+    pub fn set_access(&self, id: i64, tools: Option<bool>, agents: Option<bool>) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE speakers SET may_tools = COALESCE(?2, may_tools),
+                                 may_agents = COALESCE(?3, may_agents)
+             WHERE id = ?1",
+            params![id, tools, agents],
+        )?;
+        if n == 0 {
+            return Err(Error::Other(format!("no speaker with id {id}")));
         }
         Ok(())
     }
@@ -658,6 +713,42 @@ mod tests {
         db.add_speaker("Bob").unwrap();
         assert_eq!(db.speaker_count().unwrap(), 2);
         assert_eq!(db.list_speakers().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_enrolled_voice_may_do_everything_until_told_otherwise() {
+        let db = SpeakerStore::open_in_memory().unwrap();
+        let alice = db.add_speaker("Alice").unwrap();
+        let bob = db.add_speaker("Bob").unwrap();
+        let both = Access { tools: true, agents: true };
+        assert_eq!(db.access_of("Alice").unwrap(), Some(both));
+        db.set_access(bob.id, None, Some(false)).unwrap();
+        assert_eq!(db.access_of(" Bob ").unwrap(), Some(Access { tools: true, agents: false }));
+        db.set_access(bob.id, Some(false), None).unwrap();
+        let all = db.access().unwrap();
+        let of = |id| all.iter().find(|(i, _)| *i == id).map(|(_, a)| *a);
+        assert_eq!(of(alice.id), Some(both));
+        assert_eq!(of(bob.id), Some(Access { tools: false, agents: false }));
+        assert_eq!(db.access_of("Carol").unwrap(), None);
+        assert!(db.set_access(9999, Some(true), None).is_err());
+    }
+
+    #[test]
+    fn access_columns_are_added_to_an_older_database_as_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("speakers.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE speakers(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                    cal_mean REAL, cal_std REAL, cal_trials INTEGER);
+                 INSERT INTO speakers(name, created_at, updated_at) VALUES ('Old', 1, 1);",
+            )
+            .unwrap();
+        }
+        let db = SpeakerStore::open(&path).unwrap();
+        assert_eq!(db.access_of("Old").unwrap(), Some(Access { tools: true, agents: true }));
     }
 
     #[test]

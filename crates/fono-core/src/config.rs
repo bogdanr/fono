@@ -101,6 +101,19 @@ pub struct Config {
     /// default; everything runs on-device.
     #[serde(default, skip_serializing_if = "Speaker::is_default")]
     pub speaker: Speaker,
+
+    /// `[[delegate]]`: settings for the coding agents the assistant may
+    /// hand work to. Every registry agent installed on this computer is on
+    /// without an entry; an entry sets where it works, switches it off, or
+    /// adds an agent of the user's own. The first agent on, in this list and
+    /// then in registry order, is the one used when a request names none.
+    ///
+    /// An agent is a command that speaks ACP on its standard input and
+    /// output. A name from the agent registry needs no command; any other
+    /// name brings its own, which is how an agent on another machine or under
+    /// another user is set up. See `docs/coding-agents.md`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delegate: Vec<DelegateAgent>,
 }
 
 impl Default for Config {
@@ -126,6 +139,7 @@ impl Default for Config {
             network: Network::default(),
             mcp: McpServer::default(),
             speaker: Speaker::default(),
+            delegate: Vec::new(),
         }
     }
 }
@@ -432,6 +446,15 @@ pub struct Speaker {
     /// Seconds of speech accumulated (wake phrase + command) before a
     /// verification decision is made. Short commands accumulate until met.
     pub min_speech_secs: f32,
+    /// Whether a voice Fono does not recognise may use the assistant's
+    /// tools (Home Assistant and other MCP servers). Applies only where the
+    /// microphone is open to the room — the wake word and network
+    /// satellites; a press of the assistant key always may. With
+    /// verification off, no voice is recognised. Default `true`.
+    pub anyone_tools: bool,
+    /// The same for handing work to coding agents. Default `false`: only a
+    /// voice Fono recognises, or the assistant key.
+    pub anyone_agents: bool,
 }
 
 impl Default for Speaker {
@@ -441,7 +464,53 @@ impl Default for Speaker {
             model: "redimnet2-b3".into(),
             threshold: SpeakerThreshold::Auto,
             min_speech_secs: 3.0,
+            anyone_tools: true,
+            anyone_agents: false,
         }
+    }
+}
+
+/// One `[[delegate]]` entry: a coding agent the assistant may hand work to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DelegateAgent {
+    /// Letters, digits, `-` and `_`. A name from the agent registry, or any
+    /// other name with its own `command`. The assistant names agents by it.
+    pub name: String,
+    /// The command that starts the agent speaking ACP. Empty means the
+    /// registry's command for this name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
+    /// Where new jobs start. A leading `~` is this computer's home; an agent
+    /// on another machine needs an absolute path there. Empty means the home
+    /// directory.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub workdir: String,
+    /// What to call it. Empty means the registry's name for it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// `false` switches the agent off; it is then never handed work.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub enabled: bool,
+}
+
+impl Default for DelegateAgent {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            command: Vec::new(),
+            workdir: String::new(),
+            label: String::new(),
+            enabled: true,
+        }
+    }
+}
+
+impl DelegateAgent {
+    /// Nothing set but the name: the entry says no more than the registry.
+    #[must_use]
+    pub fn is_bare(&self) -> bool {
+        *self == Self { name: self.name.clone(), ..Self::default() }
     }
 }
 

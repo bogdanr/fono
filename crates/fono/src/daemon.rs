@@ -794,40 +794,21 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                 // "Coding agents" submenu follow external edits and the
                 // tray-driven changes below without a daemon restart.
                 let config_path_for_mcp = paths.config_file();
-                // Display name, and whether the agent keeps tool permission
-                // rules Fono can manage (only those get the menu's checkbox).
-                let agent_labels: std::collections::HashMap<String, (String, bool)> =
-                    crate::agents::load_all(paths)
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|a| {
-                            let rules =
-                                !a.permissions_path.is_empty() && !a.permissions_allow.is_empty();
-                            (a.name.clone(), (a.label().to_string(), rules))
-                        })
-                        .collect();
+                let paths_for_mcp = paths.clone();
                 Arc::new(move || {
+                    let jobs = crate::agent_jobs::global()
+                        .map(crate::agent_jobs::Jobs::running)
+                        .unwrap_or_default();
                     let Ok(cfg) = fono_core::Config::load(&config_path_for_mcp) else {
-                        return fono_tray::McpSnapshot { enabled: true, agents: Vec::new() };
+                        return fono_tray::McpSnapshot {
+                            enabled: true,
+                            jobs,
+                            ..fono_tray::McpSnapshot::default()
+                        };
                     };
-                    let agents = cfg
-                        .mcp
-                        .agents
-                        .iter()
-                        .map(|(name, agent)| {
-                            let voice = fono_core::config::AgentVoice::ALL
-                                .iter()
-                                .position(|v| *v == agent.voice)
-                                .and_then(|i| u8::try_from(i).ok())
-                                .unwrap_or(u8::MAX);
-                            let (label, rules) = agent_labels
-                                .get(name)
-                                .cloned()
-                                .unwrap_or_else(|| (name.clone(), false));
-                            (label, voice, rules.then_some(agent.ask_first))
-                        })
-                        .collect();
-                    fono_tray::McpSnapshot { enabled: cfg.mcp.enabled, agents }
+                    let agents =
+                        tray_agent_rows(&cfg, &paths_for_mcp).into_iter().map(|(_, r)| r).collect();
+                    fono_tray::McpSnapshot { enabled: cfg.mcp.enabled, agents, jobs }
                 }) as fono_tray::McpProvider
             },
             {
@@ -1547,6 +1528,25 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                             o.on_assistant_forget().await;
                         }
                     }
+                    TrayAction::ToggleAgentHandoff(agent_idx) => {
+                        let paths_for_rows = paths.clone();
+                        // Reloaded, so the assistant's next turn offers the
+                        // agents as they now stand.
+                        let orch = orchestrator_for_tray.as_ref();
+                        Box::pin(apply_pref_via_tray(&paths, orch, "agent hand-off", move |cfg| {
+                            let rows = tray_agent_rows(cfg, &paths_for_rows);
+                            if let Some((name, row)) = rows.get(usize::from(agent_idx)) {
+                                let on = row.handoff.unwrap_or(false);
+                                crate::agent_jobs::switch(cfg, name, !on);
+                            }
+                        }))
+                        .await;
+                    }
+                    TrayAction::StopAgentJobs => {
+                        if let Some(jobs) = crate::agent_jobs::global() {
+                            info!("tray: {}", jobs.stop().await);
+                        }
+                    }
                     TrayAction::ActivateLeftClick => {
                         // Left-click on the tray icon: surface the same
                         // contextual hint the wizard / status notification
@@ -1648,6 +1648,16 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
     // One floor for every `fono mcp serve` process: only one coding
     // agent session at a time may speak to the user or listen for them.
     let mcp_floor = Arc::new(crate::mcp_floor::Floor::default());
+    // Jobs handed to coding agents. Reports wait for the same floor, so a
+    // finished job is not read out over an agent that is talking.
+    let agent_jobs = crate::agent_jobs::Jobs::new(agent_report_announcer(
+        paths.clone(),
+        Arc::clone(&fsm),
+        Arc::clone(&mcp_floor),
+        orchestrator.clone(),
+    ));
+    crate::agent_jobs::install(agent_jobs.clone());
+    spawn_agent_tidier(agent_jobs.clone());
     let mut sigterm = TerminateSignal::install()?;
     loop {
         tokio::select! {
@@ -1700,8 +1710,154 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
         warn!("shutdown did not finish within {SHUTDOWN_GRACE:?}; exiting now");
         std::process::exit(0);
     });
+    // Agents Fono started end with it, rather than lingering as orphans.
+    agent_jobs.shutdown().await;
     let _ = std::fs::remove_file(paths.ipc_socket());
     Ok(())
+}
+
+/// The "Coding agents" tray rows, each with the name it stands for: first
+/// the agents Fono added its voice tools to, in `[mcp.agents]` order — the
+/// order [`TrayAction::SetAgentVoice`] indexes — then every other agent the
+/// assistant can hand work to.
+fn tray_agent_rows(cfg: &Config, paths: &Paths) -> Vec<(String, fono_tray::AgentRow)> {
+    use crate::agent_jobs::Standing;
+    // Display name, and whether the agent keeps tool permission rules Fono
+    // can manage (only those get the menu's checkbox).
+    let registry = crate::agents::load_all(paths).unwrap_or_default();
+    let listed = crate::agent_jobs::listed(cfg, paths);
+    let default = listed.iter().find(|l| l.standing == Standing::On).map(|l| &l.agent.name);
+    let handoff = |name: &str| {
+        listed
+            .iter()
+            .find(|l| l.agent.name == name && l.standing != Standing::Missing)
+            .map(|l| l.standing == Standing::On)
+    };
+    let mut rows: Vec<(String, fono_tray::AgentRow)> = cfg
+        .mcp
+        .agents
+        .iter()
+        .map(|(name, agent)| {
+            let voice = fono_core::config::AgentVoice::ALL
+                .iter()
+                .position(|v| *v == agent.voice)
+                .and_then(|i| u8::try_from(i).ok());
+            let entry = registry.iter().find(|a| a.name == *name);
+            let rules = entry
+                .is_some_and(|a| !a.permissions_path.is_empty() && !a.permissions_allow.is_empty());
+            let row = fono_tray::AgentRow {
+                label: entry.map_or_else(|| name.clone(), |a| a.label().to_owned()),
+                voice: Some(voice.unwrap_or(u8::MAX)),
+                ask_first: rules.then_some(agent.ask_first),
+                handoff: handoff(name),
+                default: default == Some(name),
+            };
+            (name.clone(), row)
+        })
+        .collect();
+    for l in &listed {
+        if l.standing == Standing::Missing || cfg.mcp.agents.contains_key(&l.agent.name) {
+            continue;
+        }
+        let row = fono_tray::AgentRow {
+            label: l.agent.label.clone(),
+            handoff: Some(l.standing == Standing::On),
+            default: default == Some(&l.agent.name),
+            ..fono_tray::AgentRow::default()
+        };
+        rows.push((l.agent.name.clone(), row));
+    }
+    rows
+}
+
+/// Where a job that outlived its turn goes: the conversation history, and
+/// the speakers — or, when it cannot be said, a desktop notification. One
+/// or the other, never both. A job the user stopped is only filed: they know.
+fn agent_report_announcer(
+    paths: Paths,
+    fsm: Arc<Mutex<RecordingFsm>>,
+    floor: Arc<crate::mcp_floor::Floor>,
+    orchestrator: Option<Arc<SessionOrchestrator>>,
+) -> crate::agent_jobs::Announce {
+    Arc::new(move |report: crate::agent_jobs::Report| {
+        let (paths, fsm, floor) = (paths.clone(), Arc::clone(&fsm), Arc::clone(&floor));
+        let orchestrator = orchestrator.clone();
+        Box::pin(async move {
+            if let Some(o) = &orchestrator {
+                o.record_agent_report(&report).await;
+            }
+            if !report.speak || say_agent_report(&paths, &fsm, &floor, &report).await {
+                return;
+            }
+            fono_core::notify::send(
+                &report.label,
+                &report.spoken,
+                if report.ok { "dialog-information" } else { "dialog-warning" },
+                15_000,
+                fono_core::notify::Urgency::Normal,
+            );
+        })
+    })
+}
+
+/// How long a job report waits for the assistant to be free before it is
+/// shown instead of said.
+const REPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Say a job report once nothing else is: no recording, no reply, and no
+/// coding agent mid-sentence. It does not wait out the gap between coding
+/// agent sessions; it is not one. `false` when it was not said: no voice
+/// configured, the assistant stayed busy for [`REPORT_WAIT`], or speaking
+/// failed.
+async fn say_agent_report(
+    paths: &Paths,
+    fsm: &Mutex<RecordingFsm>,
+    floor: &Arc<crate::mcp_floor::Floor>,
+    report: &crate::agent_jobs::Report,
+) -> bool {
+    let Ok(cfg) = fono_core::Config::load(&paths.config_file()) else { return false };
+    if matches!(cfg.tts.backend, fono_core::config::TtsBackend::None) {
+        return false;
+    }
+    let by = tokio::time::Instant::now() + REPORT_WAIT;
+    let idle = || async { fsm.lock().await.state() == FsmState::Idle };
+    let _floor = loop {
+        if idle().await {
+            let Ok(hold) = tokio::time::timeout_at(by, floor.interject()).await else {
+                return false;
+            };
+            // A recording may have started while a coding agent finished.
+            if idle().await {
+                break hold;
+            }
+        }
+        if tokio::time::Instant::now() >= by {
+            warn!("the {} report waited too long to be said; showing it instead", report.label);
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    };
+    let secrets = fono_core::Secrets::load(&paths.secrets_file()).unwrap_or_default();
+    // No daemon sockets: this is the daemon.
+    match fono_mcp_server::voice_io::speak_text(&cfg, &secrets, &report.spoken, None, &[]).await {
+        Ok(_) => true,
+        Err(e) => {
+            warn!("could not speak the {} report: {e:#}", report.label);
+            false
+        }
+    }
+}
+
+/// Stop agent processes that have had nothing to do for
+/// [`crate::agent_jobs::IDLE`].
+fn spawn_agent_tidier(jobs: crate::agent_jobs::Jobs) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            jobs.tidy(crate::agent_jobs::IDLE).await;
+        }
+    });
 }
 
 /// How long a clean shutdown may take before the process exits regardless.
@@ -3364,10 +3520,26 @@ fn announce_new_agents(paths: &fono_core::Paths) {
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
         [] => return,
     };
+    let cfg = fono_core::Config::load(&paths.config_file()).unwrap_or_default();
+    let first = crate::agent_jobs::configured(&cfg, paths).into_iter().next();
+    let body = first.map_or_else(
+        || {
+            "New sessions get a short spoken summary; questions stay on screen. Change this per \
+             agent in the tray under Coding agents."
+                .to_owned()
+        },
+        |a| {
+            format!(
+                "New sessions get a short spoken summary; questions stay on screen. The assistant \
+                 can also hand them work: \"ask {} to …\". Change either per agent in the tray \
+                 under Coding agents.",
+                a.label
+            )
+        },
+    );
     fono_core::notify::send(
         &format!("Fono is now available in {list}"),
-        "New sessions get a short spoken summary; questions stay on screen. Change this per \
-         agent in the tray under Coding agents.",
+        &body,
         "audio-input-microphone",
         10_000,
         fono_core::notify::Urgency::Normal,
@@ -4830,6 +5002,7 @@ fn web_settings_hooks(
     let (list_tools, set_tool_enabled, discover_tools, edit_shortcut) =
         tool_catalog_hooks(paths, orchestrator);
     let probe_llm = probe_llm_hook(paths);
+    let (list_agents, test_agent, set_speaker_access) = agent_hooks(paths);
     let (list_dictation, list_threads, get_thread, delete_history) = history_hooks(paths);
 
     fono_net::WebSettingsHooks {
@@ -4848,6 +5021,7 @@ fn web_settings_hooks(
         delete_api_key: auth.delete_hook(),
         list_speakers,
         rename_speaker,
+        set_speaker_access,
         delete_speaker,
         enroll_speaker,
         calibrate_speaker,
@@ -4858,6 +5032,8 @@ fn web_settings_hooks(
         discover_tools,
         edit_shortcut,
         probe_llm,
+        list_agents,
+        test_agent,
         list_dictation,
         list_threads,
         get_thread,
@@ -5901,6 +6077,61 @@ fn vocabulary_hooks(
 /// vocabulary hooks — so a `fono speaker` CLI edit and a browser edit stay
 /// coherent without a shared handle. Voice-print embeddings never cross
 /// this boundary: `list` projects [`SpeakerView`] down to metadata only.
+/// The settings page's view of coding agents, its Test button, and what
+/// each enrolled voice may do.
+fn agent_hooks(
+    paths: &Paths,
+) -> (
+    fono_net::web_settings::ListAgentsFn,
+    fono_net::web_settings::TestAgentFn,
+    fono_net::web_settings::SetSpeakerAccessFn,
+) {
+    let p = paths.clone();
+    let list_agents: fono_net::web_settings::ListAgentsFn = Arc::new(move || {
+        let known: Vec<serde_json::Value> = crate::agent_jobs::known(&p)
+            .into_iter()
+            .map(|k| {
+                serde_json::json!({
+                    "name": k.name, "label": k.label, "command": k.command,
+                    "installed": k.installed, "install": k.install,
+                })
+            })
+            .collect();
+        let jobs =
+            crate::agent_jobs::global().map(crate::agent_jobs::Jobs::running).unwrap_or_default();
+        Ok(serde_json::json!({ "known": known, "jobs": jobs }))
+    });
+    let p = paths.clone();
+    let test_agent: fono_net::web_settings::TestAgentFn = Arc::new(move |body| {
+        let p = p.clone();
+        Box::pin(async move {
+            let name = body.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+            let mut cfg = fono_core::Config::load(&p.config_file()).unwrap_or_default();
+            // The page's unsaved settings for this agent, when it sent them.
+            if let Some(entry) = body.get("entry").filter(|e| !e.is_null()) {
+                let mut entry: fono_core::config::DelegateAgent =
+                    serde_json::from_value(entry.clone()).map_err(|e| format!("{e}"))?;
+                name.clone_into(&mut entry.name);
+                cfg.delegate.retain(|e| e.name != name);
+                cfg.delegate.insert(0, entry);
+            }
+            let agent = crate::agent_cli::find(&cfg, &p, &name).map_err(|e| format!("{e:#}"))?;
+            let checked = crate::agent_cli::check(&agent, false).await;
+            Ok(serde_json::json!({ "steps": checked.steps, "failed": checked.failed }))
+        })
+    });
+    let db = paths.speakers_db();
+    let set_speaker_access: fono_net::web_settings::SetSpeakerAccessFn =
+        Arc::new(move |id, tools, agents| {
+            let store = fono_core::speakers::SpeakerStore::open(&db)
+                .map_err(|e| format!("open speakers db: {e}"))?;
+            store.set_access(id, tools, agents).map_err(|e| format!("{e}"))?;
+            info!("web settings: what speaker {id} may do by voice changed");
+            Ok(())
+        });
+    (list_agents, test_agent, set_speaker_access)
+}
+
 fn speaker_hooks(
     paths: &Paths,
 ) -> (
@@ -5916,6 +6147,7 @@ fn speaker_hooks(
     let list_speakers: fono_net::web_settings::ListSpeakersFn = Arc::new(move || {
         let store = SpeakerStore::open(&db).map_err(|e| format!("open speakers db: {e}"))?;
         let rows = store.list_speakers().map_err(|e| format!("list speakers: {e}"))?;
+        let access = store.access().unwrap_or_default();
         let speakers: Vec<serde_json::Value> = rows
             .into_iter()
             .map(|s| {
@@ -5928,6 +6160,8 @@ fn speaker_hooks(
                     "calibrated": s.calibration.is_some(),
                     "total_secs": s.total_secs,
                     "source_count": s.source_count,
+                    "tools": access.iter().find(|(id, _)| *id == s.id).is_none_or(|(_, a)| a.tools),
+                    "agents": access.iter().find(|(id, _)| *id == s.id).is_none_or(|(_, a)| a.agents),
                 })
             })
             .collect();

@@ -16,8 +16,11 @@
 // the smoke test in `crates/fono/tests/pipeline.rs` exercises both
 // engines in the same process to catch any regression.
 
+pub mod access;
 pub mod actions;
+pub mod agent_cli;
 pub mod agent_connect;
+pub mod agent_jobs;
 pub mod agent_setup;
 pub mod agents;
 pub mod api_key_auth;

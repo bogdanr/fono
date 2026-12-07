@@ -63,7 +63,14 @@ async fn answer(
     let assistant =
         orch.assistant_snapshot().ok_or_else(|| anyhow!("Fono has no assistant set up"))?;
     let learning = crate::actions::Learning::new(paths);
-    let actions = crate::actions::build(&cfg, paths, None, &learning);
+    // A satellite is a microphone open to the room, and Fono hears only its
+    // text, so the voice is never one it recognised.
+    let caller =
+        crate::access::Caller { trigger: crate::access::Trigger::Satellite, speaker: None };
+    let actions = crate::actions::build(&cfg, paths, &caller, &learning);
+    if let Some(tools) = &actions {
+        tools.said.heard(&req.text);
+    }
     let (actions, tools_note) =
         crate::actions::for_backend(actions, assistant.can_run_actions(), assistant.name());
     let key = req.conversation_id.unwrap_or_default();

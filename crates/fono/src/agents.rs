@@ -72,6 +72,20 @@ pub struct AgentEntry {
     /// tool call.
     #[serde(default)]
     pub permissions_allow: Vec<String>,
+    /// The command that starts this agent speaking ACP on its standard input
+    /// and output, so the assistant can hand it work. Empty when the agent
+    /// has no such mode.
+    #[serde(default)]
+    pub acp_command: Vec<String>,
+    /// How to get `acp_command` when it is not installed, in one line for
+    /// the user. Only needed when that command is a separate adapter.
+    #[serde(default)]
+    pub acp_install: String,
+    /// The command that opens one of the agent's sessions, with `{id}` for
+    /// the session id, so the history can say how to see everything a job
+    /// did. Empty when the agent has none.
+    #[serde(default)]
+    pub acp_open: String,
 }
 
 impl AgentEntry {
@@ -224,6 +238,9 @@ mod tests {
             install_command: String::new(),
             permissions_path: String::new(),
             permissions_allow: vec![],
+            acp_command: vec![],
+            acp_install: String::new(),
+            acp_open: String::new(),
         };
         assert_eq!(e.preset_target_file(), Some("AGENTS.md"));
         e.preset_injection = "claude-md".into();
@@ -249,6 +266,9 @@ mod tests {
             install_command: String::new(),
             permissions_path: String::new(),
             permissions_allow: vec![],
+            acp_command: vec![],
+            acp_install: String::new(),
+            acp_open: String::new(),
         };
         assert!(entry_matches(&e, "claude-code"));
         assert!(entry_matches(&e, "claude"));

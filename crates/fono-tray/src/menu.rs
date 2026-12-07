@@ -107,16 +107,57 @@ pub struct MenuInputs<'a> {
 }
 
 /// Human label for the current FSM state — used for the disabled
-/// status row and by backends for the tooltip/title.
+/// status row and by backends for the tooltip/title. `busy` adds that a
+/// coding agent is working on a job.
 #[must_use]
-pub fn status_label(state: TrayState) -> &'static str {
-    match state {
+pub fn status_label(state: TrayState, busy: bool) -> String {
+    let label = match state {
         TrayState::Idle => "Fono — idle",
         TrayState::Recording => "Fono — recording",
         TrayState::Processing => "Fono — processing",
         TrayState::Paused => "Fono — paused",
         TrayState::Assistant => "Fono — assistant",
+    };
+    if busy {
+        format!("{label} · agent working")
+    } else {
+        label.to_owned()
     }
+}
+
+/// Side of the square tray icon, in pixels, on every platform.
+pub const ICON_SIZE: u32 = 32;
+
+/// The tray icon as [`ICON_SIZE`]² RGBA pixels, drawn in code so no image
+/// ships: a disc in the state's colour, or — while a coding agent works on a
+/// job — a gear in that colour. The shape says a job is running; the colour
+/// still says what Fono itself is doing. Backends convert the byte order
+/// when theirs differs.
+#[must_use]
+pub fn icon_rgba(state: TrayState, busy: bool) -> Vec<u8> {
+    use std::f32::consts::TAU;
+    const TEETH: f32 = 6.0;
+    let (red, green, blue) = state_color(state);
+    let half = ICON_SIZE as f32 / 2.0;
+    let mut data = Vec::with_capacity((ICON_SIZE * ICON_SIZE * 4) as usize);
+    for row in 0..ICON_SIZE {
+        for col in 0..ICON_SIZE {
+            let (dx, dy) = (col as f32 + 0.5 - half, row as f32 + 0.5 - half);
+            let dist = dx.hypot(dy);
+            let inside = if busy {
+                // How far the pixel is from the middle of the nearest tooth,
+                // across it: the teeth have parallel sides, as a gear's do.
+                let angle = dy.atan2(dx);
+                let off = angle - (angle * TEETH / TAU).round() * TAU / TEETH;
+                let tooth = (dist * off.sin()).abs() <= 3.2;
+                dist >= 4.5 && (dist <= 10.5 || (tooth && dist <= half - 1.0))
+            } else {
+                dist <= half - 2.0
+            };
+            data.extend_from_slice(&if inside { [red, green, blue, 0xff] } else { [0; 4] });
+        }
+    }
+    data
 }
 
 /// Icon tint for the current FSM state, shared by every backend so
@@ -148,7 +189,7 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
     let mut items: Vec<MenuNode> = Vec::new();
 
     // Status row (disabled, informational).
-    items.push(MenuNode::info(status_label(t.state)));
+    items.push(MenuNode::info(status_label(t.state, !t.mcp.jobs.is_empty())));
     items.push(MenuNode::Separator);
 
     items.push(MenuNode::item("Toggle recording  (F7)", TrayAction::ToggleRecording));
@@ -266,35 +307,30 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
         ),
     ));
 
-    // Coding agents submenu — one voice picker per agent Fono has added
-    // itself to. Hidden until there is at least one.
-    if !t.mcp.agents.is_empty() {
+    // Coding agents submenu — per agent, how much voice it gets and whether
+    // the assistant may hand it work; then the jobs running. Hidden until
+    // there is something to show.
+    if !t.mcp.agents.is_empty() || !t.mcp.jobs.is_empty() {
         let mut agent_items: Vec<MenuNode> = Vec::new();
-        if !t.mcp.enabled {
-            agent_items.push(MenuNode::info("All agents are off — turn on MCP under Servers"));
+        if !t.mcp.enabled && t.mcp.agents.iter().any(|a| a.voice.is_some()) {
+            agent_items
+                .push(MenuNode::info("Voice is off for all agents — turn on MCP under Servers"));
             agent_items.push(MenuNode::Separator);
         }
-        for (i, (label, voice, ask_first)) in t.mcp.agents.iter().enumerate() {
+        for (i, a) in t.mcp.agents.iter().enumerate() {
             let Ok(i) = u8::try_from(i) else { break };
-            let state = AGENT_VOICES.get(usize::from(*voice)).map_or("?", |v| v.0);
-            let mut rows: Vec<MenuNode> = (0u8..)
-                .zip(AGENT_VOICES)
-                .map(|(m, (_, text))| {
-                    let prefix = if m == *voice { "● " } else { "  " };
-                    MenuNode::item(format!("{prefix}{text}"), TrayAction::SetAgentVoice(i, m))
-                })
-                .collect();
-            if let Some(ask_first) = ask_first {
-                rows.push(MenuNode::Separator);
-                rows.push(MenuNode::check(
-                    "Use Fono without asking",
-                    !ask_first,
-                    TrayAction::ToggleAgentAskFirst(i),
-                ));
-            }
-            agent_items
-                .push(MenuNode::menu(format!("{} — {state}", truncate_label(label, 40)), rows));
+            agent_items.push(agent_menu(i, a));
         }
+        if !agent_items.is_empty() {
+            agent_items.push(MenuNode::Separator);
+        }
+        for job in &t.mcp.jobs {
+            agent_items.push(MenuNode::info(truncate_label(job, 60)));
+        }
+        if !t.mcp.jobs.is_empty() {
+            agent_items.push(MenuNode::item("Stop agent jobs", TrayAction::StopAgentJobs));
+        }
+        agent_items.push(MenuNode::item("Agent settings…", TrayAction::OpenSettingsWeb));
         items.push(MenuNode::menu("Coding agents", agent_items));
     }
 
@@ -601,6 +637,45 @@ fn indexed_items(
         .collect()
 }
 
+/// One agent's submenu: its voice, whether it asks first, whether it may be
+/// handed work. The label says the voice setting, or for an agent with no
+/// voice tools whether it may be handed work.
+fn agent_menu(i: u8, a: &crate::AgentRow) -> MenuNode {
+    let mut rows: Vec<MenuNode> = Vec::new();
+    if let Some(voice) = a.voice {
+        rows.extend((0u8..).zip(AGENT_VOICES).map(|(m, (_, text))| {
+            let prefix = if m == voice { "● " } else { "  " };
+            MenuNode::item(format!("{prefix}{text}"), TrayAction::SetAgentVoice(i, m))
+        }));
+    }
+    let mut checks = Vec::new();
+    if let Some(ask_first) = a.ask_first {
+        checks.push(MenuNode::check(
+            "Use Fono without asking",
+            !ask_first,
+            TrayAction::ToggleAgentAskFirst(i),
+        ));
+    }
+    if let Some(on) = a.handoff {
+        let label = if a.default {
+            "Assistant can hand it work (default)"
+        } else {
+            "Assistant can hand it work"
+        };
+        checks.push(MenuNode::check(label, on, TrayAction::ToggleAgentHandoff(i)));
+    }
+    if !rows.is_empty() && !checks.is_empty() {
+        rows.push(MenuNode::Separator);
+    }
+    rows.extend(checks);
+    let state = match (a.voice, a.handoff) {
+        (Some(v), _) => AGENT_VOICES.get(usize::from(v)).map_or("?", |v| v.0),
+        (None, Some(true)) => "hand work to it",
+        (None, _) => "off",
+    };
+    MenuNode::menu(format!("{} — {state}", truncate_label(&a.label, 40)), rows)
+}
+
 /// Collapse a (possibly multi-line) transcript into a single trimmed
 /// menu label of at most `max_chars` characters, `…`-terminated.
 fn truncate_label(s: &str, max_chars: usize) -> String {
@@ -619,8 +694,10 @@ fn truncate_label(s: &str, max_chars: usize) -> String {
 mod tests {
     use super::*;
 
-    static MCP_ON: McpSnapshot = McpSnapshot { enabled: true, agents: Vec::new() };
-    static MCP_OFF: McpSnapshot = McpSnapshot { enabled: false, agents: Vec::new() };
+    static MCP_ON: McpSnapshot =
+        McpSnapshot { enabled: true, agents: Vec::new(), jobs: Vec::new() };
+    static MCP_OFF: McpSnapshot =
+        McpSnapshot { enabled: false, agents: Vec::new(), jobs: Vec::new() };
 
     fn full_inputs<'a>(
         recent: &'a [String],
@@ -723,7 +800,20 @@ mod tests {
         let (empty, prefs) = (Vec::new(), PreferencesSnapshot::default());
         let mcp = McpSnapshot {
             enabled: true,
-            agents: vec![("Claude Code".into(), 1, Some(false)), ("Codex".into(), 2, None)],
+            agents: vec![
+                crate::AgentRow {
+                    label: "Claude Code".into(),
+                    voice: Some(1),
+                    ask_first: Some(false),
+                    ..crate::AgentRow::default()
+                },
+                crate::AgentRow {
+                    label: "Codex".into(),
+                    voice: Some(2),
+                    ..crate::AgentRow::default()
+                },
+            ],
+            ..McpSnapshot::default()
         };
         let mut inputs = full_inputs(&empty, &empty, &empty, &prefs);
         assert!(!build(&inputs)
@@ -766,6 +856,112 @@ mod tests {
         let MenuNode::Menu { label, children: rows } = &children[1] else { panic!() };
         assert_eq!(label, "Codex — muted");
         assert_eq!(rows.len(), 3, "an agent that never asks gets no permission row");
+    }
+
+    #[test]
+    fn the_icon_turns_into_a_gear_while_an_agent_works() {
+        let px = |data: &[u8], x: u32, y: u32| {
+            let i = ((y * ICON_SIZE + x) * 4) as usize;
+            [data[i], data[i + 1], data[i + 2], data[i + 3]]
+        };
+        let blue = [0x3b, 0x82, 0xf6, 0xff];
+        let dot = icon_rgba(TrayState::Idle, false);
+        let gear = icon_rgba(TrayState::Idle, true);
+        assert_eq!(dot.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
+        assert_eq!(px(&dot, 16, 16), blue, "a solid dot");
+        assert_eq!(px(&gear, 16, 16), [0; 4], "a gear has a hole");
+        assert_eq!(px(&gear, 16 + 7, 16), blue, "and a body");
+        // On the rim: a tooth straight right, a gap a twelfth of a turn on.
+        assert_eq!(px(&gear, 16 + 13, 16), blue);
+        assert_eq!(px(&gear, 16 + 11, 16 + 7), [0; 4]);
+        // The colour still follows the state.
+        assert_eq!(px(&icon_rgba(TrayState::Recording, true), 23, 16), [0xef, 0x44, 0x44, 0xff]);
+        assert_eq!(status_label(TrayState::Idle, true), "Fono — idle · agent working");
+    }
+
+    #[test]
+    fn each_agent_says_whether_it_can_be_handed_work() {
+        let (empty, prefs) = (Vec::new(), PreferencesSnapshot::default());
+        let submenu = |mcp: &McpSnapshot| -> Option<Vec<MenuNode>> {
+            let mut inputs = full_inputs(&empty, &empty, &empty, &prefs);
+            inputs.mcp = mcp;
+            build(&inputs).into_iter().find_map(|n| match n {
+                MenuNode::Menu { label, children } if label == "Coding agents" => Some(children),
+                _ => None,
+            })
+        };
+        let mcp = McpSnapshot {
+            enabled: true,
+            agents: vec![
+                crate::AgentRow {
+                    label: "OpenCode".into(),
+                    voice: Some(1),
+                    handoff: Some(true),
+                    default: true,
+                    ..crate::AgentRow::default()
+                },
+                // An agent of the user's own, with no voice tools.
+                crate::AgentRow {
+                    label: "box".into(),
+                    handoff: Some(false),
+                    ..crate::AgentRow::default()
+                },
+            ],
+            jobs: Vec::new(),
+        };
+        let rows = submenu(&mcp).unwrap();
+        let MenuNode::Menu { label, children } = &rows[0] else { panic!() };
+        assert_eq!(label, "OpenCode — speak only");
+        assert_eq!(children[3], MenuNode::Separator);
+        assert_eq!(
+            children[4],
+            MenuNode::check(
+                "Assistant can hand it work (default)",
+                true,
+                TrayAction::ToggleAgentHandoff(0)
+            )
+        );
+        let MenuNode::Menu { label, children } = &rows[1] else { panic!() };
+        assert_eq!(label, "box — off");
+        assert_eq!(
+            children,
+            &[MenuNode::check(
+                "Assistant can hand it work",
+                false,
+                TrayAction::ToggleAgentHandoff(1)
+            )]
+        );
+        assert_eq!(
+            rows.last(),
+            Some(&MenuNode::item("Agent settings…", TrayAction::OpenSettingsWeb))
+        );
+    }
+
+    #[test]
+    fn running_agent_jobs_show_with_a_way_to_stop_them() {
+        let (empty, prefs) = (Vec::new(), PreferencesSnapshot::default());
+        let busy = McpSnapshot {
+            enabled: false,
+            jobs: vec!["OpenCode — working, 2 minutes".into()],
+            ..McpSnapshot::default()
+        };
+        let mut inputs = full_inputs(&empty, &empty, &empty, &prefs);
+        inputs.mcp = &busy;
+        let rows = build(&inputs)
+            .into_iter()
+            .find_map(|n| match n {
+                MenuNode::Menu { label, children } if label == "Coding agents" => Some(children),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(rows[0], MenuNode::info("OpenCode — working, 2 minutes"));
+        assert_eq!(rows[1], MenuNode::item("Stop agent jobs", TrayAction::StopAgentJobs));
+        assert!(
+            !rows.iter().any(
+                |n| matches!(n, MenuNode::Item { label, .. } if label.contains("Voice is off"))
+            ),
+            "switching MCP off says nothing about jobs"
+        );
     }
 
     #[test]

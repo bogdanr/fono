@@ -198,6 +198,24 @@ pub type ListSpeakersFn =
     Arc<dyn Fn() -> std::result::Result<serde_json::Value, String> + Send + Sync>;
 /// Rename an enrolled speaker by id. Args `(id, new_name)`.
 pub type RenameSpeakerFn = Arc<dyn Fn(i64, &str) -> std::result::Result<(), String> + Send + Sync>;
+/// Change what an enrolled voice may do by voice. Args `(id, tools,
+/// agents)`; `None` leaves that half unchanged.
+pub type SetSpeakerAccessFn =
+    Arc<dyn Fn(i64, Option<bool>, Option<bool>) -> std::result::Result<(), String> + Send + Sync>;
+/// The coding agents that can be handed work, and the jobs running
+/// (`GET /api/agents`): `{known: [{name, label, command, installed,
+/// install}], jobs: ["…"]}`. Which are turned on lives in the config.
+pub type ListAgentsFn =
+    Arc<dyn Fn() -> std::result::Result<serde_json::Value, String> + Send + Sync>;
+/// Check that an agent starts and opens a session (`POST /api/agents/test`).
+/// The body is `{name, entry?}`, where `entry` is the agent's settings as they
+/// stand on the page, so an unsaved command can be tried. Returns `{steps:
+/// ["…"], failed: "…"|null}`.
+pub type TestAgentFn = Arc<
+    dyn Fn(serde_json::Value) -> BoxFuture<'static, std::result::Result<serde_json::Value, String>>
+        + Send
+        + Sync,
+>;
 /// Delete an enrolled speaker (and all their voice prints) by id.
 pub type DeleteSpeakerFn = Arc<dyn Fn(i64) -> std::result::Result<(), String> + Send + Sync>;
 /// Enroll one voice sample for a speaker (create-or-append) from captured
@@ -402,6 +420,7 @@ pub struct WebSettingsHooks {
     /// pipeline. These never move voice-print embeddings over the wire.
     pub list_speakers: ListSpeakersFn,
     pub rename_speaker: RenameSpeakerFn,
+    pub set_speaker_access: SetSpeakerAccessFn,
     pub delete_speaker: DeleteSpeakerFn,
     /// Enroll a voice sample from captured audio (`POST /api/speakers`).
     pub enroll_speaker: EnrollSpeakerFn,
@@ -422,6 +441,9 @@ pub struct WebSettingsHooks {
     /// Test a self-hosted OpenAI-compatible LLM endpoint and list its
     /// models (`POST /api/llm/probe`).
     pub probe_llm: ProbeLlmFn,
+    /// Coding agents the assistant can hand work to.
+    pub list_agents: ListAgentsFn,
+    pub test_agent: TestAgentFn,
     /// Browse what Fono has saved: dictation transcripts and assistant
     /// conversations, both with the detected speaker where known.
     pub list_dictation: ListDictationFn,
@@ -743,6 +765,19 @@ async fn route(req: Request<Incoming>, peer: SocketAddr, ctx: ServerCtx) -> Resp
         }
         (m, p) if p == "/api/speakers" || p.starts_with("/api/speakers/") => {
             route_speakers(m, p, req, &ctx).await
+        }
+        (&Method::GET, "/api/agents") => match (ctx.hooks.list_agents)() {
+            Ok(v) => json_ok(&v),
+            Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+        },
+        (&Method::POST, "/api/agents/test") => {
+            let Some(body) = read_json_body(req).await else {
+                return error_response(StatusCode::BAD_REQUEST, "invalid or oversized JSON body");
+            };
+            match (ctx.hooks.test_agent)(body).await {
+                Ok(v) => json_ok(&v),
+                Err(e) => error_response(StatusCode::UNPROCESSABLE_ENTITY, &e),
+            }
         }
         (m, p) if p == "/api/tools" || p == "/api/tools/discover" || p == "/api/shortcuts" => {
             route_tools(m, p, req, &ctx).await
@@ -1169,10 +1204,24 @@ async fn route_speakers(
             let Some(body) = read_json_body(req).await else {
                 return error_response(StatusCode::BAD_REQUEST, "invalid or oversized JSON body");
             };
-            let Some(name) = body.get("name").and_then(|v| v.as_str()) else {
-                return error_response(StatusCode::BAD_REQUEST, "body must include a \"name\"");
-            };
-            match (ctx.hooks.rename_speaker)(id, name) {
+            let name = body.get("name").and_then(|v| v.as_str());
+            let tools = body.get("tools").and_then(serde_json::Value::as_bool);
+            let agents = body.get("agents").and_then(serde_json::Value::as_bool);
+            if name.is_none() && tools.is_none() && agents.is_none() {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    "body must include a \"name\", or \"tools\" or \"agents\" as true|false",
+                );
+            }
+            let renamed = name.map_or(Ok(()), |n| (ctx.hooks.rename_speaker)(id, n));
+            let changed = renamed.and_then(|()| {
+                if tools.is_some() || agents.is_some() {
+                    (ctx.hooks.set_speaker_access)(id, tools, agents)
+                } else {
+                    Ok(())
+                }
+            });
+            match changed {
                 Ok(()) => json_ok(&serde_json::json!({ "ok": true })),
                 Err(e) => error_response(StatusCode::UNPROCESSABLE_ENTITY, &e),
             }

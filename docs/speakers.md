@@ -121,6 +121,27 @@ command) is gathered before a decision. Short commands keep accumulating
 audio until the minimum is met, so a one-word command doesn't force a
 low-confidence guess.
 
+## What a voice may do
+
+When the wake word or a network satellite opens the microphone, anyone in the
+room can speak. What Fono then does for a voice depends on who it recognised:
+
+| Voice | Tools (Home Assistant, …) | Coding agents |
+|---|---|---|
+| Each enrolled voice | its **Tools** tick (on) | its **Agents** tick (on) |
+| Any other voice | `anyone_tools` (on) | `anyone_agents` (off) |
+
+The ticks are in the roster on the Speakers page and are saved at once; the
+two "Unrecognised voices may …" switches are `[speaker].anyone_tools` and
+`[speaker].anyone_agents`. With verification off, every voice is
+unrecognised. A press of the assistant key is never limited: whoever is at the
+keyboard could do the same thing in a terminal.
+
+A refused request is not silent: the assistant says why, and that the
+assistant key or this page would let it through. Remember that a recording can
+pass as you (see the note at the top), so this decides who may *start*
+something, and the agent's own settings decide what it may do.
+
 ## Command line
 
 Everything the web page does has a terminal equivalent:

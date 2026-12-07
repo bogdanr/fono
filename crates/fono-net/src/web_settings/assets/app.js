@@ -50,6 +50,25 @@ function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+// Line icons on a 24-unit grid at one stroke weight, so every control reads
+// as one set. Inline, so the page loads no icon font and no image. The header
+// draws the same shapes in index.html.
+const svgIcon = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" '
+  + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+const ICON = {
+  activity: svgIcon('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
+  arrow: svgIcon('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  back: svgIcon('<path d="m14.5 18-6-6 6-6"/>'),
+  ban: svgIcon('<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>'),
+  check: svgIcon('<path d="M20 6.5 9.5 17 4 11.5"/>'),
+  code: svgIcon('<path d="m15.5 17.5 5.5-5.5-5.5-5.5M8.5 6.5 3 12l5.5 5.5"/>'),
+  pencil: svgIcon('<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>'),
+  plus: svgIcon('<path d="M12 5v14M5 12h14"/>'),
+  search: svgIcon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>'),
+  sliders: svgIcon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+  undo: svgIcon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+  x: svgIcon('<path d="M18 6 6 18M6 6l12 12"/>'),
+};
 
 // Count differing leaves between the saved and working configs.
 function diffLeaves(a, b, out, pre) {
@@ -235,7 +254,7 @@ function esphomeRow() {
 function tags(path, ph) {
   const items = gv(path, []) || [];
   return '<div class="tags" data-tags="' + path + '">'
-    + items.map((t, i) => '<span class="tag">' + esc(t) + ' <button class="x" type="button" data-tag-rm="' + i + '" aria-label="Remove">&times;</button></span>').join('')
+    + items.map((t, i) => '<span class="tag">' + esc(t) + ' <button class="x" type="button" data-tag-rm="' + i + '" aria-label="Remove">' + ICON.x + '</button></span>').join('')
     + '<input class="ghost" placeholder="' + esc(ph || 'Add\u2026') + '" /></div>';
 }
 function keycap(path) {
@@ -684,7 +703,7 @@ const FONO_SECTIONS = [
         + row('Wake word', 'Listen for a spoken phrase to start recording.', toggle('wakeword.enabled', false, 'hotkeys'), 'master')
         + '<div' + (wakeOn ? '' : ' class="section-off"') + '>'
         + rows
-        + '<div class="row master" style="border:0;padding-top:10px;"><div class="ctl"><button class="btn" type="button" data-wake-add>+ Add wake phrase</button></div></div>'
+        + '<div class="row master" style="border:0;padding-top:10px;"><div class="ctl"><button class="btn" type="button" data-wake-add>' + ICON.plus + 'Add wake phrase</button></div></div>'
         + '</div>';
     },
   },
@@ -774,14 +793,14 @@ const FONO_SECTIONS = [
       const rows = entries.map((en, i) =>
         '<div class="wake-row">'
         + '<div><input class="input mono" data-vocab-from="' + i + '" value="' + esc((en.from || []).join(', ')) + '" placeholder="phono, phone oh" /></div>'
-        + '<div class="ctl"><span class="hint">→</span><input class="input mono" data-vocab-to="' + i + '" value="' + esc(en.to) + '" placeholder="Fono" style="width:150px" /></div>'
+        + '<div class="ctl"><span class="hint">' + ICON.arrow + '</span><input class="input mono" data-vocab-to="' + i + '" value="' + esc(en.to) + '" placeholder="Fono" style="width:150px" /></div>'
         + '<button class="btn ghost" type="button" data-vocab-rm="' + i + '">Remove</button></div>').join('');
       return row('Corrections', 'Deterministic fixes applied to every transcript before it reaches the cursor. '
         + 'Left: the mishearings as speech-to-text writes them (comma-separated, case-insensitive; multi-word is fine). '
         + 'Right: the spelling you want. Whole words only — a “phono” rule never touches “phonograph”. '
         + 'Active from the next dictation.', '')
         + rows
-        + '<div class="row master" style="border:0;padding-top:10px;"><div class="ctl"><button class="btn" type="button" data-vocab-add>+ Add correction</button></div></div>';
+        + '<div class="row master" style="border:0;padding-top:10px;"><div class="ctl"><button class="btn" type="button" data-vocab-add>' + ICON.plus + 'Add correction</button></div></div>';
     },
   },
   {
@@ -945,6 +964,14 @@ const FONO_SECTIONS = [
       return on + ' of ' + t.length + ' in use';
     },
     html() { return toolsHtml(); },
+  },
+  {
+    id: 'agents', title: 'Coding agents',
+    summary() {
+      const n = gv('delegate', []).length;
+      return n ? n + (n === 1 ? ' agent' : ' agents') + ' can be handed work' : 'off';
+    },
+    html() { return agentsHtml(); },
   },
   {
     id: 'servers', title: 'Servers & Advanced',
@@ -1186,7 +1213,11 @@ function speakersHtml() {
       sel('speaker.model', [['redimnet2-b3', 'ReDimNet2-B3 (recommended)'], ['redimnet2-b6', 'ReDimNet2-B6 (max accuracy)']], 'redimnet2-b3'))
     + row('Decision threshold', 'auto tunes from your calibration; or pin a fixed 0\u20131 score.',
       txt('speaker.threshold', { w: 120, ph: 'auto' }))
-    + row('Minimum speech', 'Seconds of speech gathered before a decision.', flt('speaker.min_speech_secs', 3.0, 'seconds'));
+    + row('Minimum speech', 'Seconds of speech gathered before a decision.', flt('speaker.min_speech_secs', 3.0, 'seconds'))
+    + row('Unrecognised voices may use tools', 'Home Assistant and other tools, when the wake word or a satellite opened the microphone. '
+      + 'The assistant key always may. With voice ID off, every voice is unrecognised.', toggle('speaker.anyone_tools', true))
+    + row('Unrecognised voices may hand work to agents', 'Off: only the assistant key, or a voice ticked under Agents below.',
+      toggle('speaker.anyone_agents', false));
   out += '<div class="enroll-card">'
     + '<div class="enroll-row">'
     + '<input id="spk-enroll-name" class="input enroll-name" type="text" placeholder="Name (e.g. Alice)" value="' + esc(spkEnrollName) + '" autocomplete="off" />'
@@ -1209,6 +1240,7 @@ function speakersHtml() {
     + '<td><span class="spk-strength ' + st.cls + '" title="' + esc(st.nudge) + '">' + st.label + '</span></td>'
     + '<td>' + (s.calibrated ? '<span>\u2713</span>' : '<span class="hint">\u2014</span>') + '</td>'
     + '<td>' + fmtDate(s.updated_at) + '</td>'
+    + '<td>' + spkAccess(s, 'tools') + '</td><td>' + spkAccess(s, 'agents') + '</td>'
     + '<td class="key-actions">'
     + keyIconBtn('spk-manage', s.id, '\u2699', 'Manage samples')
     + keyIconBtn('spk-rename', s.id, '\u270E', 'Rename')
@@ -1216,7 +1248,8 @@ function speakersHtml() {
     + '</td></tr>';
   }).join('');
   return out + '<table class="key-table"><thead><tr>'
-    + '<th>Name</th><th>Utterances</th><th>Strength</th><th>Calibrated</th><th>Updated</th><th></th>'
+    + '<th>Name</th><th>Utterances</th><th>Strength</th><th>Calibrated</th><th>Updated</th>'
+    + '<th title="May use tools by voice">Tools</th><th title="May hand work to coding agents by voice">Agents</th><th></th>'
     + '</tr></thead><tbody>' + rows + '</tbody></table>'
     + manageSamplesHtml()
     + calibrateCardHtml();
@@ -1460,6 +1493,132 @@ function calHistogramSvg(genuine, impostor, fixed, auto, safe) {
     + vline(safe, 'cal-safe-line') + vline(auto, 'cal-auto-line') + vline(fixed, 'cal-thr-line') + '</svg>'
     + '<div class="cal-axis"><span>' + lo.toFixed(2) + '</span><span>score</span><span>' + hi.toFixed(2) + '</span></div>';
 }
+// What an enrolled voice may do by voice. Saved at once, like a tool's switch.
+function spkAccess(s, what) {
+  return '<input type="checkbox" class="toggle" data-spk-access="' + what + '" data-spk-id="' + s.id + '"'
+    + (s[what] !== false ? ' checked' : '') + ' />';
+}
+async function setSpeakerAccess(id, what, on) {
+  const body = {};
+  body[what] = on;
+  try {
+    await api('/api/speakers/' + id, { method: 'PATCH', body: JSON.stringify(body) });
+    const s = (speakers || []).find((x) => x.id === id);
+    if (s) s[what] = on;
+  } catch (err) {
+    toast('Could not change it: ' + err.message, true);
+    await loadSpeakers();
+  }
+}
+
+// ---------- coding agents (handing work over ACP) ----------
+let agentsData = null, agentsErr = null;
+const agentTests = {};
+async function loadAgents() {
+  try { agentsData = await api('/api/agents'); agentsErr = null; } catch (err) { agentsData = null; agentsErr = err.message; }
+  refreshAgentsSection();
+}
+function refreshAgentsSection() {
+  const sec = FONO_SECTIONS.find((s) => s.id === 'agents');
+  if (sec && document.getElementById('d-agents')) renderSection(sec);
+}
+// `[[delegate]]` holds settings only. A known agent that is installed is on
+// without an entry; an entry sets where it works, switches it off with
+// `enabled: false`, or adds an agent of your own. The first agent on —
+// entries in order, then known agents — is the default.
+function agentKnown(name) { return ((agentsData && agentsData.known) || []).find((k) => k.name === name); }
+function agentEntry(name) { return gv('delegate', []).find((e) => e.name === name); }
+function agentIsOn(name) {
+  const e = agentEntry(name), k = agentKnown(name);
+  if (e && e.enabled === false) return false;
+  return e && e.command && e.command.length ? true : !!(k && k.installed);
+}
+function agentsOn() {
+  const names = gv('delegate', []).map((e) => e.name)
+    .concat(((agentsData && agentsData.known) || []).map((k) => k.name));
+  return names.filter((n, i) => names.indexOf(n) === i && agentIsOn(n));
+}
+// Change one agent's entry, keeping the list as short as the settings allow:
+// an entry left saying nothing more than the name of a known agent goes,
+// unless it stands first to make that agent the default.
+function agentEdit(name, change, first) {
+  const list = gv('delegate', []).slice();
+  let i = list.findIndex((e) => e.name === name);
+  const e = Object.assign({ name }, i < 0 ? {} : list[i]);
+  if (i >= 0) list.splice(i, 1);
+  change(e);
+  if (e.enabled !== false) delete e.enabled;
+  if (!e.workdir) delete e.workdir;
+  const bare = Object.keys(e).length === 1 && agentKnown(name);
+  if (first) list.unshift(e);
+  else if (!bare) list.splice(i < 0 ? list.length : i, 0, e);
+  set(cfg, 'delegate', list);
+}
+function agentRow(name, label, cmd, status, canSwitch) {
+  const r = agentTests[name], on = agentIsOn(name), e = agentEntry(name) || {};
+  const isDefault = on && agentsOn()[0] === name;
+  let out = row(label + (isDefault ? ' — default' : ''), '<span class="mono">' + esc(cmd) + '</span> — ' + status,
+    (agentKnown(name) ? '' : '<button class="btn ghost" type="button" data-agent-rm="' + esc(name) + '">Remove</button> ')
+    + '<button class="btn ghost" type="button" data-agent-test="' + esc(name) + '">Test</button> '
+    + '<input type="checkbox" class="toggle" data-agent-on="' + esc(name) + '"' + (on ? ' checked' : '')
+    + (on || canSwitch ? '' : ' disabled') + ' />');
+  if (on) {
+    out += row(' Works in', 'Where its jobs start. For another machine, an absolute path there.',
+      '<input class="input mono" data-agent-workdir="' + esc(name) + '" value="' + esc(e.workdir || '')
+      + '" placeholder="~ (your home)" style="width:220px" />');
+  }
+  if (r) {
+    out += '<p class="hint">' + (r.busy ? 'Testing…' : r.steps.map((x) => ICON.check + ' ' + esc(x)).join('<br>')
+      + (r.failed ? (r.steps.length ? '<br>' : '') + ICON.x + ' ' + esc(r.failed) : '')) + '</p>';
+  }
+  return out;
+}
+function agentsHtml() {
+  let out = '<p class="hint">The assistant can hand a job to any agent switched on here — fix a test, search your files, '
+    + 'read your email — and says the result when the agent is done. Say an agent’s name to choose it ("ask Goose to '
+    + '…"); otherwise the default does it. Each agent does one job at a time; different agents can work at once. '
+    + 'Agents Fono finds on this computer are on unless you switch them off.</p>'
+    + '<p class="hint">Fono says no to anything an agent asks permission for; what it may do on its own is set in the agent '
+    + 'itself. The assistant key may always hand work over; which voices may by the wake word is set under Speakers.</p>';
+  if (agentsErr) return out + '<p class="hint">Could not load agents: ' + esc(agentsErr) + '</p>';
+  if (!agentsData) return out + '<p class="hint">Loading…</p>';
+  const on = agentsOn();
+  if (on.length > 1) {
+    out += row('Default agent', 'Does the job when a request names no agent.', '<select class="select" data-agent-default>'
+      + on.map((n) => '<option value="' + esc(n) + '">' + esc((agentKnown(n) || agentEntry(n) || {}).label || n)
+        + '</option>').join('') + '</select>');
+  }
+  (agentsData.known || []).forEach((k) => {
+    const off = agentEntry(k.name) && agentEntry(k.name).enabled === false;
+    const status = !k.installed ? 'not installed' + (k.install ? ': <span class="mono">' + esc(k.install) + '</span>' : '')
+      : off ? 'switched off' : 'found on this computer';
+    out += agentRow(k.name, k.label, k.command.join(' '), status, k.installed);
+  });
+  gv('delegate', []).filter((e) => !agentKnown(e.name)).forEach((e) => {
+    out += agentRow(e.name, e.label || e.name, (e.command || []).join(' '),
+      e.enabled === false ? 'switched off' : 'your own command', true);
+  });
+  out += row('Add your own', 'Any command that speaks ACP, such as <span class="mono">ssh my-box opencode acp</span>.',
+    '<input class="input" id="agent-new-name" placeholder="name" style="width:90px" /> '
+    + '<input class="input mono" id="agent-new-cmd" placeholder="command" style="width:220px" /> '
+    + '<button class="btn" type="button" data-agent-add>Add</button>');
+  if ((agentsData.jobs || []).length) out += '<p class="hint">Running: ' + agentsData.jobs.map(esc).join('; ') + '</p>';
+  return out;
+}
+async function testAgent(name) {
+  agentTests[name] = { busy: true };
+  refreshAgentsSection();
+  try {
+    // The entry as it stands on this page, so an unsaved command can be tried.
+    const r = await api('/api/agents/test', { method: 'POST',
+      body: JSON.stringify({ name, entry: agentEntry(name) || null }) });
+    agentTests[name] = { steps: r.steps || [], failed: r.failed || null };
+  } catch (err) {
+    agentTests[name] = { steps: [], failed: err.message };
+  }
+  refreshAgentsSection();
+}
+
 async function renameSpeaker(id) {
   const cur = (speakers.find((s) => s.id === id) || {}).name || '';
   const name = prompt('New name for this voice:', cur);
@@ -2082,6 +2241,27 @@ document.addEventListener('change', (e) => {
     setToolEnabled(el.dataset.toolSrc, el.dataset.toolName, el.checked);
     return;
   }
+  if (el.dataset && el.dataset.spkAccess !== undefined) {
+    setSpeakerAccess(+el.dataset.spkId, el.dataset.spkAccess, el.checked);
+    return;
+  }
+  if (el.dataset && el.dataset.agentOn !== undefined) {
+    const on = el.checked;
+    agentEdit(el.dataset.agentOn, (e) => { e.enabled = on; });
+    afterChange(el, sectionOf(el));
+    return;
+  }
+  if (el.dataset && el.dataset.agentWorkdir !== undefined) {
+    const dir = el.value.trim();
+    agentEdit(el.dataset.agentWorkdir, (e) => { e.workdir = dir; });
+    afterChange(el);
+    return;
+  }
+  if (el.dataset && el.dataset.agentDefault !== undefined) {
+    agentEdit(el.value, () => {}, true);
+    afterChange(el, sectionOf(el));
+    return;
+  }
   if (el.dataset && el.dataset.vocabFrom !== undefined) {
     vocab.vocabulary[+el.dataset.vocabFrom].from =
       el.value.split(',').map((s) => s.trim()).filter(Boolean);
@@ -2169,12 +2349,29 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-seg],[data-pick],[data-tts-test],[data-tag-rm],[data-wake-rm],[data-wake-add],[data-vocab-rm],[data-vocab-add],[data-keycap],[data-reset],[data-key-edit],[data-key-clear],[data-key-save],[data-key-cancel],[data-key-new],[data-key-rename],[data-key-revoke],[data-key-restore],[data-key-delete],[data-spk-rename],[data-spk-delete],[data-spk-record],[data-spk-submit],[data-spk-discard],[data-spk-cal-record],[data-spk-cal-run],[data-spk-cal-clear],[data-spk-cal-apply],[data-spk-manage],[data-spk-manage-close],[data-spk-utt-del],[data-spk-prune],[data-tool-discover],[data-tool-try],[data-tool-srv-add],[data-tool-srv-rm],[data-llm-probe]');
+  const t = e.target.closest('[data-seg],[data-pick],[data-tts-test],[data-tag-rm],[data-wake-rm],[data-wake-add],[data-vocab-rm],[data-vocab-add],[data-keycap],[data-reset],[data-key-edit],[data-key-clear],[data-key-save],[data-key-cancel],[data-key-new],[data-key-rename],[data-key-revoke],[data-key-restore],[data-key-delete],[data-spk-rename],[data-spk-delete],[data-spk-record],[data-spk-submit],[data-spk-discard],[data-spk-cal-record],[data-spk-cal-run],[data-spk-cal-clear],[data-spk-cal-apply],[data-spk-manage],[data-spk-manage-close],[data-spk-utt-del],[data-spk-prune],[data-tool-discover],[data-tool-try],[data-tool-srv-add],[data-tool-srv-rm],[data-llm-probe],[data-agent-test],[data-agent-add],[data-agent-rm]');
   if (!t) return;
   const secEl = t.closest('details.sec');
   const sec = secEl ? FONO_SECTIONS.find((s) => 'd-' + s.id === secEl.id) : null;
 
   if (t.dataset.toolDiscover !== undefined) { discoverTools(); return; }
+  if (t.dataset.agentTest !== undefined) { testAgent(t.dataset.agentTest); return; }
+  if (t.dataset.agentRm !== undefined) {
+    set(cfg, 'delegate', gv('delegate', []).filter((e) => e.name !== t.dataset.agentRm));
+    afterChange(t, sec);
+    return;
+  }
+  if (t.dataset.agentAdd !== undefined) {
+    const name = document.getElementById('agent-new-name').value.trim();
+    const command = document.getElementById('agent-new-cmd').value.trim().split(/\s+/).filter(Boolean);
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(name) || !command.length) {
+      toast('Give it a name (letters, digits, - and _) and a command.', true);
+      return;
+    }
+    set(cfg, 'delegate', gv('delegate', []).filter((e) => e.name !== name).concat([{ name, command }]));
+    afterChange(t, sec);
+    return;
+  }
   if (t.dataset.llmProbe) { probeLlmServer(t.dataset.llmProbe, sec); return; }
   if (t.dataset.toolTry !== undefined) { tryServer(Number(t.dataset.toolTry)); return; }
   if (t.dataset.toolSrvAdd !== undefined) {
@@ -4397,6 +4594,7 @@ async function init() {
     loadApiKeys(); // fire-and-forget: fills the API Keys section
     loadSpeakers(); // fire-and-forget: fills the Speakers section
     loadTools(); // fire-and-forget: fills the Tools section
+    loadAgents(); // fire-and-forget: fills the Coding agents section
   } catch (err) {
     document.getElementById('loading').textContent = 'Could not load configuration: ' + err.message
       + (TOKEN ? '' : ' \u2014 if a token is configured, open this page as /?token=\u2026');

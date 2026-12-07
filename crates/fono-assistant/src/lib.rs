@@ -12,6 +12,7 @@
 //! `Assistant::reply_stream(text, ctx)` → split into sentences →
 //! `fono-tts::synthesize` → `fono-audio::playback`.
 
+pub mod acp_client;
 pub mod factory;
 pub mod history;
 pub mod traits;

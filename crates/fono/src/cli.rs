@@ -306,6 +306,13 @@ pub enum Cmd {
         #[command(subcommand)]
         action: SpeakerCmd,
     },
+    /// Turn coding agents on and off for the assistant, and check that one
+    /// works. The assistant hands an agent work over ACP when asked, and
+    /// says the result aloud when the agent is done.
+    Agent {
+        #[command(subcommand)]
+        action: crate::agent_cli::AgentCmd,
+    },
     /// Manage the personal vocabulary (`~/.config/fono/vocabulary.toml`).
     ///
     /// Deterministic transcript corrections: teach Fono once that a
@@ -964,6 +971,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Some(Cmd::Keys { action }) => keys_cmd(&paths, action).await,
         Some(Cmd::Server { action }) => server_cmd(&paths, action).await,
         Some(Cmd::Speaker { action }) => speaker_cmd(&paths, action).await,
+        Some(Cmd::Agent { action }) => crate::agent_cli::run(&paths, action).await,
         Some(Cmd::Vocabulary { action }) => vocabulary_cmd(&paths, action),
         Some(Cmd::TestOverlay) => {
             test_overlay_cmd();

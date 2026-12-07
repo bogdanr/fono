@@ -74,6 +74,13 @@ struct KsniTray {
     actions: mpsc::UnboundedSender<TrayAction>,
 }
 
+impl KsniTray {
+    /// A coding agent is working on a job.
+    fn busy(&self) -> bool {
+        !self.mcp.jobs.is_empty()
+    }
+}
+
 impl ksni::Tray for KsniTray {
     fn id(&self) -> String {
         // Unique-per-application id; keeping it stable across
@@ -82,19 +89,19 @@ impl ksni::Tray for KsniTray {
     }
 
     fn title(&self) -> String {
-        menu::status_label(self.state).to_string()
+        menu::status_label(self.state, self.busy())
     }
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
             title: self.tooltip.clone(),
-            description: menu::status_label(self.state).into(),
+            description: menu::status_label(self.state, self.busy()),
             ..Default::default()
         }
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        vec![icon_for(self.state)]
+        vec![icon_for(self.state, self.busy())]
     }
 
     // Left-click/status activation. Sends the dedicated
@@ -585,28 +592,12 @@ fn send_action(action: TrayAction) -> Box<dyn Fn(&mut KsniTray) + Send + Sync + 
     })
 }
 
-/// Solid-colour 32x32 ARGB icon tinted by FSM state. Generated
-/// in-code so we don't need a PNG at packaging time. SNI's
-/// pixmap format is ARGB32 in network byte order (A, R, G, B);
-/// not RGBA — the byte order is the one bit easy to get wrong.
-fn icon_for(state: TrayState) -> ksni::Icon {
-    const SIZE: i32 = 32;
-    let (r, g, b) = menu::state_color(state);
-    let mut data = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    let cx = SIZE / 2;
-    let cy = SIZE / 2;
-    let radius = (SIZE / 2) - 2;
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let dx = x - cx;
-            let dy = y - cy;
-            let inside = dx * dx + dy * dy <= radius * radius;
-            if inside {
-                data.extend_from_slice(&[0xff, r, g, b]);
-            } else {
-                data.extend_from_slice(&[0, 0, 0, 0]);
-            }
-        }
-    }
-    ksni::Icon { width: SIZE, height: SIZE, data }
+/// The shared icon ([`menu::icon_rgba`]) in SNI's pixmap format, which is
+/// ARGB32 in network byte order (A, R, G, B), not RGBA — the byte order is
+/// the one bit easy to get wrong.
+fn icon_for(state: TrayState, busy: bool) -> ksni::Icon {
+    let mut data = menu::icon_rgba(state, busy);
+    data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.rotate_right(1));
+    let size = menu::ICON_SIZE as i32;
+    ksni::Icon { width: size, height: size, data }
 }

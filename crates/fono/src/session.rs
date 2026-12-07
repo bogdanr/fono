@@ -270,8 +270,14 @@ fn assistant_head_and_descriptors(
 ) -> (String, String, Vec<serde_json::Value>) {
     // Warming a prompt is not a turn: nobody has spoken, so there is nobody to
     // attribute a run to and nothing to learn a phrase from.
-    let built = paths
-        .and_then(|p| crate::actions::build(config, p, None, &crate::actions::Learning::none()));
+    let built = paths.and_then(|p| {
+        crate::actions::build(
+            config,
+            p,
+            &crate::access::Caller::key(),
+            &crate::actions::Learning::none(),
+        )
+    });
     let (actions, tools_note) = crate::actions::for_backend(built, can_act, backend);
     let context = assistant_prompt_context(tools_note.as_deref());
     let instructions = config.assistant.prompt_main.trim().to_string();
@@ -706,6 +712,10 @@ pub struct SessionOrchestrator {
     /// they overlap becomes a config decision rather than a state
     /// hazard).
     assistant_capture: Arc<Mutex<Option<CaptureSession>>>,
+    /// How the microphone was opened for the assistant turn being recorded:
+    /// by a key, or by the wake word. Set on press, read on release, and
+    /// what decides whose voice has to be checked (see [`crate::access`]).
+    assistant_trigger: std::sync::Mutex<crate::access::Trigger>,
     history: Arc<Mutex<HistoryDb>>,
     capture_cfg: CaptureConfig,
     capture: Arc<Mutex<Option<CaptureSession>>>,
@@ -2631,6 +2641,7 @@ impl SessionOrchestrator {
                 ConversationHistory::new(history_window, history_max),
             ))),
             assistant_capture: Arc::new(Mutex::new(None)),
+            assistant_trigger: std::sync::Mutex::new(crate::access::Trigger::Key),
             history,
             capture_cfg,
             capture: Arc::new(Mutex::new(None)),
@@ -3035,6 +3046,14 @@ impl SessionOrchestrator {
     #[allow(clippy::significant_drop_tightening)]
     #[allow(clippy::too_many_lines)]
     pub async fn on_assistant_hold_press(&self) -> Result<()> {
+        let trigger = if crate::wake::take_assistant_by_wake() {
+            crate::access::Trigger::WakeWord
+        } else {
+            crate::access::Trigger::Key
+        };
+        if let Ok(mut slot) = self.assistant_trigger.lock() {
+            *slot = trigger;
+        }
         // If a previous turn's playback is still finishing, stop it
         // — second-press semantics: barge-in.
         {
@@ -3508,10 +3527,14 @@ impl SessionOrchestrator {
             .paths
             .as_ref()
             .map_or_else(crate::actions::Learning::none, |p| crate::actions::Learning::new(p));
-        let actions = self
-            .paths
-            .as_ref()
-            .and_then(|p| crate::actions::build(&cfg, p, assistant_speaker.as_deref(), &learning));
+        // A trigger that cannot be read counts as the wake word: the stricter
+        // of the two.
+        let caller = crate::access::Caller {
+            trigger: self.assistant_trigger.lock().map_or(crate::access::Trigger::WakeWord, |t| *t),
+            speaker: assistant_speaker.clone(),
+        };
+        let actions =
+            self.paths.as_ref().and_then(|p| crate::actions::build(&cfg, p, &caller, &learning));
         // Not every backend can invoke them. One that cannot does not error —
         // it answers fluently, having ignored the tools, and promises to
         // switch the light on. So the tools are withheld and the model told.
@@ -3561,6 +3584,20 @@ impl SessionOrchestrator {
         if let Some(o) = self.overlay.read().ok().and_then(|g| g.clone()) {
             o.set_state(fono_overlay::OverlayState::Hidden);
         }
+    }
+
+    /// File a job that `agent` finished in the conversation history: one
+    /// command, showing the steps it took and under them its session, then
+    /// what Fono said of it. The assistant's own working history is left
+    /// alone: the model asks for the report with the `agent_jobs` tool when
+    /// it needs it.
+    pub async fn record_agent_report(&self, report: &crate::agent_jobs::Report) {
+        let steps = if report.steps.is_empty() { "(no commands)" } else { &report.steps };
+        let agent = Some(report.agent.as_str());
+        let mut s = self.assistant_session.lock().await;
+        s.log.record_tool_call(&report.agent, steps, agent);
+        s.log.record_tool_result(&report.session, !report.ok, agent);
+        s.log.record_assistant(&report.spoken, false, None, agent);
     }
 
     /// Stop the active assistant turn immediately. Notifies the pump

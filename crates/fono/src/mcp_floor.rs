@@ -7,6 +7,10 @@
 //! call. The session that held it last gets it back at once, so its
 //! sentences and its question-then-answer stay together. Any other
 //! session has to wait until the floor has been free for [`FLOOR_GAP`].
+//!
+//! Fono's own news, such as the report of a job handed to an agent, belongs
+//! to no session: it [interjects](Floor::interject), waiting only for whoever
+//! is speaking to finish.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -50,14 +54,32 @@ impl State {
         Ok(())
     }
 
+    /// Take the floor for an interjection, when nobody holds it.
+    fn take_if_free(&mut self) -> bool {
+        let free = self.holder.is_none();
+        if free {
+            self.holder = Some((String::new(), 1));
+        }
+        free
+    }
+
     /// Undo one `try_take`. Returns `true` when the floor became free.
+    #[cfg(test)]
     fn release(&mut self, now: Instant) -> bool {
+        self.let_go(now, true)
+    }
+
+    /// Undo one take. An interjection is not a session, so it leaves the
+    /// last session's place in line as it was (`counts` false).
+    fn let_go(&mut self, now: Instant, counts: bool) -> bool {
         let Some((session, count)) = &mut self.holder else { return false };
         *count -= 1;
         if *count > 0 {
             return false;
         }
-        self.last = Some((std::mem::take(session), now));
+        if counts {
+            self.last = Some((std::mem::take(session), now));
+        }
         self.holder = None;
         true
     }
@@ -71,7 +93,11 @@ pub struct Floor {
 }
 
 /// The floor, held. Dropping it lets go.
-pub struct FloorHold(Arc<Floor>);
+pub struct FloorHold {
+    floor: Arc<Floor>,
+    /// Whether letting go makes the holder the last session to have spoken.
+    counts: bool,
+}
 
 impl Floor {
     /// Take the floor for `session`, waiting for as long as it takes.
@@ -85,7 +111,7 @@ impl Floor {
             freed.as_mut().enable();
             let taken = self.lock().try_take(session, Instant::now());
             let wait = match taken {
-                Ok(()) => return Some(FloorHold(Arc::clone(self))),
+                Ok(()) => return Some(FloorHold { floor: Arc::clone(self), counts: true }),
                 Err(_) if skippable => return None,
                 Err(wait) => wait,
             };
@@ -101,6 +127,21 @@ impl Floor {
         }
     }
 
+    /// Take the floor as soon as nobody holds it, skipping the gap, without
+    /// becoming the last session to have spoken: a coding agent that was
+    /// talking a moment ago keeps its place.
+    pub async fn interject(self: &Arc<Self>) -> FloorHold {
+        loop {
+            let freed = self.freed.notified();
+            tokio::pin!(freed);
+            freed.as_mut().enable();
+            if self.lock().take_if_free() {
+                return FloorHold { floor: Arc::clone(self), counts: false };
+            }
+            freed.await;
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -108,8 +149,8 @@ impl Floor {
 
 impl Drop for FloorHold {
     fn drop(&mut self) {
-        if self.0.lock().release(Instant::now()) {
-            self.0.freed.notify_waiters();
+        if self.floor.lock().let_go(Instant::now(), self.counts) {
+            self.floor.freed.notify_waiters();
         }
     }
 }
@@ -164,5 +205,26 @@ mod tests {
         // Still inside the gap: `b` is refused, `a` is not.
         assert!(floor.acquire("b", true).await.is_none());
         assert!(floor.acquire("a", true).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn an_interjection_waits_for_the_speaker_but_not_the_gap() {
+        let floor = Arc::new(Floor::default());
+        let hold = floor.acquire("a", false).await.expect("free floor");
+        let waiting = tokio::spawn({
+            let floor = Arc::clone(&floor);
+            async move { drop(floor.interject().await) }
+        });
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished(), "`a` is still speaking");
+        drop(hold);
+        // Well inside the gap, yet in at once.
+        tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap();
+        // While it speaks, sessions wait; afterwards `a` still comes first.
+        let news = floor.interject().await;
+        assert!(floor.acquire("a", true).await.is_none());
+        drop(news);
+        assert!(floor.acquire("a", true).await.is_some());
+        assert!(floor.acquire("b", true).await.is_none());
     }
 }

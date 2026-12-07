@@ -526,6 +526,9 @@ mod tests {
             install_command: String::new(),
             permissions_path: String::new(),
             permissions_allow: vec![],
+            acp_command: vec![],
+            acp_install: String::new(),
+            acp_open: String::new(),
         }
     }
 
@@ -722,6 +725,9 @@ mod tests {
                 install_command: String::new(),
                 permissions_path: String::new(),
                 permissions_allow: vec![],
+                acp_command: vec![],
+                acp_install: String::new(),
+                acp_open: String::new(),
             };
             ensure_agent_installed(&entry, false).expect("sh must resolve on $PATH");
         }
@@ -741,6 +747,9 @@ mod tests {
             install_command: String::new(),
             permissions_path: String::new(),
             permissions_allow: vec![],
+            acp_command: vec![],
+            acp_install: String::new(),
+            acp_open: String::new(),
         };
         let err = ensure_agent_installed(&entry, false).expect_err("missing binary must error");
         let msg = format!("{err}");
@@ -763,6 +772,9 @@ mod tests {
             install_command: "exit 1".into(),
             permissions_path: String::new(),
             permissions_allow: vec![],
+            acp_command: vec![],
+            acp_install: String::new(),
+            acp_open: String::new(),
         };
         ensure_agent_installed(&entry, true).expect("dry-run must short-circuit");
     }

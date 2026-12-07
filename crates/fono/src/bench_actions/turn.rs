@@ -197,7 +197,12 @@ impl TurnDriver {
         // into one. A remembered phrase would answer the next case without
         // asking the model at all, which is precisely the thing being measured.
         let learning = crate::actions::Learning::none();
-        let actions = crate::actions::build(&self.config, &self.paths, None, &learning);
+        let actions = crate::actions::build(
+            &self.config,
+            &self.paths,
+            &crate::access::Caller::key(),
+            &learning,
+        );
         let (actions, tools_note) = crate::actions::for_backend(
             actions,
             self.assistant.can_run_actions(),

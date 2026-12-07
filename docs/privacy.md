@@ -9,7 +9,9 @@ when you have explicitly chosen a cloud provider.
   then dropped).
 * The SQLite history databases — dictation transcripts
   (`~/.local/share/fono/history.sqlite`) and assistant conversations
-  (`~/.local/share/fono/conversations.sqlite`), both mode 0600.
+  (`~/.local/share/fono/conversations.sqlite`), both mode 0600. For a job
+  handed to a coding agent, that includes the commands it ran and the files
+  it touched, but not their output or the agent's answer.
 * API keys (`~/.config/fono/secrets.toml`, mode 0600, refuses to load if
   world-readable; `$ENV_VAR` references never touch disk).
 * Audio device names or application focus metadata.
@@ -61,6 +63,7 @@ cloud to this computer, never the other way.
 | Wake word, opt-in `[wakeword.wyoming]` client mode | idle microphone audio, continuously | the `wyoming-openwakeword` host on your LAN |
 | `stt.backend` / `tts.backend` = wyoming | recorded audio out / synthesized audio back | the Wyoming peer on your LAN |
 | `[tts.speak_on]` set (a Google Nest / Cast speaker, a UPnP device or an ESPHome device) | the synthesized speech, fetched by the device over HTTP on your LAN | the device you chose |
+| A coding agent that is on (installed, and not switched off under `[[delegate]]`), when you ask the assistant to hand it a job | the task the assistant wrote and the words you said that turn; the agent then works with its own model and tools | the agent's command (local, or wherever that command runs it); the agent's own provider |
 | Model download (`fono models install`) | HTTP GET (no auth, no identifiers) | `https://huggingface.co` or `FONO_MODEL_MIRROR` |
 
 The wake-word Wyoming **client** mode is the one flow that streams idle

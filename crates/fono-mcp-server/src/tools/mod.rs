@@ -153,6 +153,16 @@ pub trait Tool: Send + Sync {
 const ONE_WAY_NOTE: &str = "The user is not answering by voice. Do not call fono.listen or \
      fono.confirm; put any question in your written reply.";
 
+/// Set in the environment of every agent Fono starts to hand it a job. The
+/// agent passes its environment on to the MCP servers it starts, this one
+/// included. Kept in step with `fono_assistant::acp_client::DELEGATED_ENV`.
+pub const DELEGATED_ENV: &str = "FONO_DELEGATED";
+
+/// Whether this server was started by an agent that Fono itself started.
+fn delegated() -> bool {
+    std::env::var_os(DELEGATED_ENV).is_some_and(|v| !v.is_empty())
+}
+
 /// Why `tool` must not run under the current settings, phrased for the
 /// agent, or `None` when it may run.
 fn blocked_note(tool: &str, enabled: bool, voice: AgentVoice) -> Option<&'static str> {
@@ -187,6 +197,9 @@ pub struct ToolRegistry {
     /// Voice gate: the agent name and live `[mcp]` settings. `None` in a
     /// bare registry, which then runs every call.
     gate: Option<(Option<String>, LiveMcp)>,
+    /// Started by an agent that Fono started to hand it a job: the voice
+    /// tools stay silent whatever the settings say.
+    delegated: bool,
     /// Shared client identity, written by the server at `initialize`
     /// and shared (Arc) with every registered tool.
     client_identity: ClientIdentityHandle,
@@ -202,7 +215,12 @@ impl ToolRegistry {
     /// Empty registry. Use [`Self::default_with_context`] for a
     /// production server with the three standard voice tools.
     pub fn new() -> Self {
-        Self { tools: Vec::new(), gate: None, client_identity: McpContext::new_client_identity() }
+        Self {
+            tools: Vec::new(),
+            gate: None,
+            delegated: false,
+            client_identity: McpContext::new_client_identity(),
+        }
     }
 
     /// Register a tool (moved into a `Box<dyn Tool>`).
@@ -218,6 +236,7 @@ impl ToolRegistry {
         let mut reg = Self {
             tools: Vec::new(),
             gate: Some((ctx.agent.clone(), ctx.live_mcp.clone())),
+            delegated: delegated(),
             client_identity: ctx.client_identity.clone(),
         };
         reg.register(speak::SpeakTool::new(ctx));
@@ -258,7 +277,14 @@ impl ToolRegistry {
             return tool.call(arguments).await;
         };
         let mcp = live_mcp();
-        let voice = if mcp.enabled { mcp.voice_for(agent.as_deref()) } else { AgentVoice::Muted };
+        // An agent session Fono started to hand it a job stays silent: Fono
+        // speaks the result itself when the job ends, and two voices at once
+        // would talk over each other.
+        let voice = if mcp.enabled && !self.delegated {
+            mcp.voice_for(agent.as_deref())
+        } else {
+            AgentVoice::Muted
+        };
         if let Some(note) = blocked_note(name, mcp.enabled, voice) {
             let done = if name == "fono.speak" { "spoken" } else { "done" };
             return ToolCallResult::success(
@@ -351,8 +377,17 @@ mod tests {
     /// Call every tool once as `agent` under `mcp`; return, per tool, whether
     /// it ran and the JSON it returned (Null for a non-JSON body).
     async fn run_all(agent: Option<&str>, mcp: McpServer) -> Vec<(bool, serde_json::Value)> {
+        run_all_as(agent, mcp, false).await
+    }
+
+    async fn run_all_as(
+        agent: Option<&str>,
+        mcp: McpServer,
+        delegated: bool,
+    ) -> Vec<(bool, serde_json::Value)> {
         let mut reg = ToolRegistry::new();
         reg.gate = Some((agent.map(String::from), McpContext::fixed_mcp(mcp)));
+        reg.delegated = delegated;
         let ran = Arc::new(AtomicUsize::new(0));
         for name in TOOLS {
             reg.register(Counting(name, ran.clone()));
@@ -444,6 +479,15 @@ mod tests {
         assert_eq!(ran(&r), [false, false, false, false, true]);
         assert_eq!(r[0].1["spoken"], false);
         assert_eq!(r[0].1["voice"], "muted");
+    }
+
+    #[tokio::test]
+    async fn a_session_fono_started_is_muted_whatever_its_setting() {
+        let r = run_all_as(Some("codex"), mcp_with("codex", AgentVoice::TwoWay), true).await;
+        assert_eq!(ran(&r), [false, false, false, false, true]);
+        assert_eq!(r[0].1["voice"], "muted");
+        let r = run_all_as(None, mcp_with("codex", AgentVoice::TwoWay), true).await;
+        assert_eq!(ran(&r), [false, false, false, false, true], "unnamed servers too");
     }
 
     #[tokio::test]

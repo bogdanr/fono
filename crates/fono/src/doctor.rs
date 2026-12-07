@@ -602,9 +602,14 @@ pub fn gather(
                 &crate::session::assistant_prompt_context(
                     // Nobody is speaking during a health check, so no run is
                     // attributed to anyone and there is nothing to learn.
-                    crate::actions::build(c, paths, None, &crate::actions::Learning::none())
-                        .as_ref()
-                        .and_then(|a| a.hint.as_deref()),
+                    crate::actions::build(
+                        c,
+                        paths,
+                        &crate::access::Caller::key(),
+                        &crate::actions::Learning::none(),
+                    )
+                    .as_ref()
+                    .and_then(|a| a.hint.as_deref()),
                 ),
                 None,
                 Some(&c.assistant.prompt_main),
@@ -1564,6 +1569,47 @@ pub fn gather(
             out,
             "  voice preset         : assets/agent-presets/voice.md (see docs/coding-agents.md)"
         )?;
+        writeln!(out)?;
+    }
+
+    // ----------------------------------------------------------------
+    // Coding agents — which the assistant can hand work to (ACP)
+    // ----------------------------------------------------------------
+    if let Some(c) = cfg.as_ref() {
+        use crate::agent_jobs::Standing;
+        writeln!(out, "{}", head("Coding agents (hand work over, ACP):"))?;
+        col.section("Coding agents (ACP)");
+        let all = crate::agent_jobs::shown(c, paths);
+        let default = all.iter().find(|l| l.standing == Standing::On).map(|l| &l.agent.name);
+        for l in &all {
+            let command = l.agent.command.join(" ");
+            let (sev, state) = match l.standing {
+                Standing::On if default == Some(&l.agent.name) => (
+                    S::Ok,
+                    format!("on, default — {command}, works in {}", l.agent.workdir.display()),
+                ),
+                Standing::On => {
+                    (S::Ok, format!("on — {command}, works in {}", l.agent.workdir.display()))
+                }
+                Standing::Off => (S::Info, format!("off — {command}")),
+                Standing::Missing if l.install.is_empty() => {
+                    (S::Info, format!("not installed — `{}` not found", l.agent.command[0]))
+                }
+                Standing::Missing => (S::Info, format!("not installed — {}", l.install)),
+            };
+            let painted = if sev == S::Ok { ok(&state) } else { dim(&state) };
+            writeln!(out, "  {:<20} : {painted}", l.agent.name)?;
+            col.push(sev, &l.agent.name, &state);
+        }
+        let voices = if c.speaker.anyone_agents {
+            "the assistant key, and any voice by the wake word or a satellite"
+        } else if c.speaker.enabled {
+            "the assistant key; by the wake word or a satellite, enrolled voices ticked for Agents"
+        } else {
+            "the assistant key only (voice ID is off, so the wake word cannot hand work over)"
+        };
+        writeln!(out, "  {:<20} : {voices}", "who may")?;
+        col.push(S::Info, "who may", voices);
         writeln!(out)?;
     }
 

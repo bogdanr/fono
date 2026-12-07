@@ -84,6 +84,22 @@ pub fn wake_capture_source(speaking: bool, aec_source: Option<&str>) -> Option<S
     }
 }
 
+/// Set when the wake word starts an assistant turn, and taken by that turn.
+///
+/// The wake word synthesizes the same action as the assistant key, so without
+/// this the turn could not tell that the microphone was opened to the room
+/// rather than by someone at the keyboard — and only the room's requests have
+/// their voice checked (see [`crate::access`]). A flag left set by a fire the
+/// state machine dropped makes the next key press count as the wake word:
+/// stricter, never looser.
+static ASSISTANT_BY_WAKE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the assistant turn starting now was started by the wake word.
+/// Clears the flag.
+pub fn take_assistant_by_wake() -> bool {
+    ASSISTANT_BY_WAKE.swap(false, Ordering::AcqRel)
+}
+
 /// Map a configured wake target to the [`HotkeyAction`] it synthesizes — the
 /// same actions the physical hotkey produces.
 #[must_use]
@@ -477,6 +493,9 @@ fn run_detector(
                 "wake: fired phrase={:?} score={:.3} -> {action:?}",
                 decision.phrase, decision.score
             );
+            if target == WakeTarget::Assistant {
+                ASSISTANT_BY_WAKE.store(true, Ordering::Release);
+            }
             if action_tx.send(action).is_err() {
                 break; // daemon gone
             }

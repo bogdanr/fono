@@ -1,5 +1,178 @@
 # Fono — Project Status
-Last updated: 2026-12-06
+Last updated: 2026-12-07
+
+## 2026-12-07 — Hand-off on the first try; one alert per job
+
+Reported: simple requests ("change my brightness to 50%", the volume, a
+screenshot) were refused until the user said "use a coding agent"; a finished
+job showed a notification at once and was spoken much later.
+
+- **Routing**: the `hand_to_agent` description said "coding agent", "only
+  when the user asks for that kind of work" and "control devices yourself",
+  so a setting with no tool of its own was refused. It now names settings,
+  screenshots and commands and says to call it rather than say it can't or
+  promise without calling; 44 characters shorter than before. The ignored
+  routing test gained four such requests and two more that must not be
+  handed over. Groq `qwen/qwen3.8-27b`, 14 cases: 8 of 14 before; after, 40
+  of 42 over three runs (each miss once: asked permission first, or an empty
+  reply). The test now waits out a 429 instead of failing.
+- **Quick jobs**: the tool waited up to 8 s for the job to end, so a quick
+  job was said in the reply. Withdrawn after the live check below.
+- **Reports**: the late speech was most likely the 60 s gap between MCP
+  sessions — a report waited until no coding agent had spoken for a minute.
+  Not confirmed from logs (the daemon logs to its terminal). Reports now
+  interject (`Floor::interject`): they wait only for someone mid-sentence and
+  leave the sessions' order as it was. Never spoken over a recording: after
+  2 minutes busy the report is shown as a notification instead. The
+  notification is otherwise not sent; a stopped job is only filed.
+- The agent's `Summary:` line is now one sentence.
+
+Live check (Romanian, OpenCode, the user's daemon): brightness to 50% ended
+right at the 8 s wait, so "În curs." ("In progress.") was said after the
+change, with the result a second behind; Firefox memory took 17 s.
+
+- **Withdrawn**: waiting for quick jobs. The tool returns once the agent has
+  the job (or after 8 s) and the model says in at most four words that it is
+  under way, so that line always comes before the result.
+- **Report**: the summary alone, in the user's language, instead of the
+  English "OpenCode is done. …" in front of it. The agent's name comes first
+  only while another agent is also working (the user found "OpenCode" before
+  every result useless). Still spoken without a model pass; `agent_jobs
+  status` names the agent for the model.
+- **Tray**: while a job runs the icon is a gear (6 teeth, a hole) instead of
+  a dot, in the state's colour, and the status line adds "· agent working".
+  One shared `menu::icon_rgba` replaces the three backends' copies of the
+  dot. macOS and Windows not compiled here; CI builds both.
+
+Not verified: the new flow and the gear by eye and ear.
+
+Then: what agents did. Fono kept the agent's answer but not its steps; the
+agents keep everything in their own sessions. Kept minimal on request:
+
+- ACP client reads `tool_call_update` too (`Update::Step {id, title, ok}`,
+  `Update::Refused {id, title}`). Observed on OpenCode 2.4.5: the first
+  update says only "shell" or "read"; the real title (for a command, the
+  command line) and status come later, and a command ends with its status
+  and working directory alone. Goose 1.60.2 titles "shell · echo hello" from
+  the start. A bare tool name gets its command or first path.
+- History entry gains `Steps: …` (at most 20, 160 characters each, marked
+  only when failed or refused, `+N more`) and `Session: <id> (open it with:
+  …)` from the registry's new `acp_open` (OpenCode `opencode --session {id}`,
+  Goose `goose session --resume --session-id {id}`). Checked: OpenCode's
+  `session export` finds a job's session by id from another directory, and
+  Goose resumed one by id; OpenCode's own `--session` screen was not opened
+  here. No step output. Answer kept in memory cut from 100 KB to 8 KB
+  (no longer stored; see below). One daemon-log line per step as it ends.
+- Goose's ACP sessions are `session_type = acp` and do not appear in `goose
+  session list`; resuming by id works.
+- The ignored real-agent test now runs `echo heron` and checks the steps
+  line: passed on OpenCode and Goose.
+
+Then, from the history page: every job showed as a command whose call "was
+not recorded" (the report was filed as a result with no call before it), and
+the steps were buried at the end of the agent's long answer. Now each job is
+one command block: `<agent>` and its steps one per line on the visible line,
+the session line in the fold, then the spoken result as a Fono line. The
+agent's answer is no longer stored at all; it stays in the agent's session.
+The page's command text and fold keep line breaks (`white-space: pre-wrap`).
+One block per job rather than one per step, so agent steps do not crowd the
+Actions page's recent tool uses or a resumed conversation's window.
+
+## 2026-12-07 — Installed coding agents are on; hand-off shown everywhere
+
+Asked for: hand-off was missing from the tray and `fono doctor`, the settings
+section did not say what several agents do, and found agents were not on.
+
+- **On by default**: every registry agent whose ACP command is installed may
+  be handed work with no `[[delegate]]` entry. An entry sets the workdir,
+  switches one off (`enabled = false`, new field, default true) or adds an
+  agent of the user's own. The first agent on — entries, then registry
+  order — is the default. `agent_jobs::listed` is the one list behind the
+  tray, doctor, `fono agent list` and `configured()`; the settings page
+  mirrors its rules in script.
+- **Tray**: each agent under Coding agents has "Assistant can hand it work"
+  (marked "(default)" on the default), after its voice picker; agents with no
+  voice tools get a row of their own. `McpSnapshot.agents` is now `AgentRow`.
+- **Doctor**: new section "Coding agents (hand work over, ACP)": on/default
+  with command and workdir, off, or not installed with the install command,
+  and which voices may hand work over.
+- **CLI**: `fono agent on|off` replace `add|remove`; `on --default` moves an
+  agent first. `off` on a known agent writes `enabled = false`; on an agent of
+  the user's own it forgets the entry.
+- **Settings page**: an intro saying found agents are on, how one is chosen
+  by name or else the default, one job per agent at a time; per agent a
+  switch, Test, workdir; a Default agent picker when more than one is on;
+  Remove for agents of the user's own.
+
+Not verified: the tray and settings page by eye.
+
+## 2026-12-07 — The assistant hands work to coding agents (ACP)
+
+Asked for: say "ask OpenCode why the tests fail" and have the assistant hand
+the job to a coding agent, for every agent where Fono already does MCP, with
+remote agents, an easy setup in the tray and the settings page, safe on
+headless machines, and at most about 100 KB of binary. Design and reasons in
+ADR 0045; setup guide in `docs/coding-agents.md#handing-work-to-an-agent`.
+
+- **Client** (`fono-assistant/src/acp_client.rs`): ACP version 1 over a
+  child's stdin/stdout, no new crates. Declares no client capability; every
+  permission request is answered with `reject_once` (or `cancelled`). Keeps
+  the agent's stderr to explain a failure.
+- **Jobs** (`fono/src/agent_jobs.rs`): tools `hand_to_agent` and
+  `agent_jobs`, offered with or without Home Assistant tools, also as grammar
+  rows. A job returns to the turn within 8 s; the report is spoken, filed in
+  the history and shown as a notification. One job per agent; a process per
+  agent, stopped after 10 minutes idle. `follow_up` carries the last session
+  on, across a restarted process (`session/resume`, else `session/load`).
+- **Who may** (`fono/src/access.rs`): the assistant key may do everything;
+  wake word and satellites go by the voice: per-speaker Tools/Agents ticks
+  (`speakers.sqlite` columns `may_tools`, `may_agents`, default on) and
+  `[speaker].anyone_tools` (on) / `anyone_agents` (off). Refusals happen at
+  call time; the offered tools never change with the speaker. A learned
+  phrase is not replayed for a barred voice. The wake word marks its turn
+  (`wake::take_assistant_by_wake`).
+- **Config**: `[[delegate]]` entries `{name, command, workdir, label}`; the
+  first is the default. Registry gains `acp_command` / `acp_install`
+  (opencode, goose, gemini; claude-code → `claude-agent-acp`, codex →
+  `codex-acp`). Forge and Crush have none.
+- **Surfaces**: `fono agent list|add|remove|test [--prompt]`; settings
+  section "Coding agents" (switch, Test button, workdir, add a command);
+  Speakers table gains Tools/Agents ticks and the two "unrecognised voices"
+  switches; tray "Coding agents" shows running jobs, "Stop agent jobs" and
+  "Hand work to agents…". `fono mcp serve` under `FONO_DELEGATED=1` is muted.
+
+Verified:
+
+- `fono agent test <x> --prompt` passed against `opencode acp` (2.4.5),
+  `goose acp` (1.60.2) and `ssh -o BatchMode=yes 192.168.0.81
+  /root/.opencode/bin/opencode acp`; each answered "pong" in 1.3 to 2.0 s.
+- Live job test (`a_real_agent_does_a_job_and_remembers_it_for_a_follow_up`,
+  ignored by default): job, report, then a follow-up in a new process that
+  recalls the first job's code word. Passed on all three commands; the
+  remote one without the process restart.
+- Routing (`routes_work_to_agents_and_nothing_else`, ignored by default)
+  with the configured Groq assistant: 8 of 8 first calls right — four
+  hand-offs (one in Romanian), one status check, two plain questions and a
+  light command with no hand-off. This machine has no Home Assistant tools
+  switched on, so the house tools were not competing.
+- OpenCode and Goose pass `FONO_DELEGATED` on to MCP servers they start.
+- Gate: fmt, clippy `-D warnings`, 2,258 tests pass (28 ignored).
+
+Not verified: a real F8 or wake-word turn through the daemon end to end; the
+settings section and tray menu by eye; Gemini CLI and the Claude Code and
+Codex adapters (not installed here); how often a short wake-word command from
+an enrolled voice is refused.
+
+**Size: +194,560 B** (24,971,952 → 25,166,512 B, `release-slim`), against a
+target of about 100 KB; under the 25 MiB budget. First build was +245,888 B;
+trimmed by short lists instead of hash maps, tool schemas as JSON text, one
+boxed copy of the request and check futures, and `[[delegate]]` as a list
+instead of a map (the map's tree code alone was about 17 KB). What is left,
+from a symbol diff against the 0.22.0 build: the ACP client about 39 KB, jobs
+about 31 KB, the `fono agent` commands about 21 KB with clap, the config
+entry's serde code about 15 KB, daemon hooks and the announcer about 13 KB,
+the tool builder about 12 KB, web page script 6 KB. Getting near 100 KB means
+dropping features; the user decides.
 
 ## 2026-12-06 — Release 0.22.0 prepared
 

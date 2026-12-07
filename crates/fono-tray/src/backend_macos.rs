@@ -269,16 +269,17 @@ fn init_ui(mtm: MainThreadMarker, tooltip: String, actions: mpsc::UnboundedSende
     let status_item =
         NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     let target = FonoTrayTarget::new(mtm, actions);
-    apply_state_to_item(mtm, &status_item, TrayState::Idle, &tooltip);
+    apply_state_to_item(mtm, &status_item, TrayState::Idle, false, &tooltip);
     TRAY_UI.with(|ui| *ui.borrow_mut() = Some(TrayUi { status_item, target, tooltip }));
     tracing::debug!("tray icon ready (NSStatusItem)");
 }
 
-/// Repaint icon + tooltip for a state change. Runs on the main thread.
-fn apply_state(mtm: MainThreadMarker, state: TrayState) {
+/// Repaint icon + tooltip for a state change, or for a coding agent job
+/// starting or ending (`busy`). Runs on the main thread.
+fn apply_state(mtm: MainThreadMarker, state: TrayState, busy: bool) {
     TRAY_UI.with(|ui| {
         if let Some(ui) = ui.borrow().as_ref() {
-            apply_state_to_item(mtm, &ui.status_item, state, &ui.tooltip);
+            apply_state_to_item(mtm, &ui.status_item, state, busy, &ui.tooltip);
         }
     });
 }
@@ -287,11 +288,12 @@ fn apply_state_to_item(
     mtm: MainThreadMarker,
     item: &NSStatusItem,
     state: TrayState,
+    busy: bool,
     tooltip: &str,
 ) {
     if let Some(button) = item.button(mtm) {
-        button.setImage(Some(&icon_image(state)));
-        let tip = format!("{tooltip}\n{}", menu::status_label(state));
+        button.setImage(Some(&icon_image(state, busy)));
+        let tip = format!("{tooltip}\n{}", menu::status_label(state, busy));
         button.setToolTip(Some(&NSString::from_str(&tip)));
     }
 }
@@ -387,27 +389,13 @@ fn wire(
     item.setTag(isize::try_from(idx).unwrap_or(0));
 }
 
-/// Solid-colour circle icon tinted by FSM state — same rasterizer
-/// shape and palette as the Linux backend (`menu::state_color`), in
-/// RGBA byte order for `NSBitmapImageRep`. Rendered at 32×32 px and
-/// displayed at 18×18 pt, the conventional menu-bar icon size.
-fn icon_image(state: TrayState) -> Retained<NSImage> {
-    const SIZE: i32 = 32;
+/// The shared icon ([`menu::icon_rgba`]), already in the RGBA byte order
+/// `NSBitmapImageRep` wants. Rendered at 32×32 px and displayed at 18×18 pt,
+/// the conventional menu-bar icon size.
+fn icon_image(state: TrayState, busy: bool) -> Retained<NSImage> {
+    const SIZE: i32 = menu::ICON_SIZE as i32;
     const POINT_SIZE: f64 = 18.0;
-    let (r, g, b) = menu::state_color(state);
-    let mut data = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    let c = SIZE / 2;
-    let radius = (SIZE / 2) - 2;
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let (dx, dy) = (x - c, y - c);
-            if dx * dx + dy * dy <= radius * radius {
-                data.extend_from_slice(&[r, g, b, 0xff]);
-            } else {
-                data.extend_from_slice(&[0, 0, 0, 0]);
-            }
-        }
-    }
+    let data = menu::icon_rgba(state, busy);
     // SAFETY: NULL planes ask the rep to allocate its own buffer; we
     // then copy exactly pixelsWide*pixelsHigh*4 bytes into it. All
     // geometry arguments are consistent (32-bit RGBA, meshed).
@@ -525,7 +513,8 @@ pub fn spawn(
                         continue;
                     }
                     snap.state = state;
-                    dispatch(move |mtm| apply_state(mtm, state));
+                    let busy = !snap.mcp.jobs.is_empty();
+                    dispatch(move |mtm| apply_state(mtm, state, busy));
                     // The menu embeds the status row, so a state flip
                     // re-renders it too.
                     push_menu(&snap, &stt_labels, &polish_labels, &assistant_labels, &tts_labels);
@@ -546,6 +535,11 @@ pub fn spawn(
                     };
                     if next == snap {
                         continue;
+                    }
+                    let busy = !next.mcp.jobs.is_empty();
+                    if busy != !snap.mcp.jobs.is_empty() {
+                        let state = next.state;
+                        dispatch(move |mtm| apply_state(mtm, state, busy));
                     }
                     snap = next;
                     push_menu(&snap, &stt_labels, &polish_labels, &assistant_labels, &tts_labels);

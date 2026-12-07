@@ -59,10 +59,6 @@ use super::{
     RecentProvider, TrayAction, TrayState, UpdateProvider, WyomingEnabledProvider,
 };
 
-/// Icon side length in pixels. Windows scales the 16×16 notification
-/// slot from this; 32 keeps the tinted circle crisp on high-DPI panels.
-const ICON_SIZE: i32 = 32;
-
 /// A unit of work shipped from the tokio poll task to the tray thread.
 /// Both variants carry only `Send` data (`Vec<MenuNode>` is pure data,
 /// `TrayState` is `Copy`) so they cross the thread boundary freely —
@@ -70,8 +66,9 @@ const ICON_SIZE: i32 = 32;
 enum TrayCommand {
     /// Rebuild the whole context menu from a fresh node tree.
     SetMenu(Vec<MenuNode>),
-    /// Repaint the icon + tooltip for a new FSM state.
-    SetIcon(TrayState),
+    /// Repaint the icon + tooltip for a new FSM state, or for a coding agent
+    /// job starting or ending (`true` while one runs).
+    SetIcon(TrayState, bool),
 }
 
 // -------------------------------------------------------------------------
@@ -88,7 +85,7 @@ fn run_tray_thread(
     cmd_rx: std_mpsc::Receiver<TrayCommand>,
 ) {
     let builder = TrayIconBuilder::new().with_menu(Box::new(Menu::new())).with_tooltip(&tooltip);
-    let builder = match icon(TrayState::Idle) {
+    let builder = match icon(TrayState::Idle, false) {
         Some(ic) => builder.with_icon(ic),
         None => builder,
     };
@@ -140,11 +137,11 @@ fn run_tray_thread(
                     tray.set_menu(Some(Box::new(new_menu)));
                     registry = new_registry;
                 }
-                Ok(TrayCommand::SetIcon(state)) => {
-                    if let Some(ic) = icon(state) {
+                Ok(TrayCommand::SetIcon(state, busy)) => {
+                    if let Some(ic) = icon(state, busy) {
                         let _ = tray.set_icon(Some(ic));
                     }
-                    let tip = format!("{tooltip}\n{}", menu::status_label(state));
+                    let tip = format!("{tooltip}\n{}", menu::status_label(state, busy));
                     let _ = tray.set_tooltip(Some(&tip));
                 }
                 Err(std_mpsc::TryRecvError::Empty) => break,
@@ -217,29 +214,16 @@ fn build_items(
     out
 }
 
-/// Solid-colour circle icon tinted by FSM state — same rasterizer
-/// shape and palette as the Linux/macOS backends (`menu::state_color`),
-/// in RGBA byte order for [`Icon::from_rgba`]. Returns `None` only if
-/// the (fixed, known-good) geometry is somehow rejected.
-fn icon(state: TrayState) -> Option<Icon> {
-    let (r, g, b) = menu::state_color(state);
-    let mut data = Vec::with_capacity((ICON_SIZE * ICON_SIZE * 4) as usize);
-    let center = ICON_SIZE / 2;
-    let radius = (ICON_SIZE / 2) - 2;
-    for y in 0..ICON_SIZE {
-        for x in 0..ICON_SIZE {
-            let (dx, dy) = (x - center, y - center);
-            if dx * dx + dy * dy <= radius * radius {
-                data.extend_from_slice(&[r, g, b, 0xff]);
-            } else {
-                data.extend_from_slice(&[0, 0, 0, 0]);
-            }
-        }
-    }
-    match Icon::from_rgba(data, ICON_SIZE as u32, ICON_SIZE as u32) {
+/// The shared icon ([`menu::icon_rgba`]), already in the RGBA byte order
+/// [`Icon::from_rgba`] wants. Returns `None` only if the (fixed,
+/// known-good) geometry is somehow rejected.
+fn icon(state: TrayState, busy: bool) -> Option<Icon> {
+    let data = menu::icon_rgba(state, busy);
+    match Icon::from_rgba(data, menu::ICON_SIZE, menu::ICON_SIZE) {
         Ok(ic) => Some(ic),
         Err(err) => {
-            tracing::warn!("tray: failed to rasterize the {ICON_SIZE}x{ICON_SIZE} icon: {err}");
+            let size = menu::ICON_SIZE;
+            tracing::warn!("tray: failed to rasterize the {size}x{size} icon: {err}");
             None
         }
     }
@@ -324,7 +308,7 @@ pub fn spawn(
             llm_server_enabled: llm_enabled_provider(),
         };
         // First render.
-        if cmd_tx.send(TrayCommand::SetIcon(snap.state)).is_err() {
+        if cmd_tx.send(TrayCommand::SetIcon(snap.state, !snap.mcp.jobs.is_empty())).is_err() {
             return;
         }
         if !push_menu(&cmd_tx, &snap, &stt_labels, &polish_labels, &assistant_labels, &tts_labels) {
@@ -342,7 +326,8 @@ pub fn spawn(
                         continue;
                     }
                     snap.state = state;
-                    if cmd_tx.send(TrayCommand::SetIcon(state)).is_err() {
+                    let busy = !snap.mcp.jobs.is_empty();
+                    if cmd_tx.send(TrayCommand::SetIcon(state, busy)).is_err() {
                         break;
                     }
                     // The menu embeds the status row, so a state flip
@@ -369,6 +354,12 @@ pub fn spawn(
                     };
                     if next == snap {
                         continue;
+                    }
+                    let busy = !next.mcp.jobs.is_empty();
+                    if busy != !snap.mcp.jobs.is_empty()
+                        && cmd_tx.send(TrayCommand::SetIcon(next.state, busy)).is_err()
+                    {
+                        break;
                     }
                     snap = next;
                     if !push_menu(

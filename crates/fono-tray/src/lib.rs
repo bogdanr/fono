@@ -137,16 +137,33 @@ pub type MicrophonesProvider = Arc<dyn Fn() -> (Vec<String>, u8) + Send + Sync>;
 /// a related field).
 pub type PreferencesProvider = Arc<dyn Fn() -> PreferencesSnapshot + Send + Sync>;
 
+/// One coding agent in the "Coding agents" submenu.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentRow {
+    pub label: String,
+    /// How much voice it gets, indexing [`menu::AGENT_VOICES`]: `Some` for an
+    /// agent Fono added its voice tools to.
+    pub voice: Option<u8>,
+    /// Whether it asks before each Fono tool call. `None` for an agent that
+    /// never asks, which gets no permission row.
+    pub ask_first: Option<bool>,
+    /// Whether the assistant may hand it work. `None` when it cannot be: no
+    /// ACP mode, or its command is not installed.
+    pub handoff: Option<bool>,
+    /// The agent used when a request names none.
+    pub default: bool,
+}
+
 /// What the tray shows about coding agents, read from the user config.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct McpSnapshot {
     /// `[mcp] enabled`: the "MCP (local)" checkmark under Servers.
     pub enabled: bool,
-    /// One `(display name, voice, ask first)` row per agent Fono has added
-    /// itself to, in `[mcp.agents]` order. `voice` indexes
-    /// [`menu::AGENT_VOICES`]. `ask first` is `None` for an agent that never
-    /// asks before tool calls, which gets no permission row in the menu.
-    pub agents: Vec<(String, u8, Option<bool>)>,
+    /// One row per agent: first those Fono added its voice tools to, in
+    /// `[mcp.agents]` order, then any other the assistant can hand work to.
+    pub agents: Vec<AgentRow>,
+    /// The jobs handed to agents that are still running, one line each.
+    pub jobs: Vec<String>,
 }
 
 /// Provider returning the [`McpSnapshot`]. Polled on the same ~2 s
@@ -387,6 +404,11 @@ pub enum TrayAction {
     /// both the OpenAI and Ollama wire formats, which share the single
     /// listener (ADR 0036).
     ToggleLlmServer,
+    /// Switch whether the assistant may hand one coding agent work. The
+    /// `u8` indexes [`McpSnapshot::agents`] at the time of the click.
+    ToggleAgentHandoff(u8),
+    /// Stop every job handed to a coding agent.
+    StopAgentJobs,
     Quit,
 }
 

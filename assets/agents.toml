@@ -41,6 +41,15 @@
 #   permissions_allow — rules `fono agent-setup` adds to `permissions.allow`
 #                     in that file, so the agent runs Fono's tools without
 #                     asking. Existing rules are kept.
+#   acp_command     — optional; the command that starts the agent speaking
+#                     ACP on stdin/stdout, so the assistant can hand it work
+#                     (`[delegate]` in config.toml). Empty when the agent has
+#                     no such mode.
+#   acp_install     — optional; one line telling the user how to get
+#                     `acp_command` when it is a separate adapter.
+#   acp_open        — optional; the command that opens one of the agent's
+#                     sessions, `{id}` standing for the session id. Shown in
+#                     the history beside a job the agent did.
 
 [[agent]]
 name = "forge"
@@ -63,6 +72,9 @@ install_command = "curl -fsSL https://claude.ai/install.sh | sh"
 # `mcp__fono` matches every tool of the `fono` MCP server.
 permissions_path = "~/.claude/settings.json"
 permissions_allow = ["mcp__fono"]
+# Claude Code has no ACP mode of its own; the ACP project's adapter adds one.
+acp_command = ["claude-agent-acp"]
+acp_install = "npm install -g @agentclientprotocol/claude-agent-acp"
 
 [[agent]]
 name = "cursor"
@@ -83,6 +95,9 @@ mcp_format = "codex-toml"
 preset_injection = "agents-md"
 # Official native installer from OpenAI (no Node.js required).
 install_command = "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+# Codex has no ACP mode of its own; the ACP project's adapter adds one.
+acp_command = ["codex-acp"]
+acp_install = "npm install -g @agentclientprotocol/codex-acp"
 
 [[agent]]
 name = "gemini"
@@ -95,6 +110,7 @@ preset_injection = "none"
 # upstream options are npm or Homebrew. Both pull in toolchains we
 # don't want to assume, so leave install_command empty and let the
 # user pick. See https://github.com/google-gemini/gemini-cli.
+acp_command = ["gemini", "--acp"]
 
 [[agent]]
 name = "opencode"
@@ -104,6 +120,8 @@ args = []
 mcp_config_path = "${XDG_CONFIG_HOME:-~/.config}/opencode/opencode.json"
 mcp_format = "opencode-json"
 preset_injection = "agents-md"
+acp_command = ["opencode", "acp"]
+acp_open = "opencode --session {id}"
 
 [[agent]]
 name = "goose"
@@ -113,6 +131,8 @@ args = []
 mcp_config_path = "${XDG_CONFIG_HOME:-~/.config}/goose/config.yaml"
 mcp_format = "goose-yaml"
 preset_injection = "agents-md"
+acp_command = ["goose", "acp"]
+acp_open = "goose session --resume --session-id {id}"
 
 [[agent]]
 name = "crush"

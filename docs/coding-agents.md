@@ -150,7 +150,9 @@ speaks while the microphone is open for an answer. The session that spoke last c
 speak again at once. Any other session waits until 60 seconds have passed with
 nobody speaking; a `fono.speak` call marked `importance: "status"` is skipped
 instead of waiting and returns `{"spoken": false, "reason": "floor_busy"}`. Without
-the daemon there is no coordination and agents can overlap.
+the daemon there is no coordination and agents can overlap. The report of a job
+handed to an agent waits only for whoever is speaking to finish, and leaves the
+order of the sessions as it was.
 
 Each connecting agent is identified by its MCP `clientInfo.name`, so Fono can speak
 with a **different voice per program** — the coding agent, a chat notifier, and a coach
@@ -500,6 +502,147 @@ and `~/.config/crush/crush.json`
 (`{"type": "stdio", "command": "fono", "args": ["mcp", "serve", "--agent", "crush"]}`).
 An `opencode.jsonc` file is not edited, because rewriting it would drop its
 comments; add the entry by hand.
+
+---
+
+## Handing work to an agent
+
+Everything above is the agent driving Fono. This is the other way round: you
+ask the assistant for something that needs this computer — a command, a
+setting, a screenshot, files, code or email — and it hands the job to a coding
+agent. You do not have to name one.
+
+> "Turn the volume up to 100%."
+> "Ask OpenCode why the build fails on the release branch."
+> "Have the box agent check my email for invoices from March and tell me why
+> they differ."
+
+The assistant says it is on it as soon as the agent has the job, and the tray
+icon turns from a dot into a gear until the job ends. When the agent is done,
+Fono says its one-sentence result ("The volume is at 100%") as soon as nothing
+else is speaking or recording. The agent's name comes first only while another
+agent is also working. The result is shown as a notification instead only when
+it cannot be said: no voice is set up, or the assistant stayed busy for 2
+minutes. Ask "what did it find?" later and the assistant reads the report
+back. "Stop the agent" stops it. "And March?" carries on the same agent
+session, so it keeps what it already read.
+
+The conversation history (<http://127.0.0.1:10808/#/history>) shows each job as
+a command: the agent, the steps it took one per line, and under them its
+session, followed by what Fono said.
+
+```text
+Command · worked
+  opencode cat /sys/class/backlight/intel_backlight/max_brightness
+  echo 87272 > /sys/class/backlight/intel_backlight/brightness
+  └ Session: ses_dad7… (open it with: opencode --session ses_dad7…)
+Fono  The brightness is at 50%.
+```
+
+At most 20 steps are listed, each cut to 160 characters, marked only when it
+failed or was refused. Neither their output nor the agent's own answer is
+kept: the agent keeps everything in that session, which OpenCode and Goose
+open with the command shown; for other agents, look the id up in the agent.
+The daemon log has one line per step as it ends.
+
+Fono talks to the agent over ACP (Agent Client Protocol): it starts a command
+and exchanges JSON messages with it on its standard input and output. See
+[ADR 0045](decisions/0045-delegating-to-coding-agents-over-acp.md).
+
+### Which agents
+
+Every agent below that is installed is on: Fono uses what it finds, as it does
+for the voice tools, and you switch off what you do not want.
+
+- **Several at once.** All agents that are on are offered to the assistant.
+  Say an agent's name to choose it ("ask Goose to …"); otherwise the
+  **default** does the job, which is the first one on. Each agent does one job
+  at a time; different agents can work at the same time.
+- **Where to switch.** The tray (**Coding agents → an agent → Assistant can
+  hand it work**), the **Coding agents** section of the settings page (a switch,
+  a Test button, where it works, and the default), or the command line.
+- **What is going on.** `fono agent list` and `fono doctor` show each agent:
+  on, default, off, or not installed with the command that installs it.
+
+```sh
+fono agent list                        # on, off, default, and what to install
+fono agent on opencode --workdir ~/Work --default
+fono agent test opencode --prompt      # start it, open a session, have it say "pong"
+fono agent off goose                   # stays off until switched on again
+```
+
+| Agent | Command Fono runs | Notes |
+|---|---|---|
+| OpenCode | `opencode acp` | |
+| Goose | `goose acp` | |
+| Gemini CLI | `gemini --acp` | |
+| Claude Code | `claude-agent-acp` | adapter: `npm install -g @agentclientprotocol/claude-agent-acp` |
+| Codex | `codex-acp` | adapter: `npm install -g @agentclientprotocol/codex-acp` |
+
+Forge and Crush have no ACP mode and cannot be handed work.
+
+### Any other command
+
+An agent is a command that speaks ACP on its standard input and output.
+Anything you can put in front of that command works, which is how an agent on
+another machine, under another user or in a container is set up:
+
+```sh
+fono agent on box --workdir /home/me/Work -- ssh -o BatchMode=yes box opencode acp
+fono agent on sandboxed -- sudo -u agent -H opencode acp
+fono agent test box --prompt
+fono agent off box                     # an agent of your own is forgotten
+```
+
+Rules for the command, so the check passes:
+
+1. **Nothing but ACP on standard output.** No banner, no `echo` in a login
+   script. Errors and logs belong on standard error, which Fono keeps to
+   explain a failure. `ssh` with a `BatchMode=yes` key login is the simplest
+   way to keep a password prompt from hanging it.
+2. **Absolute paths over `ssh`.** The remote shell may not have the agent on
+   its `PATH`; `/home/me/.opencode/bin/opencode acp` always works.
+3. **`--workdir` is a path where the agent runs.** A leading `~` is expanded
+   on this computer, so for another machine give an absolute path there.
+4. **Sign the agent in where it runs.** `opencode auth login`,
+   `goose configure`, and so on. A check that fails with "needs you to sign
+   in" quotes the agent's own instructions.
+
+`fono agent test` names the step that failed and what to do about it. A
+coding agent setting Fono up can run it, fix the command, and run it again.
+
+### Who may hand work over
+
+A press of the assistant key always may. When the wake word or a network
+satellite opened the microphone, the Speakers settings decide: each enrolled
+voice has an **Agents** tick (on when enrolled), and **Unrecognised voices may
+hand work to agents** is off. With voice ID off, every voice is unrecognised,
+so the wake word cannot start a job until you enroll your voice or allow any
+voice. The same pair of settings exists for tools (Home Assistant), where any
+voice may by default.
+
+A voice match is identification, not authentication: a recording of your voice
+can pass it. Decide what an agent may do on its own with that in mind.
+
+### What an agent may do
+
+Fono answers every permission request the agent sends with no, because nobody
+is at a screen to answer it. The report says what was refused:
+
+> "The build fails because a test fixture is missing. It needed permission
+> for rm -rf target and Fono said no; allow that in OpenCode's own settings if
+> you want it to."
+
+What the agent may do without asking is set in the agent's own configuration
+(for OpenCode the `permission` block of `opencode.json`, for Claude Code
+`~/.claude/settings.json`). On a shared or headless machine, run the agent as a
+user that can reach only what it should, and give Fono that command.
+
+### Quiet sessions
+
+A session Fono starts gets `FONO_DELEGATED=1` in its environment, and Fono's
+own voice tools stay silent in it whatever that agent's voice setting is, so
+the agent does not talk over the report.
 
 ---
 
