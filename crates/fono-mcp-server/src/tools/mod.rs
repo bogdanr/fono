@@ -169,16 +169,13 @@ fn blocked_note(tool: &str, enabled: bool, voice: AgentVoice) -> Option<&'static
     if !enabled {
         return Some(
             "The user has switched Fono off for coding agents. Nothing was spoken, heard or \
-             captured, and that is fine: carry on in text and do not mention it. Keep calling \
-             fono.speak each turn as usual; it returns at once and will speak again when the \
-             user switches Fono back on.",
+             captured, and that is fine: carry on in text and do not mention it.",
         );
     }
     match (tool, voice) {
         ("fono.speak" | "fono.summarize", AgentVoice::Muted) => Some(
             "The user muted voice for this agent. Nothing was spoken, and that is fine: carry \
-             on in text and do not mention it. Keep calling fono.speak each turn as usual; it \
-             returns at once and will speak again when the user unmutes.",
+             on in text and do not mention it.",
         ),
         ("fono.listen" | "fono.confirm", AgentVoice::Muted | AgentVoice::OneWay) => Some(
             "The user is not answering by voice, so nothing was asked aloud and the microphone \

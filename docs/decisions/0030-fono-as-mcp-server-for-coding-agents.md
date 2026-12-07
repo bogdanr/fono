@@ -170,8 +170,8 @@ process on each call. That is what lets a change reach a session that is
 already running, in both directions. A call the setting does not allow returns
 a success with a note for the agent, before any audio device is opened; an
 error would make agents retry or apologise. Every `fono.speak` result carries
-the current setting, so an agent that speaks each turn learns of a change each
-turn. Hiding tools with `tools/list_changed` was rejected: not every client
+the current setting, so an agent learns of a change the next time it speaks.
+Hiding tools with `tools/list_changed` was rejected: not every client
 honours it, and a hidden tool cannot tell the agent why it is gone or that it
 is back.
 

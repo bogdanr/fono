@@ -1,6 +1,23 @@
 # Fono — Project Status
 Last updated: 2026-12-07
 
+## 2026-12-07 — Coding agents speak only when it matters
+
+Reported: agents spoke through Fono on every turn, which got annoying.
+
+- The voice preset (`assets/agent-presets/voice.md`) no longer says to call
+  `fono.speak` every turn or to keep calling it while muted. Agents speak when
+  work the user waited on is done, they need the user, or something failed; at
+  most once per turn. In `two-way` they write a question in the reply before
+  asking it by voice, so the user can read it first. Rewritten shorter: 91
+  lines / 751 words to 32 / 265.
+- The muted and switched-off notes in `ToolRegistry::call` lost "keep calling
+  fono.speak each turn". This repo's `AGENTS.md` copy was re-synced (the old
+  copy also told agents to open the mic for follow-ups).
+- Not measured: how often agents speak now. Next steps if still too chatty:
+  skip speech while the agent's own window is focused, and a chime instead of
+  the spoken opening cue.
+
 ## 2026-12-07 — Hand-off on the first try; one alert per job
 
 Reported: simple requests ("change my brightness to 50%", the volume, a

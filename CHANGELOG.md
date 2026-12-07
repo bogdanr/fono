@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Coding agents are checked by themselves** when you open their section on
   the settings page and when you switch one on. A tick or cross beside each
   agent replaces the Test buttons; hover it for the details.
+- **Coding agents speak through Fono only when it matters:** when work you
+  were waiting on is done, when they need you, or when something failed, at
+  most once per turn. They used to speak on every turn. In two-way voice they
+  write a question on screen before asking it aloud.
 - **Speech-to-text services Fono has no client for are no longer offered:**
   AssemblyAI, Azure, Google Cloud Speech and Nemotron. The settings page, setup
   and `fono use` offered them, and choosing one stopped dictation working.

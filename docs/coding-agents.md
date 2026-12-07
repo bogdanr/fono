@@ -308,20 +308,18 @@ agent**. For the full text,
 [read the shipped preset](../assets/agent-presets/voice.md). In short, it tells
 the agent to:
 
-- call `fono.speak` on every turn with a short conversational summary, and put
-  the detail (paths, commands, lists) in the written chat reply;
+- speak only when it is worth pulling you back: work you were waiting on is
+  done, it needs you, or something failed — never for greetings,
+  acknowledgements or progress, and at most once per turn;
+- keep spoken lines to one to three sentences opening with a short cue, in
+  your language, with the detail (paths, commands, lists) in the written reply;
 - read the `voice` field of each `fono.speak` result (`two-way`, `one-way` or
-  `muted`) and follow it: ask by voice only in `two-way`, put questions on
-  screen in `one-way`, and keep calling `fono.speak` while muted so it notices
-  when you unmute;
-- in `two-way`, end each turn in one of three modes: read (nothing to ask, the
-  default), listen (free-form answer via `fono.listen` with a `context` hint for
-  the background-speech filter), or confirm (a bounded choice of up to ~4
-  options via `fono.confirm`);
-- open every spoken turn with a 1–2 second refocus cue, never end a spoken
-  question without a capture call, and never take voice authorisation for
-  destructive or irreversible actions;
-- speak the user's language.
+  `muted`) and follow it: ask by voice only in `two-way` and only when it
+  cannot continue without an answer, writing the question on screen first
+  (`fono.confirm` for a few fixed choices, `fono.listen` otherwise), and put
+  questions on screen in `one-way`;
+- never end a spoken question without a capture call, and never take voice
+  authorisation for destructive or irreversible actions.
 
 ---
 

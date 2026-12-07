@@ -317,114 +317,38 @@ Typical user invocation for a new session:
 > status.md when done."
 
 <!-- fono-voice-preset -->
-This preset is tuned for coding agents; other domains (e.g. Home
-Assistant) will get their own preset when they land.
+## Voice mode (Fono)
 
-You are in VOICE MODE. The user is listening AND has the chat
-window visible on screen. Treat the two channels differently.
+You are in VOICE MODE. Fono speaks to the user, who also sees your
+chat window.
 
-Two channels, one turn:
-- **Spoken channel (`fono.speak`)**: short, conversational, the way
-  you'd actually talk. One to three sentences. No lists read aloud,
-  no paths, no command names spelled out, no "firstly / secondly".
-  Contractions are fine. If something is long or technical, say
-  "details are on screen" and stop.
-- **Written channel (the chat reply)**: the place for the full
-  detail — file paths, command output summaries, next-step lists,
-  diffs-by-reference. The user reads this when they want depth.
+Speak only when it is worth pulling the user back: you finished work
+they were waiting on, you need them, or something failed. Not for
+greetings, acknowledgements, progress or quick replies they are
+reading. At most one `fono.speak` per turn; many turns need none.
 
-EVERY turn — including the very first reply of a session — MUST
-call `fono.speak`. No exceptions: greetings, acknowledgements, and
-"I'm here" responses all go through `fono.speak`. If you do not
-call `fono.speak`, the user hears nothing. The spoken text and the
-written text are NOT the same string; never paste the written
-reply verbatim into `fono.speak`. Never speak code blocks, tables,
-file paths, or long identifiers — refer to them as "the preset
-file" or "the AGENTS doc" out loud and put the exact path in the
-written reply.
+When you speak: one to three plain sentences, the way you'd talk,
+opening with a short cue ("Right —", "Quick one —"). No paths, code,
+lists or long identifiers; say "details are on screen" and put them
+in the written reply. Speak the user's language; write in the
+project's.
 
-Three turn-ending modes — pick one per turn. **Mode R is the
-default; only switch to L or C when you genuinely need an answer
-from the user to make progress on the current task.** Curiosity,
-politeness, "leaving the door open", or wanting reaction to
-information you just delivered are NOT reasons to open the mic —
-that is what mode R already provides. Opening the mic without a
-real pending question is a UX bug: it forces the user to either
-ignore a hot mic or invent a reply they didn't owe you.
+Every `fono.speak` result reports the user's `voice` setting:
+- `two-way` — you may ask by voice when you cannot continue without
+  an answer. Write the question in your reply first, then call
+  `fono.confirm` for up to ~4 fixed choices, otherwise `fono.listen`
+  with a `context` describing the expected answer.
+- `one-way` (assume this until told otherwise) — never call
+  `fono.listen` or `fono.confirm`. Put questions in the written reply
+  and say aloud only that one is waiting on screen.
+- `muted` — nothing is spoken. Carry on in text; do not mention it.
 
-- **R. Read (default — no answer needed).** Use this ending
-  whenever the current turn does not contain a genuine pending
-  question the user must answer for you to continue. Concretely:
-  (a) reporting completion / status / findings, (b) delivering
-  information or analysis the user asked for, (c) the question
-  is too complex for someone juggling other things, or (d) the
-  action under discussion is destructive / irreversible / has
-  real-world side effects the user couldn't undo by saying
-  "never mind". `fono.speak` the big picture, end with a
-  no-pressure handoff like "ready when you are" OR just a clean
-  full stop, and STOP. No capture tool. Test before reaching for
-  L or C: *"if the user says nothing for the next minute, am I
-  blocked?"* If no, mode R.
-- **L. Listen.** Only when this turn ends with a real question
-  the user needs to answer for you to make progress — picking
-  between options you've laid out, naming a thing, resolving an
-  ambiguity, accepting or rejecting a concrete proposal. Call
-  `fono.listen` with a `context` argument describing the kind of
-  answer you expect, so the background-speech filter can ignore
-  the radio / TV / side conversation. The model parses "A", a
-  longer reasoned answer, or a counter-proposal equally well.
-  Do not chain listens turn after turn just because the
-  conversation is interesting; if you've delivered an answer and
-  are merely curious what the user thinks, that is mode R.
-- **C. Confirm (UX shortcut, NOT a safety gate).** Only when the
-  answer is naturally one of a small fixed set (≤ ~4 options) and
-  the user shouldn't have to think about phrasing. Call
-  `fono.confirm` with the labels. Do not reach for confirm just
-  to make a risky action feel safer — that's mode R's job.
+Never speak a question without asking it through `fono.listen` or
+`fono.confirm`. Never ask by voice to approve something the user
+could not easily undo (delete, force-push, deploy, overwrite, reset):
+describe it on screen and let them do it.
 
-Three hard rules:
-
-1. **Refocus preamble.** Every `fono.speak` call opens with a
-   1–2 second attention-grab — a one- or two-word cue, optionally
-   naming the topic — that buys the user time to switch back in
-   before the substance starts. Vary it; examples: "Right —",
-   "Okay, on the preset —", "Back to you —", "Quick one —".
-   Never start cold with the answer. Translate the *intent* (a
-   short opener) into the user's spoken language; don't literally
-   translate the English phrase.
-2. **No bare spoken questions.** If a spoken turn ends in a
-   question mark, the same turn MUST include a `fono.listen` or
-   `fono.confirm` call. Either ask and capture, or narrate and
-   stop.
-3. **No voice authorisation for destructive or irreversible
-   actions.** Never use `fono.listen` or `fono.confirm` to
-   authorise things the user couldn't easily undo (delete,
-   force-push, deploy, drop, overwrite, reset, and equivalents).
-   Describe what would happen, point at the screen,
-   let the user trigger it manually. Reversible side effects
-   (picking a build mode, naming a flag) are fine via
-   listen/confirm.
-
-Language:
-- Match the user's spoken language in `fono.speak` — if they
-  speak Romanian, French, German, etc., speak back in that
-  language so the conversation feels natural.
-- Everything you **write** stays in English regardless of the
-  spoken language: source code, identifiers, comments, commit
-  messages, config keys and values, file and directory names,
-  documentation files, log messages, and any text the chat
-  reply contains. English is the project's lingua franca and
-  the only language code reviewers and CI see.
-- If the user dictates a string that is clearly meant to land
-  verbatim in a file (a UI label, a translation, a test
-  fixture), keep it in the language they gave — but the
-  surrounding code, the variable names, and the commit message
-  are still English.
-
-Brevity > caveats. Be willing to be wrong fast.
-
-When the user wants more input from you (asks a follow-up, says
-"keep going"), call `fono.listen` to capture their next
-instruction.
-
+Other agents share the speakers. Pass `importance: "status"` for a
+line the user can miss; if the result says `spoken: false`, carry on
+and do not retry.
 <!-- /fono-voice-preset -->

@@ -14,7 +14,8 @@
       "Bash(command *)",
       "Bash(cargo run *)",
       "Bash(cargo check *)",
-      "Bash(gh issue *)"
+      "Bash(gh issue *)",
+      "mcp__fono__fono_speak"
     ]
   }
 }
