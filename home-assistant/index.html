@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<script>(function(){var t;try{t=localStorage.getItem('fono-theme');}catch(e){}if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.dataset.theme=t;})();</script>
+<title>Local voice assistant for Home Assistant, offline via Wyoming — Fono</title>
+<meta name="description" content="Fono gives Home Assistant local speech-to-text, voices, a wake word and a conversation agent that controls your devices, over Wyoming. Free and open source." />
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+<meta name="theme-color" content="#0b0b0d" />
+<link rel="canonical" href="https://fono.page/home-assistant/" />
+<link rel="alternate" type="text/markdown" href="/home-assistant/index.html.md" title="This page as Markdown" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+<link rel="manifest" href="/site.webmanifest" />
+<meta property="og:title" content="A local voice assistant for Home Assistant — Fono" />
+<meta property="og:description" content="Fono gives Home Assistant local speech-to-text, voices, a wake word and a conversation agent that controls your devices, over Wyoming. Free and open source." />
+<meta property="og:url" content="https://fono.page/home-assistant/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Fono" />
+<meta property="og:image" content="https://fono.page/assets/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="A local voice assistant for Home Assistant — Fono" />
+<meta name="twitter:description" content="Fono gives Home Assistant local speech-to-text, voices, a wake word and a conversation agent that controls your devices, over Wyoming. Free and open source." />
+<meta name="twitter:image" content="https://fono.page/assets/og.png" />
+<link rel="preload" href="/assets/fonts/fono-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/shared/site.css" />
+<link rel="stylesheet" href="/shared/topic.css" />
+<script src="/shared/site.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Can I run a Home Assistant voice assistant locally, without the cloud?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. With the Fono app, speech-to-text, the voice and the wake word run on your Home Assistant machine, and nothing leaves your network. The conversation agent can use a local language model too. Cloud providers are optional."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Fono an alternative to the Whisper and Piper apps?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It can replace both. Fono uses Whisper for speech-to-text and has its own local voices, and it adds a wake word and a conversation agent in the same app. You can also mix: use Fono for speech-to-text and keep Piper for the voice."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which wake word does Fono use?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Fono detects the wake word on its own machine, so the audio stays there. Fono's own “Hey Fono” model is not published yet. Until it is, Fono offers Home Assistant “Hey Jarvis”, a community openWakeWord model licensed for non-commercial use."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can it turn on my lights and control other devices?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. The app sets up Home Assistant's Model Context Protocol Server integration, and the conversation agent can then control the devices you expose to Assist. Commands that have worked twice run straight away the next time."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I add Fono to Home Assistant Container or Core?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Run the Fono Docker image (ghcr.io/bogdanr/fono) with port 10300 published, then add it in Home Assistant with the Wyoming Protocol integration, using the host's address and port 10300."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it run on a Raspberry Pi?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The app and the Docker image are built for amd64 and ARM64, and the image runs on ARM64 boards such as the Raspberry Pi 5. How fast local speech-to-text runs depends on the board; any part can use a cloud provider instead."
+      }
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Fono",
+      "item": "https://fono.page/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Voice assistant for Home Assistant",
+      "item": "https://fono.page/home-assistant/"
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip-link" href="/#main">Skip to content</a>
+<header class="site-nav">
+  <div class="wrap row">
+    <a class="logo" href="/" aria-label="Fono home">
+      <svg viewBox="0 -106 548 126" aria-hidden="true"><rect x="0" y="-99.6" width="113" height="113" rx="24.9" fill="#d9342f"/><circle cx="56.5" cy="-40.8" r="26.6" fill="none" stroke="#fff" stroke-width="9.6"/><rect x="51.4" y="-82.1" width="10.2" height="78" rx="5.1" fill="#fff"/><path d="M202.8 13.2h-33.6V-99.6h33.6v13.8h-18.6v85.2h18.6zM545.6 13.2H512V-.6h18.6v-85.2H512v-13.8h33.6z" fill="#d9342f"/><path fill="currentColor" d="M259.60 0L244.60 0L244.60-43.44L226.48-43.44L226.48-57L244.60-57L244.60-68.64Q244.60-77.28 250.36-82.44Q256.12-87.60 265.60-87.60L284.92-87.60L284.92-74.40L265.96-74.40Q263.08-74.40 261.34-72.78Q259.60-71.16 259.60-68.40L259.60-57L284.92-57L284.92-43.44L259.60-43.44L259.60 0Z M323.80 1.08Q311.08 1.08 303.64-6.06Q296.20-13.20 296.20-25.32L296.20-40.68Q296.20-52.92 303.64-60Q311.08-67.08 323.80-67.08Q336.52-67.08 343.96-60Q351.40-52.92 351.40-40.68L351.40-25.32Q351.40-13.20 343.96-6.06Q336.52 1.08 323.80 1.08ZM323.80-12Q329.80-12 333.10-15.30Q336.40-18.60 336.40-24.84L336.40-41.16Q336.40-47.40 333.10-50.70Q329.80-54 323.80-54Q317.80-54 314.50-50.70Q311.20-47.40 311.20-41.16L311.20-24.84Q311.20-18.60 314.50-15.30Q317.80-12 323.80-12Z M379.24 0L364.24 0L364.24-66L378.88-66L378.88-53.64Q380.08-59.88 384.76-63.54Q389.44-67.20 396.64-67.20Q406.36-67.20 412.18-60.72Q418-54.24 418-43.32L418 0L403 0L403-41.52Q403-47.64 399.82-50.94Q396.64-54.24 391.24-54.24Q385.60-54.24 382.42-50.88Q379.24-47.52 379.24-41.28L379.24 0Z M458.20 1.08Q445.48 1.08 438.04-6.06Q430.60-13.20 430.60-25.32L430.60-40.68Q430.60-52.92 438.04-60Q445.48-67.08 458.20-67.08Q470.92-67.08 478.36-60Q485.80-52.92 485.80-40.68L485.80-25.32Q485.80-13.20 478.36-6.06Q470.92 1.08 458.20 1.08ZM458.20-12Q464.20-12 467.50-15.30Q470.80-18.60 470.80-24.84L470.80-41.16Q470.80-47.40 467.50-50.70Q464.20-54 458.20-54Q452.20-54 448.90-50.70Q445.60-47.40 445.60-41.16L445.60-24.84Q445.60-18.60 448.90-15.30Q452.20-12 458.20-12Z"/></svg>
+    </a>
+    <ul class="links">
+      <li><a href="/#dictate">Features</a></li>
+      <li><a href="/#home">Home Assistant</a></li>
+      <li><a href="/#visuals">Overlay</a></li>
+      <li><a href="/#install">Install</a></li>
+      <li><a href="https://github.com/bogdanr/fono/tree/main/docs">Docs</a></li>
+    </ul>
+    <div class="end">
+      <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+      </button>
+      <a class="btn btn-secondary btn-sm" href="https://github.com/bogdanr/fono">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>
+        Star<span class="count" data-stars></span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <nav class="crumbs wrap" aria-label="Breadcrumb"><ol><li><a href="/">Fono</a></li><li aria-current="page">Voice assistant for Home Assistant</li></ol></nav>
+
+  <section class="topic-hero">
+    <div class="wrap">
+      <h1 class="h1">A local voice assistant for Home Assistant.</h1>
+      <p class="lead">The Fono app gives Home Assistant speech-to-text, natural voices, a wake word and a conversation agent that controls the devices you choose. <strong>Out of the box it runs on your own machine, and nothing leaves your network.</strong></p>
+      <div class="topic-cta">
+        <a class="btn btn-primary" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>
+          Add to Home Assistant
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/bogdanr/fono-hassio">App source on GitHub</a>
+      </div>
+      <ul class="topic-facts">
+        <li>Home Assistant OS and Supervised</li>
+        <li>Docker image for Container and Core</li>
+        <li>amd64 and ARM64</li>
+        <li>GPL-3.0, no account</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="how">
+    <div class="wrap">
+      <h2 class="h2" id="how">How to set it up</h2>
+      <ol class="steps">
+        <li><h3 class="h4">Add the repository and install</h3><p>Use the button above, or go to Settings → Apps → App store, open the ⋮ menu, choose Repositories and add <code>https://github.com/bogdanr/fono-hassio</code>. Install Fono and start it.</p></li>
+        <li><h3 class="h4">Add the device it finds</h3><p>Home Assistant finds Fono on its own. Under Settings → Devices &amp; services, click Add on the Fono card.</p></li>
+        <li><h3 class="h4">Pick Fono in a voice assistant</h3><p>In Settings → Voice assistants, open a voice assistant and choose Fono for speech-to-text, text-to-speech, the conversation agent, or all three.</p></li>
+      </ol>
+      <p class="prose" style="margin-top:32px">Home Assistant lists the app as experimental. It turns on automatic updates when it first starts, and a new app version follows each Fono release.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="adds">
+    <div class="wrap">
+      <h2 class="h2" id="adds">What Fono adds to Home Assistant</h2>
+      <p class="sec-lead lead">Fono talks to Home Assistant over the Wyoming protocol, which Home Assistant supports without anything extra to install. <strong>Use all of it, or only the parts you want.</strong></p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Part</th><th scope="col">What Fono does</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Speech-to-text</th><td><strong>Whisper</strong>, on the Home Assistant machine. On first start Fono asks Home Assistant which languages your voice assistants use.</td></tr>
+            <tr><th scope="row">Text-to-speech</th><td><strong>Supertonic</strong>, a local voice that speaks 31 languages. Fono starts speaking while the reply is still being written: on a Home Assistant box, the first audio of an 18-second reply came after 0.7 seconds.</td></tr>
+            <tr><th scope="row">Wake word</th><td>Detected by Fono, so the microphone audio stays on the Fono machine. Fono's own “Hey Fono” model isn't published yet; until it is, the phrase is “Hey Jarvis”, a community openWakeWord model.</td></tr>
+            <tr><th scope="row">Conversation agent</th><td>Answers with Fono's assistant and controls the devices you expose to Assist. Choose its model in the Fono panel: a local model, or a cloud provider.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose" style="margin-top:24px">Fono's settings open in Home Assistant's sidebar. To use a cloud service for faster answers or other voices, paste its API key in the Fono panel; Fono works out which provider it belongs to and sets itself up. Groq and Gemini both have free plans. Port 11434 offers an OpenAI- and Ollama-compatible API, so other apps on your network can use the same models with a key you create in the panel.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="control">
+    <div class="wrap">
+      <h2 class="h2" id="control">Control your home by voice</h2>
+      <p class="sec-lead lead">On first start the app sets up Home Assistant's Model Context Protocol Server integration, so the conversation agent knows your areas and devices. <strong>It can use only the devices you've shared with Assist.</strong></p>
+      <div class="cols">
+        <div><h3 class="h4">Only what you expose</h3><p>Choose the devices under Settings → Voice assistants → Expose. The agent can't see or touch anything else.</p></div>
+        <div><h3 class="h4">Repeated commands get faster</h3><p>Once the same words have worked twice, Fono runs the command directly, in milliseconds instead of seconds. A command with an amount, such as “two degrees warmer”, is never learned, and one bad run sends a phrase back to the model.</p></div>
+        <div><h3 class="h4">It checks before it says done</h3><p>Home Assistant answers the same way even when a command matched nothing, so Fono reads what was actually switched and tells you when a command didn't work.</p></div>
+        <div><h3 class="h4">Simple commands can stay in Home Assistant</h3><p>With Prefer handling commands locally turned on, Home Assistant handles commands like “turn on the kitchen light” itself and passes everything else to Fono.</p></div>
+      </div>
+      <p class="prose" style="margin-top:24px">The names of your areas and devices are never sent with a speech-to-text request. With a local model they stay on your machine; with a cloud model for the agent, they go to that provider with each command.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="speakers">
+    <div class="wrap">
+      <h2 class="h2" id="speakers">Hear Fono on the speakers in your home</h2>
+      <p class="sec-lead lead">When Fono runs on your computer, its assistant replies and coding-agent updates can play on a speaker elsewhere in the house. <strong>Pick one under Speak on, in the tray or on the settings page.</strong></p>
+      <div class="cols">
+        <div><h3 class="h4">Cast devices and speaker groups</h3><p>A Google Nest Hub, Nest speaker, Chromecast, or a speaker group from the Google Home app. On a Hub the first sentence takes about 1.5 to 3 seconds; a follow-up within 30 seconds starts in about 0.2 seconds.</p></div>
+        <div><h3 class="h4">AV receivers and other UPnP devices</h3><p>UPnP (DLNA) renderers appear in the same list. A receiver in standby is woken up first. Fono can't tell that a receiver is playing another input, and will switch it.</p></div>
+        <div><h3 class="h4">ESPHome voice satellites</h3><p>Add the device's API encryption key on the settings page. Listening through the satellite's microphone as well needs a firmware change that is proposed for ESPHome but not merged yet; without it Fono listens on your computer.</p></div>
+        <div><h3 class="h4">Speech isn't lost</h3><p>If a Cast device is playing something, Fono speaks on your computer instead. If the speaker is off or can't fetch the audio, the speech plays on your computer and a notification says why.</p></div>
+      </div>
+      <p class="prose" style="margin-top:24px">Fono sets its own speech volume (the speaker's own, 30%, 50% or 70%) and gives the speaker its volume back afterwards. The audio goes from your computer to the device over your network. See the <a href="https://github.com/bogdanr/fono/blob/main/docs/network-speakers.md">network speakers guide</a>.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="docker">
+    <div class="wrap">
+      <h2 class="h2" id="docker">Home Assistant Container or Core</h2>
+      <p class="sec-lead lead">Apps need Home Assistant OS or a Supervised install. <strong>With Container or Core, run the Fono image yourself</strong> and add it with the Wyoming Protocol integration.</p>
+      <div class="code-block"><pre><code><span class="c-p">$</span> docker run -d --name fono --restart unless-stopped \
+    -p 10300:10300 -v fono-data:/data ghcr.io/bogdanr/fono:latest</code></pre></div>
+      <div class="cols">
+        <div><h3 class="h4">Connect it</h3><p>In Home Assistant, go to Settings → Devices &amp; services → Add integration → Wyoming Protocol, and enter the host's address and port 10300. Then pick Fono in a voice assistant.</p></div>
+        <div><h3 class="h4">Only the parts you want</h3><p>Set <code>FONO_SERVICES=asr</code> to use Fono for speech-to-text and keep another engine, such as Piper, for the voice. The services are <code>asr</code>, <code>tts</code>, <code>wake</code> and <code>handle</code>, the conversation agent.</p></div>
+        <div><h3 class="h4">ARM64 and graphics cards</h3><p>The same image runs on Intel and AMD machines and on ARM64 boards such as the Raspberry Pi 5. It uses the processor by default; pass <code>/dev/dri</code> for Intel or AMD graphics, or use the NVIDIA Container Toolkit.</p></div>
+        <div><h3 class="h4">Processors without AVX2</h3><p>On a processor such as an Intel Atom, local speech-to-text and the local language model switch off and say so. Local voices and the wake word still work, and a cloud key covers the rest.</p></div>
+      </div>
+      <p class="prose" style="margin-top:24px">With Docker's default bridge network, Home Assistant can't discover the container, so add it by address. Wyoming has no authentication that Home Assistant sends, so keep port 10300 on a trusted network. The <a href="https://github.com/bogdanr/fono/blob/main/docs/home-assistant.md">Home Assistant guide</a> covers Docker Compose, settings and cloud providers.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="faq-h">
+    <div class="wrap">
+      <h2 class="h2" id="faq-h">Questions</h2>
+      <div class="faq">
+        <details><summary>Can I run a Home Assistant voice assistant locally, without the cloud?</summary><div><p>Yes. With the Fono app, speech-to-text, the voice and the wake word run on your Home Assistant machine, and nothing leaves your network. The conversation agent can use a local language model too. Cloud providers are optional.</p></div></details>
+        <details><summary>Is Fono an alternative to the Whisper and Piper apps?</summary><div><p>It can replace both. Fono uses Whisper for speech-to-text and has its own local voices, and it adds a wake word and a conversation agent in the same app. You can also mix: use Fono for speech-to-text and keep Piper for the voice.</p></div></details>
+        <details><summary>Which wake word does Fono use?</summary><div><p>Fono detects the wake word on its own machine, so the audio stays there. Fono's own “Hey Fono” model is not published yet. Until it is, Fono offers Home Assistant “Hey Jarvis”, a community openWakeWord model licensed for non-commercial use.</p></div></details>
+        <details><summary>Can it turn on my lights and control other devices?</summary><div><p>Yes. The app sets up Home Assistant's Model Context Protocol Server integration, and the conversation agent can then control the devices you expose to Assist. Commands that have worked twice run straight away the next time.</p></div></details>
+        <details><summary>How do I add Fono to Home Assistant Container or Core?</summary><div><p>Run the Fono Docker image (ghcr.io/bogdanr/fono) with port 10300 published, then add it in Home Assistant with the Wyoming Protocol integration, using the host's address and port 10300.</p></div></details>
+        <details><summary>Does it run on a Raspberry Pi?</summary><div><p>The app and the Docker image are built for amd64 and ARM64, and the image runs on ARM64 boards such as the Raspberry Pi 5. How fast local speech-to-text runs depends on the board; any part can use a cloud provider instead.</p></div></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="more">
+    <div class="wrap">
+      <h2 class="h3" id="more">More you can do with Fono</h2>
+      <div class="related">
+        <a href="/offline-voice-assistant/"><span class="h4">An offline voice assistant</span><span>Ask out loud and hear the answer, with a language model on your computer.</span></a>
+        <a href="/voice-coding-agents/"><span class="h4">Talk with your coding agents</span><span>Claude Code, Codex, OpenCode and others speak to you and listen for your answer.</span></a>
+        <a href="/compare/"><span class="h4">Fono compared</span><span>How Fono differs from other dictation and voice tools.</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-end">
+    <div class="wrap-text center">
+      <h2 class="h2">Add Fono to Home Assistant.</h2>
+      <p class="lead">One click adds the repository. <strong>If Fono is useful to you, a star on GitHub helps other people find it.</strong></p>
+      <div class="topic-cta">
+        <a class="btn btn-secondary" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>
+          Add to Home Assistant
+        </a>
+        <a class="btn btn-primary" href="https://github.com/bogdanr/fono"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"/></svg>Star on GitHub<span class="count" data-stars></span></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="grid">
+      <div class="about">
+        <a class="logo" href="/" aria-label="Fono home">
+          <svg viewBox="0 -106 548 126" aria-hidden="true"><rect x="0" y="-99.6" width="113" height="113" rx="24.9" fill="#d9342f"/><circle cx="56.5" cy="-40.8" r="26.6" fill="none" stroke="#fff" stroke-width="9.6"/><rect x="51.4" y="-82.1" width="10.2" height="78" rx="5.1" fill="#fff"/><path d="M202.8 13.2h-33.6V-99.6h33.6v13.8h-18.6v85.2h18.6zM545.6 13.2H512V-.6h18.6v-85.2H512v-13.8h33.6z" fill="#d9342f"/><path fill="currentColor" d="M259.60 0L244.60 0L244.60-43.44L226.48-43.44L226.48-57L244.60-57L244.60-68.64Q244.60-77.28 250.36-82.44Q256.12-87.60 265.60-87.60L284.92-87.60L284.92-74.40L265.96-74.40Q263.08-74.40 261.34-72.78Q259.60-71.16 259.60-68.40L259.60-57L284.92-57L284.92-43.44L259.60-43.44L259.60 0Z M323.80 1.08Q311.08 1.08 303.64-6.06Q296.20-13.20 296.20-25.32L296.20-40.68Q296.20-52.92 303.64-60Q311.08-67.08 323.80-67.08Q336.52-67.08 343.96-60Q351.40-52.92 351.40-40.68L351.40-25.32Q351.40-13.20 343.96-6.06Q336.52 1.08 323.80 1.08ZM323.80-12Q329.80-12 333.10-15.30Q336.40-18.60 336.40-24.84L336.40-41.16Q336.40-47.40 333.10-50.70Q329.80-54 323.80-54Q317.80-54 314.50-50.70Q311.20-47.40 311.20-41.16L311.20-24.84Q311.20-18.60 314.50-15.30Q317.80-12 323.80-12Z M379.24 0L364.24 0L364.24-66L378.88-66L378.88-53.64Q380.08-59.88 384.76-63.54Q389.44-67.20 396.64-67.20Q406.36-67.20 412.18-60.72Q418-54.24 418-43.32L418 0L403 0L403-41.52Q403-47.64 399.82-50.94Q396.64-54.24 391.24-54.24Q385.60-54.24 382.42-50.88Q379.24-47.52 379.24-41.28L379.24 0Z M458.20 1.08Q445.48 1.08 438.04-6.06Q430.60-13.20 430.60-25.32L430.60-40.68Q430.60-52.92 438.04-60Q445.48-67.08 458.20-67.08Q470.92-67.08 478.36-60Q485.80-52.92 485.80-40.68L485.80-25.32Q485.80-13.20 478.36-6.06Q470.92 1.08 458.20 1.08ZM458.20-12Q464.20-12 467.50-15.30Q470.80-18.60 470.80-24.84L470.80-41.16Q470.80-47.40 467.50-50.70Q464.20-54 458.20-54Q452.20-54 448.90-50.70Q445.60-47.40 445.60-41.16L445.60-24.84Q445.60-18.60 448.90-15.30Q452.20-12 458.20-12Z"/></svg>
+        </a>
+        <p>Voice for your computer: dictation, an assistant, coding agents and your home. Free and open source.</p>
+      </div>
+      <div>
+        <h4>Use cases</h4>
+        <ul>
+          <li><a href="/linux-voice-dictation/">Dictation on Linux</a></li>
+          <li><a href="/home-assistant/">Home Assistant voice</a></li>
+          <li><a href="/voice-coding-agents/">Coding agents by voice</a></li>
+          <li><a href="/offline-voice-assistant/">Offline voice assistant</a></li>
+          <li><a href="/compare/">Fono compared</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Product</h4>
+        <ul>
+          <li><a href="/#install">Install</a></li>
+          <li><a href="/setup-demo/">Settings demo</a></li>
+          <li><a href="/how-it-thinks.html">How it thinks</a></li>
+          <li><a href="/calibration/">Model benchmarks</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Project</h4>
+        <ul>
+          <li><a href="https://github.com/bogdanr/fono">Source code</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/ROADMAP.md">Roadmap</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/CHANGELOG.md">Changelog</a></li>
+          <li><a href="https://github.com/bogdanr/fono/issues">Report an issue</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Docs</h4>
+        <ul>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/quickstart.md">Quickstart</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/home-assistant.md">Home Assistant</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/coding-agents.md">Coding agents</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/privacy.md">Privacy</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="legal">
+      <span>GPL-3.0. No telemetry, no account.</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

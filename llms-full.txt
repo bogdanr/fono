@@ -1,0 +1,1209 @@
+# Fono
+
+> Fono is a free, open-source (GPL-3.0) voice app for Linux, macOS and Windows: dictation into any app, a spoken assistant, voice for coding agents, and a voice server for Home Assistant. It runs on your computer; cloud providers are optional. This file is every page of https://fono.page as Markdown.
+
+
+---
+
+<!-- https://fono.page/ -->
+
+> Press a key and speak: Fono types into any app, answers out loud, talks with coding agents and powers Home Assistant voice. Free, open source, works offline.
+
+# Talk to your computer.
+
+Press a key and speak. Fono **types what you say into any app**, or **answers out loud**. It also works with your coding agents and your home, and it runs on your own computer.
+
+curl -fsSL https://fono.page/install | sh
+
+[Star on GitHub](https://github.com/bogdanr/fono)
+
+Free and open source · Linux, macOS and Windows · No account
+
+Press F7 and talk. Fono cleans up what you said and types it where your cursor is.
+
+- **Knows who's talking** — Enrol a voice once and Fono tags who said what. The voiceprint stays on your computer.
+- **Answers on any speaker** — Replies can play on a Nest Hub, a Cast speaker group, an AV receiver or an ESPHome satellite.
+- **Your languages** — Dictate and ask in the languages you speak. Answers come back in the language you used.
+- **On your computer** — Speech, the language model and the voices run locally. Cloud providers are optional, part by part.
+
+## Dictate into any app.
+
+Press `F7` and talk. Your words appear at the cursor of whatever you're using: a browser, an editor, a terminal, a chat. **Filler words, stutters and missing punctuation are fixed on the way in.**
+
+Terminal
+
+“git commit dash m fix audio capture on pipewire”
+
+$ git commit -m "Fix audio capture on PipeWire"
+
+Chat
+
+“um hey are you uh free on friday around seven”
+
+Hey, are you free on Friday around 7?
+
+The same key in two apps. Fono reads which window has focus and adjusts how it writes.
+
+- **Tap or hold** — Tap `F7` to start and again to stop, or hold it and let go when you're done.
+- **See it as you speak** — Live mode shows the words while you're still talking.
+- **Your languages** — Tell Fono which languages you speak. It works out which one you're using, accents included.
+- **Nothing lost** — If typing fails, your words go to the clipboard. Password managers are never saved to history.
+
+[Voice dictation on Linux, in detail](https://fono.page/linux-voice-dictation/)
+
+## Ask, and hear the answer.
+
+Press `F8` and ask. The reply is spoken sentence by sentence, so it starts talking before it has finished thinking, and **follow-up questions keep the context**.
+
+- **No hands** — Say “Hey Fono” instead of pressing a key. The wake word is detected on your computer and is off until you turn it on.
+- **A real conversation** — Conversation mode, on Gemini Live, keeps listening between turns, so you just keep talking.
+- **It can see what you mean** — With a model that reads images, ask about something on screen and it looks at the window, or at the area you select.
+- **It knows who's talking** — Enrol your voice once and every entry in your history shows who said it. Your voiceprint stays on your computer.
+
+[The assistant on your own computer](https://fono.page/offline-voice-assistant/)
+
+*Fono's history page with a conversation between Alex and the assistant*
+
+Every question, answer and dictation is saved on your computer, with the speaker it recognised.
+
+*Fono's tray menu with a voice setting per coding agent*
+
+## Talk with your coding agents.
+
+Your agent tells you out loud when it's done or stuck, and asks its questions by voice. **You answer without going back to the keyboard.**
+
+- **Connects itself** — Fono adds its voice tools to Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Goose, Forge and Crush when it starts. Nothing to paste into each project.
+- **You set how much they talk** — Per agent, from the tray: Conversation, Speak only, or Muted. A change reaches running sessions on their next turn.
+- **One at a time** — Agents take turns, so two of them never talk over each other or over your answer.
+- **Give them jobs by voice** — Press `F8` and say “Ask OpenCode why the build fails.” The agent works in the background, and Fono tells you what it found.
+
+[Voice for coding agents, in detail](https://fono.page/voice-coding-agents/)
+
+## A voice for your whole home.
+
+Install Fono as a Home Assistant app and it becomes your speech-to-text, your voices, your wake word and **an assistant that controls the devices you choose**. Everything stays on your network.
+
+[Add to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio) [How it works with Home Assistant](https://fono.page/home-assistant/)
+
+### It does what you ask.
+
+Fono uses the tools Home Assistant offers for the devices you expose. Commands you repeat get faster: once the same words have worked twice, they run immediately.
+
+### Hear it in any room.
+
+Replies and agent updates can play on a Nest Hub, a Cast speaker group, an AV receiver or an ESPHome voice satellite, at a volume of their own.
+
+### One box serves the house.
+
+Run Fono on your fastest machine and everything on the network can use it. Devices find it on their own.
+
+## See what it hears.
+
+While you talk, a small panel shows what the microphone picks up, so you always know Fono is listening. **Pick the look you like.**
+
+## On your computer by default. Cloud if you want it.
+
+Speech recognition, a language model and natural voices all ship inside Fono. **Any part can use a cloud provider instead**, independently, and switching takes one command.
+
+<25 MBOne native program with no browser engine, Python or Node inside, so your memory and processor stay free for your work. About 60 MB with GPU support.
+
+⅓ sUntil the built-in assistant starts its answer, on a laptop processor. [How it's done](https://bogdan.nimblex.net/programming/2026/06/10/making-local-llm-fast.html)
+
+900+Benchmark runs behind the speech model setup picks for your hardware. [See the 629 with the current method](https://fono.page/calibration/)
+
+NoneTelemetry, accounts or sign-ups. Audio leaves your computer only for a provider you chose.
+
+| Part | Built in | Cloud providers |
+|---|---|---|
+| Speech-to-text | **Whisper** | Groq, OpenAI, Gemini, Deepgram, ElevenLabs, Cartesia, AssemblyAI, Speechmatics |
+| Cleanup and assistant | **llama.cpp** with Gemma 4 E2B, or Ollama | OpenAI, Anthropic, Gemini, Groq, Cerebras, OpenRouter |
+| Voices | **Supertonic**, Kokoro, Piper | Gemini, OpenAI, ElevenLabs, Cartesia, Deepgram, Groq, OpenRouter |
+| Conversation mode | — | Gemini Live |
+| Wake word, speaker recognition | **Built in** | — |
+
+```
+$ fono use cloud groq # one key for speech, cleanup, assistant and voice
+$ fono use stt deepgram # or change one part
+$ fono use local # everything back on this computer
+```
+
+## Every setting on one page.
+
+Settings open in your browser, served by Fono itself. Search for what you need, change it, save. **No restart, no config file to learn.**
+
+This is the real page with sample data. [Open it full size](https://fono.page/setup-demo/)
+
+## How Fono compares.
+
+Next to the dictation apps people use most, **Fono is the only one that is free, works offline, answers out loud and gives your coding agents and your home a voice.** It is also the smallest download on Linux.
+
+| Feature | Fono | Wispr Flow | Superwhisper | OpenWhispr | Handy |
+|---|---|---|---|---|---|
+| Free and open source | Yes | No | No | Yes | Yes |
+| Works offline | Yes | No | Yes | Yes | Yes |
+| Linux, macOS and Windows | Yes | Partly | Partly | Yes | Partly |
+| Spoken answers | Yes | No | No | Partly | No |
+| Voice for coding agents | Yes | No | Partly | No | No |
+| Home Assistant voice | Yes | No | No | No | No |
+| Download size | 24 MB | 318 MB | 44 MB | 464 MB | 33 MB |
+
+Partly means with limits, explained in the full comparison. Fono on macOS needs Apple silicon. Download sizes are for Linux; Wispr Flow has no Linux version, so its macOS download is shown. Checked December 2026 against each project's own site.
+
+[See the full comparison](https://fono.page/compare/)
+
+## Fono speaks through your network speakers.
+
+- Nest Hubs, Cast speaker groups, UPnP receivers and ESPHome satellites, with a volume of their own.
+- If a speaker is busy or off, the speech plays on your computer instead.
+- On a supported ESPHome satellite, Fono also listens for your answer there.
+
+[Release notes](https://github.com/bogdanr/fono/releases/latest)[What's next](https://github.com/bogdanr/fono/blob/main/ROADMAP.md)
+
+## Install Fono.
+
+One command. It picks the right build for your machine, including GPU support if you have a graphics card, and **walks you through setup in the same terminal**.
+
+curl -fsSL https://fono.page/install | sh
+
+Linux, macOS on Apple silicon, and Windows from Git Bash. [Read the script](https://fono.page/install) before you run it.
+
+Home Assistant
+
+Add the app from [the Fono repository](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio), or run the container below and add it with the Wyoming integration.
+
+Docker
+
+`docker run -d -p 10300:10300 -v fono-data:/data ghcr.io/bogdanr/fono`
+
+Packages
+
+`.deb`, `.pkg.tar.zst` and Slackware `.txz` on the [releases page](https://github.com/bogdanr/fono/releases/latest).
+
+macOS and Windows
+
+Newer than Linux, so expect rough edges. [Reports](https://github.com/bogdanr/fono/issues) help a lot.
+
+Updating
+
+`fono update` keeps you on the latest release and switches to the GPU build when your machine can use it.
+
+## Questions
+
+### Does it work without an internet connection?
+
+Yes. With the default setup, speech recognition, the assistant and the voice all run on your computer. Fono goes online to download models, to check for updates, and to reach a cloud provider if you choose one.
+
+### Is my voice sent anywhere?
+
+Not with the default setup: audio, text and your voiceprint stay on your computer, and history is stored there too. If you choose a cloud provider for a part, only that part's audio or text goes to that provider. There is no telemetry.
+
+### What does it cost?
+
+Fono is free. If you choose a cloud provider, that provider may bill you; Groq and Gemini both have free tiers, and the first-start screen can connect either from one key.
+
+### Which desktops does it work on?
+
+Linux on X11 and Wayland, including GNOME, KDE Plasma, sway and Hyprland. macOS on Apple silicon and Windows are supported too; they are newer and less tested than Linux.
+
+### Is there an open-source alternative to Wispr Flow or Superwhisper?
+
+Fono is one. It is open source (GPL-3.0), dictates into any app on Linux, macOS and Windows, cleans up the text, and can run fully offline. [See how Fono compares](https://fono.page/compare/).
+
+### Can I use it with Home Assistant?
+
+Yes. Install the Fono app in Home Assistant and it provides speech-to-text, voices, a wake word and a conversation agent that controls the devices you expose. [How it works](https://fono.page/home-assistant/).
+
+### Can I talk to Claude Code or other coding agents by voice?
+
+Yes. Fono adds voice tools to Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Goose, Forge and Crush over MCP. The agent speaks when it's done or needs you, and you answer by voice. It works the other way too: say “Ask OpenCode why the build fails”, and Fono hands the job to the agent over ACP and tells you what it found. [How it works](https://fono.page/voice-coding-agents/).
+
+### Which languages does it understand?
+
+Whisper recognises dozens of languages, and Fono detects which of your languages you're speaking. The built-in voice speaks many languages, and cloud voices such as Gemini cover more than 130.
+
+### Does it use my graphics card?
+
+Yes, if you have one. The GPU build uses Vulkan, which covers most NVIDIA, AMD and Intel graphics from the last several years, and Metal on Macs. The installer picks it for you.
+
+### Can other devices use it?
+
+Yes. Fono speaks the Wyoming protocol, so Home Assistant can use it for speech-to-text, voices and the wake word, and it offers an OpenAI- and Ollama-compatible API for editors and tools like Open WebUI. Access from other machines is protected by keys you create.
+
+### Where does the name come from?
+
+From the Greek root *φων-*, for voice or sound, as in phonetics and telephone. The φ is in the logo.
+
+## Made in the open.
+
+The code, the roadmap and the reasons behind each decision are all on GitHub. **If Fono is useful to you, a star helps other people find it.**
+
+[Star on GitHub](https://github.com/bogdanr/fono) Install
+
+
+---
+
+<!-- https://fono.page/linux-voice-dictation/ -->
+
+> Press a key, speak, and Fono types into any Linux app. Works on GNOME, KDE Plasma, sway, Hyprland and X11, runs Whisper offline, free and open source.
+
+# Voice dictation for Linux.
+
+Press `F7`, speak, and Fono types what you said into the window you're using: a browser, an editor, a terminal or a chat. **It works on X11 and Wayland, runs Whisper on your own computer, and is free and open source.**
+
+curl -fsSL https://fono.page/install | sh
+
+[Source on GitHub](https://github.com/bogdanr/fono)
+
+- GNOME, KDE Plasma, sway, Hyprland, COSMIC and X11
+- Works offline
+- One download under 25 MB
+- GPL-3.0, no account
+
+## How it works
+
+1. **Press the key and talk** — Tap `F7` to start and again to stop, or hold it and let go when you're done. A small panel at the bottom of the screen shows that Fono is listening.
+2. **Whisper turns speech into text** — Whisper runs on your processor, or on your graphics card through Vulkan. An optional language model removes filler words and fixes punctuation.
+3. **The text appears at your cursor** — Fono types into the focused window. If typing fails, the text goes to the clipboard, so nothing is lost.
+
+## Works with your desktop
+
+Fono picks the right way to show its panel, register the hotkey and type text for each desktop. `fono doctor` tells you what it chose.
+
+| Desktop | Hotkey | Typing |
+|---|---|---|
+| GNOME on Wayland | Global shortcuts portal (GNOME 47 and later) | Clipboard, then `Ctrl`+`V`, because GNOME asks permission before an app may type. `fono use inject ydotool` types instead. |
+| KDE Plasma on Wayland | Global shortcuts portal, one consent dialog | `wtype` where KWin allows it, otherwise `ydotool`, or `xdotool` for Xwayland apps |
+| sway, Hyprland, river, niri, COSMIC | Global shortcuts portal or your compositor's bindings | `wtype` |
+| X11 (any window manager) | Built in | Built-in XTEST typing, or `xdotool` |
+
+If typing fails, the text goes to the clipboard and a notification tells you to paste it. Audio comes from PipeWire, PulseAudio or ALSA. Fono runs on any glibc-based distribution from Ubuntu 22.04, Debian 12 and Fedora 36 on, on x86-64 and ARM64. See the [Wayland guide](https://github.com/bogdanr/fono/blob/main/docs/wayland.md) and [how typing works](https://github.com/bogdanr/fono/blob/main/docs/inject.md) for details.
+
+## Speech recognition on your own computer
+
+Fono ships whisper.cpp inside the binary. **Setup measures your machine and picks the largest Whisper model it can run comfortably**, based on more than 900 benchmark runs.
+
+### The right model for your hardware
+
+From Whisper Small (182 MB, many languages) up to Large v3 Turbo (834 MB), with 8-bit versions where they're as accurate and faster. [See the measurements](https://fono.page/calibration/).
+
+### Your graphics card, if you have one
+
+The GPU build uses Vulkan, which covers most NVIDIA, AMD and Intel graphics from recent years. The installer picks it for you.
+
+### Cloud only if you choose it
+
+Groq, OpenAI, Deepgram and others are one command away, for example `fono use stt groq`. With the default setup, audio never leaves your computer.
+
+### Words as you speak
+
+Live mode shows the text in the panel while you're still talking, then types the final version when you stop.
+
+## It writes for the app you're in
+
+Fono looks at which window has focus and adjusts how it writes. **In a terminal it expects shell commands; in a chat it writes sentences.** Password managers are never saved to history.
+
+```
+# You say: "git commit dash m fix audio capture on pipewire"
+$ git commit -m "Fix audio capture on PipeWire"
+```
+
+## Get started
+
+The install command downloads the right build, starts Fono and runs setup in the same terminal. Setup offers free cloud services or a fully local install.
+
+```
+$ curl -fsSL https://fono.page/install | sh
+$ fono doctor # what Fono found on this machine
+$ fono use local # everything on this computer
+```
+
+Prefer packages? Each release has `.deb`, `.pkg.tar.zst` and Slackware `.txz` files on the [releases page](https://github.com/bogdanr/fono/releases/latest). `fono update` keeps you current.
+
+## Questions
+
+### Does voice dictation work on Wayland?
+
+Yes. Fono supports GNOME, KDE Plasma, sway, Hyprland, COSMIC and other Wayland compositors. It registers its hotkey through the global shortcuts portal where available and types with the method each compositor supports. On GNOME, which asks permission before an app may type, it puts the text on the clipboard for you to paste unless you turn typing on.
+
+### Does it work offline?
+
+Yes. Whisper runs on your computer, so dictation works without an internet connection once the model is downloaded.
+
+### Which languages can I dictate in?
+
+Whisper recognises dozens of languages. Tell Fono which ones you speak and it detects which one you're using, including accented speech.
+
+### Do I need a graphics card?
+
+No. On a recent laptop processor, Whisper Small runs faster than real time. A graphics card lets setup pick a larger, more accurate model.
+
+### Is it free?
+
+Yes. Fono is open source under GPL-3.0, with no account and no telemetry. Cloud providers bill you only if you choose to use one.
+
+## More you can do with Fono
+
+[An offline voice assistant: Ask out loud and hear the answer, with a language model on your computer.](https://fono.page/offline-voice-assistant/) [Talk with your coding agents: Claude Code, Codex, OpenCode and others speak to you and listen for your answer.](https://fono.page/voice-coding-agents/) [Fono compared: How Fono differs from other dictation and voice tools.](https://fono.page/compare/)
+
+## Try it in a minute.
+
+One command installs Fono. **If it's useful to you, a star on GitHub helps other people find it.**
+
+curl -fsSL https://fono.page/install | sh
+
+[Star on GitHub](https://github.com/bogdanr/fono)
+
+
+---
+
+<!-- https://fono.page/home-assistant/ -->
+
+> Fono gives Home Assistant local speech-to-text, voices, a wake word and a conversation agent that controls your devices, over Wyoming. Free and open source.
+
+# A local voice assistant for Home Assistant.
+
+The Fono app gives Home Assistant speech-to-text, natural voices, a wake word and a conversation agent that controls the devices you choose. **Out of the box it runs on your own machine, and nothing leaves your network.**
+
+[Add to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio) [App source on GitHub](https://github.com/bogdanr/fono-hassio)
+
+- Home Assistant OS and Supervised
+- Docker image for Container and Core
+- amd64 and ARM64
+- GPL-3.0, no account
+
+## How to set it up
+
+1. **Add the repository and install** — Use the button above, or go to Settings → Apps → App store, open the ⋮ menu, choose Repositories and add `https://github.com/bogdanr/fono-hassio`. Install Fono and start it.
+2. **Add the device it finds** — Home Assistant finds Fono on its own. Under Settings → Devices & services, click Add on the Fono card.
+3. **Pick Fono in a voice assistant** — In Settings → Voice assistants, open a voice assistant and choose Fono for speech-to-text, text-to-speech, the conversation agent, or all three.
+
+Home Assistant lists the app as experimental. It turns on automatic updates when it first starts, and a new app version follows each Fono release.
+
+## What Fono adds to Home Assistant
+
+Fono talks to Home Assistant over the Wyoming protocol, which Home Assistant supports without anything extra to install. **Use all of it, or only the parts you want.**
+
+| Part | What Fono does |
+|---|---|
+| Speech-to-text | **Whisper**, on the Home Assistant machine. On first start Fono asks Home Assistant which languages your voice assistants use. |
+| Text-to-speech | **Supertonic**, a local voice that speaks 31 languages. Fono starts speaking while the reply is still being written: on a Home Assistant box, the first audio of an 18-second reply came after 0.7 seconds. |
+| Wake word | Detected by Fono, so the microphone audio stays on the Fono machine. Fono's own “Hey Fono” model isn't published yet; until it is, the phrase is “Hey Jarvis”, a community openWakeWord model. |
+| Conversation agent | Answers with Fono's assistant and controls the devices you expose to Assist. Choose its model in the Fono panel: a local model, or a cloud provider. |
+
+Fono's settings open in Home Assistant's sidebar. To use a cloud service for faster answers or other voices, paste its API key in the Fono panel; Fono works out which provider it belongs to and sets itself up. Groq and Gemini both have free plans. Port 11434 offers an OpenAI- and Ollama-compatible API, so other apps on your network can use the same models with a key you create in the panel.
+
+## Control your home by voice
+
+On first start the app sets up Home Assistant's Model Context Protocol Server integration, so the conversation agent knows your areas and devices. **It can use only the devices you've shared with Assist.**
+
+### Only what you expose
+
+Choose the devices under Settings → Voice assistants → Expose. The agent can't see or touch anything else.
+
+### Repeated commands get faster
+
+Once the same words have worked twice, Fono runs the command directly, in milliseconds instead of seconds. A command with an amount, such as “two degrees warmer”, is never learned, and one bad run sends a phrase back to the model.
+
+### It checks before it says done
+
+Home Assistant answers the same way even when a command matched nothing, so Fono reads what was actually switched and tells you when a command didn't work.
+
+### Simple commands can stay in Home Assistant
+
+With Prefer handling commands locally turned on, Home Assistant handles commands like “turn on the kitchen light” itself and passes everything else to Fono.
+
+The names of your areas and devices are never sent with a speech-to-text request. With a local model they stay on your machine; with a cloud model for the agent, they go to that provider with each command.
+
+## Hear Fono on the speakers in your home
+
+When Fono runs on your computer, its assistant replies and coding-agent updates can play on a speaker elsewhere in the house. **Pick one under Speak on, in the tray or on the settings page.**
+
+### Cast devices and speaker groups
+
+A Google Nest Hub, Nest speaker, Chromecast, or a speaker group from the Google Home app. On a Hub the first sentence takes about 1.5 to 3 seconds; a follow-up within 30 seconds starts in about 0.2 seconds.
+
+### AV receivers and other UPnP devices
+
+UPnP (DLNA) renderers appear in the same list. A receiver in standby is woken up first. Fono can't tell that a receiver is playing another input, and will switch it.
+
+### ESPHome voice satellites
+
+Add the device's API encryption key on the settings page. Listening through the satellite's microphone as well needs a firmware change that is proposed for ESPHome but not merged yet; without it Fono listens on your computer.
+
+### Speech isn't lost
+
+If a Cast device is playing something, Fono speaks on your computer instead. If the speaker is off or can't fetch the audio, the speech plays on your computer and a notification says why.
+
+Fono sets its own speech volume (the speaker's own, 30%, 50% or 70%) and gives the speaker its volume back afterwards. The audio goes from your computer to the device over your network. See the [network speakers guide](https://github.com/bogdanr/fono/blob/main/docs/network-speakers.md).
+
+## Home Assistant Container or Core
+
+Apps need Home Assistant OS or a Supervised install. **With Container or Core, run the Fono image yourself** and add it with the Wyoming Protocol integration.
+
+```
+$ docker run -d --name fono --restart unless-stopped \
+ -p 10300:10300 -v fono-data:/data ghcr.io/bogdanr/fono:latest
+```
+
+### Connect it
+
+In Home Assistant, go to Settings → Devices & services → Add integration → Wyoming Protocol, and enter the host's address and port 10300. Then pick Fono in a voice assistant.
+
+### Only the parts you want
+
+Set `FONO_SERVICES=asr` to use Fono for speech-to-text and keep another engine, such as Piper, for the voice. The services are `asr`, `tts`, `wake` and `handle`, the conversation agent.
+
+### ARM64 and graphics cards
+
+The same image runs on Intel and AMD machines and on ARM64 boards such as the Raspberry Pi 5. It uses the processor by default; pass `/dev/dri` for Intel or AMD graphics, or use the NVIDIA Container Toolkit.
+
+### Processors without AVX2
+
+On a processor such as an Intel Atom, local speech-to-text and the local language model switch off and say so. Local voices and the wake word still work, and a cloud key covers the rest.
+
+With Docker's default bridge network, Home Assistant can't discover the container, so add it by address. Wyoming has no authentication that Home Assistant sends, so keep port 10300 on a trusted network. The [Home Assistant guide](https://github.com/bogdanr/fono/blob/main/docs/home-assistant.md) covers Docker Compose, settings and cloud providers.
+
+## Questions
+
+### Can I run a Home Assistant voice assistant locally, without the cloud?
+
+Yes. With the Fono app, speech-to-text, the voice and the wake word run on your Home Assistant machine, and nothing leaves your network. The conversation agent can use a local language model too. Cloud providers are optional.
+
+### Is Fono an alternative to the Whisper and Piper apps?
+
+It can replace both. Fono uses Whisper for speech-to-text and has its own local voices, and it adds a wake word and a conversation agent in the same app. You can also mix: use Fono for speech-to-text and keep Piper for the voice.
+
+### Which wake word does Fono use?
+
+Fono detects the wake word on its own machine, so the audio stays there. Fono's own “Hey Fono” model is not published yet. Until it is, Fono offers Home Assistant “Hey Jarvis”, a community openWakeWord model licensed for non-commercial use.
+
+### Can it turn on my lights and control other devices?
+
+Yes. The app sets up Home Assistant's Model Context Protocol Server integration, and the conversation agent can then control the devices you expose to Assist. Commands that have worked twice run straight away the next time.
+
+### How do I add Fono to Home Assistant Container or Core?
+
+Run the Fono Docker image (ghcr.io/bogdanr/fono) with port 10300 published, then add it in Home Assistant with the Wyoming Protocol integration, using the host's address and port 10300.
+
+### Does it run on a Raspberry Pi?
+
+The app and the Docker image are built for amd64 and ARM64, and the image runs on ARM64 boards such as the Raspberry Pi 5. How fast local speech-to-text runs depends on the board; any part can use a cloud provider instead.
+
+## More you can do with Fono
+
+[An offline voice assistant: Ask out loud and hear the answer, with a language model on your computer.](https://fono.page/offline-voice-assistant/) [Talk with your coding agents: Claude Code, Codex, OpenCode and others speak to you and listen for your answer.](https://fono.page/voice-coding-agents/) [Fono compared: How Fono differs from other dictation and voice tools.](https://fono.page/compare/)
+
+## Add Fono to Home Assistant.
+
+One click adds the repository. **If Fono is useful to you, a star on GitHub helps other people find it.**
+
+[Add to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio) [Star on GitHub](https://github.com/bogdanr/fono)
+
+
+---
+
+<!-- https://fono.page/voice-coding-agents/ -->
+
+> Claude Code, Codex, OpenCode and other coding agents speak to you and hear your answer over MCP, and take jobs you give by voice over ACP. Free, open source.
+
+# Talk with your coding agents.
+
+Your coding agent tells you out loud when it's done or stuck, asks its questions by voice, and hears your answer. You can also give it a job by voice and hear its report. **Fono connects itself to Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Goose, Forge and Crush.**
+
+curl -fsSL https://fono.page/install | sh
+
+[Coding agents guide](https://github.com/bogdanr/fono/blob/main/docs/coding-agents.md)
+
+- Voice tools over MCP
+- Hands work to agents over ACP
+- Nothing to paste into each project
+- Speech recognition on your computer
+- GPL-3.0, no account
+
+## How it works
+
+1. **Fono connects your agents** — When Fono starts, it adds its voice tools to every coding agent it finds on your computer and shows one notification naming them.
+2. **Start the agent as usual** — The next session has the tools and the instructions for using them: say a short summary each turn, and keep paths, code and lists on screen.
+3. **Answer out loud** — In Conversation mode, when the agent asks something, the recording panel appears. Fono waits for 10 seconds of silence before it decides you're done, then gives the agent your answer as text.
+
+## The voice tools
+
+Fono has a Model Context Protocol (MCP) server built in. **Each agent session starts its own copy from the same `fono` binary**, and the running Fono app makes the sessions take turns.
+
+| Tool | What the agent can do with it |
+|---|---|
+| `fono.speak` | Say a short message and wait until it has been spoken. A progress update marked as a status is skipped while another agent is talking. |
+| `fono.listen` | Ask a question out loud if it wants, then record until you stop talking and get back what you said as text. |
+| `fono.confirm` | Read out a question with a few choices and listen for your answer, such as “A” or “B”. |
+| `fono.screen` | Take a screenshot of the focused window, or of an area you select, so it can see what you mean. |
+| `fono.summarize` | Turn a notification, chat message or alert into one or two spoken sentences, using Fono's assistant. |
+
+The agent sees your screen only when it calls `fono.screen`, and only if its model reads images. When the focused window is a password manager such as KeePassXC, Bitwarden or 1Password, Fono refuses to capture it. Screenshots need a capture tool: grim and slurp on sway or Hyprland, Spectacle on KDE, gnome-screenshot on GNOME, or scrot on X11.
+
+## You decide how much each agent talks
+
+The tray has a Coding agents menu with one entry per agent. **A change reaches sessions that are already running on the agent's next turn**, so you never restart an agent to mute it.
+
+| Setting | The agent speaks | The agent opens the microphone |
+|---|---|---|
+| Conversation | Yes | Yes, to ask you something |
+| Speak only | Yes | No, questions stay on screen. New agents start here. |
+| Muted | No | No |
+
+```
+# ~/.config/fono/config.toml, the same setting the tray writes
+[mcp.agents.claude-code]
+voice = "two-way" # two-way (Conversation) | one-way (Speak only) | muted
+```
+
+Muting Claude Code leaves Codex talking. To silence every agent at once, untick MCP under Servers in the tray, or run `fono use mcp-server off`; that also stops screen capture.
+
+## Several agents, one voice at a time
+
+Run agents in several terminals and Fono keeps them from talking over each other or over your answer.
+
+### Agents take turns
+
+An agent that asked a question keeps the floor until your answer is captured. After one agent speaks, a different agent waits until 60 seconds have passed in silence, which can look like a stalled agent.
+
+### Background speech is ignored
+
+Each answer is checked before it goes back to the agent. A radio, a TV, a side conversation or the agent's own question coming back through the microphone is dropped, and Fono listens again. After two rejections it returns what it heard.
+
+### A voice for each program
+
+Each program that connects gets its own voice, and keeps it across restarts, so you can tell two agents apart by ear.
+
+### On a speaker in another room
+
+Agent speech can play on a Nest Hub, a Cast speaker group, a UPnP receiver or an ESPHome voice satellite. Listening through a satellite needs a firmware change that ESPHome hasn't merged yet; without it Fono listens on your computer.
+
+### No permission prompts in Claude Code
+
+Fono adds one rule so Claude Code doesn't ask before each Fono tool call, and marks its tools read-only so plan mode doesn't ask either. To get the prompts back, untick Use Fono without asking in the tray.
+
+### Your answers stay on your computer
+
+Whisper transcribes what you say on your own computer unless you chose a cloud provider. If a cloud request fails, Fono redoes it with a local model that's already downloaded.
+
+## Give an agent a job by voice
+
+The other way round: press `F8` or say “Hey Fono”, and ask for something that needs files or programs. **Fono's assistant hands the job to a coding agent, which works in the background while you do something else.**
+
+```
+# said to the assistant
+“Ask OpenCode why the build fails on the release branch.”
+“Have the box agent check my email for invoices from March and tell me why they differ.”
+“What did it find?” # the assistant reads the report back
+“And April?” # continues the same agent session
+```
+
+### A spoken report when it's done
+
+The assistant answers at once, so you aren't kept waiting. When the agent finishes, Fono says a short report, shows a notification and saves the agent's whole answer in the history. “Stop the agent” stops it.
+
+### The agents you already use
+
+OpenCode, Goose and Gemini CLI speak the Agent Client Protocol (ACP) themselves; Claude Code and Codex speak it through the ACP project's adapters. Every one that is installed is on. Say an agent's name to choose it; otherwise the default does the job.
+
+### Several jobs at once
+
+Each agent does one job at a time, and different agents can work at the same time. Follow-ups carry on the same agent session, so the agent keeps what it already read.
+
+### On another machine or in a container
+
+An agent is any command that speaks ACP, so put `ssh`, `sudo -u` or `podman exec` in front of it. `fono agent test` names the step that failed and what to do about it.
+
+### It asks you nothing, and gets no extra rights
+
+Fono answers every permission request the agent sends with no, because nobody is at a screen to answer it, and the report says what was refused. What the agent may do on its own stays in the agent's own settings.
+
+### Only the voices you allow
+
+A press of the assistant key always may hand work over. After the wake word, only voices you enrolled may, unless you allow any voice. A voice match is not a password, so decide what an agent may do on its own with that in mind.
+
+```
+$ fono agent list # the agents that can take work, and the default
+$ fono agent on box --workdir /home/me/Work -- ssh -o BatchMode=yes box opencode acp
+$ fono agent test box --prompt # start it, send a test job, explain any failure
+```
+
+Forge and Crush have no ACP mode, so they can talk to you but can't be handed work. The same switches are in the tray under Coding agents and in the Coding agents section of the settings page.
+
+## Connect an agent again, or by hand
+
+Fono connects each agent once. **If you remove it from an agent, it stays removed** until you run `fono agent-setup` for that agent.
+
+```
+$ fono agent-setup claude-code # or codex, opencode, goose, forge, crush, cursor, gemini
+$ fono agent-setup --list # the agents Fono knows and their config files
+$ fono use mcp-server off # silence every agent at once
+```
+
+`fono agent-setup` can also add the voice instructions to a project's `AGENTS.md` or `CLAUDE.md`, for an agent that ignores the ones the server sends. Other MCP clients, such as Cline, Continue or Windsurf, can run `fono mcp serve` as a stdio server. Because `fono.listen` waits while you talk, give the agent's MCP tool timeout at least 120 seconds; Fono sets 300 for Codex and Goose. The integration is an early preview, so tools and defaults can still change between releases.
+
+## Questions
+
+### Can I talk to Claude Code by voice?
+
+Yes. Install Fono and it adds its voice tools to Claude Code when it starts. Claude Code then says a short summary each turn, and in Conversation mode it asks its questions out loud and hears your answer. Fono also stops Claude Code from asking permission before each of its tool calls.
+
+### Can I give my coding agent a job by voice?
+
+Yes. Press the assistant key and say, for example, “Ask OpenCode why the build fails.” Fono hands the job to the agent over the Agent Client Protocol (ACP), the agent works in the background, and Fono speaks a short report when it's done. It works with OpenCode, Goose, Gemini CLI, and Claude Code and Codex through their ACP adapters.
+
+### What's the difference between MCP and ACP in Fono?
+
+Over MCP the agent leads: it calls Fono's tools to speak to you and to hear your answer. Over ACP Fono leads: its assistant starts the agent, gives it the job you asked for and reads you its report. Fono does both, with the same agents.
+
+### How do I add voice input to Codex, Cursor or Gemini CLI?
+
+Fono connects them by itself when it starts, if their config folders exist. To connect one again, run fono agent-setup codex, fono agent-setup cursor or fono agent-setup gemini. Any other MCP client can run fono mcp serve as a stdio server.
+
+### What is an MCP voice tool?
+
+The Model Context Protocol (MCP) lets a coding agent call tools that another program provides. Fono's MCP server gives the agent tools to speak (fono.speak), to listen and get back what you said as text (fono.listen), to ask a question with a few choices (fono.confirm) and to take a screenshot (fono.screen).
+
+### Does voice coding work on Linux?
+
+Yes. Linux is where Fono is developed and used every day, on X11 and Wayland, and it runs Whisper on your own computer. macOS and Windows builds exist too; they are newer and less tested.
+
+### Can several agents talk at the same time?
+
+No. While Fono is running, agents take turns: an agent that asked a question keeps the floor until your answer is captured, and a different agent waits until 60 seconds have passed in silence. Status updates are skipped instead of queued.
+
+### Does my voice go to the cloud?
+
+Not with the default setup: Whisper turns your answer into text on your computer. The text then goes to the agent, which sends it to its own model provider, as it does with anything you type.
+
+### Can the agent see my screen?
+
+Only when it calls fono.screen, and only if its model reads images. Fono captures the focused window or an area you select, and refuses when the focused window is a password manager.
+
+## More you can do with Fono
+
+[Voice dictation for Linux: Press a key, speak, and Fono types into any app, on X11 and Wayland.](https://fono.page/linux-voice-dictation/) [Home Assistant voice: Local speech-to-text, voices, a wake word and an agent that controls your home.](https://fono.page/home-assistant/) [Fono compared: How Fono differs from other dictation and voice tools.](https://fono.page/compare/)
+
+## Try it in a minute.
+
+One command installs Fono, and it connects your agents when it starts. **If it's useful to you, a star on GitHub helps other people find it.**
+
+curl -fsSL https://fono.page/install | sh
+
+[Star on GitHub](https://github.com/bogdanr/fono)
+
+
+---
+
+<!-- https://fono.page/offline-voice-assistant/ -->
+
+> A private, open-source voice assistant that runs on your computer: Whisper speech-to-text, a llama.cpp model and local voices. No account, no telemetry.
+
+# A voice assistant that runs on your computer.
+
+Press `F8` and ask. Fono turns your speech into text with Whisper, answers with a language model running in llama.cpp, and speaks the reply with a local voice. **With the default setup, nothing leaves your computer.**
+
+curl -fsSL https://fono.page/install | sh
+
+[Source on GitHub](https://github.com/bogdanr/fono)
+
+- Whisper, llama.cpp and voices built in
+- Works offline once set up
+- No telemetry, no account
+- GPL-3.0
+
+## How it works
+
+1. **Ask out loud** — Hold `F8` while you talk, or tap it to start and again to stop. With the wake word turned on, say the phrase instead of pressing a key.
+2. **A local model answers** — Whisper writes down what you said. Gemma 4 E2B, running in llama.cpp inside Fono, writes the answer. Follow-ups within 5 minutes continue the same conversation.
+3. **The reply is spoken as it's written** — Fono speaks the answer sentence by sentence, so you hear it before the model has finished. Press `Esc` to stop it.
+
+## What runs on your computer
+
+Every part ships inside Fono, one download of under 25 MB (about 60 MB with GPU support), and downloads its model during setup or when you turn it on. **Speech-to-text, the language model and the voice can each use a cloud provider instead**, one at a time or all together.
+
+| Part | What runs |
+|---|---|
+| Speech-to-text | **Whisper**, through whisper.cpp. Setup picks the largest model your machine runs comfortably, from Small (182 MB) to Large v3 Turbo (834 MB). |
+| Language model | **Gemma 4 E2B** in llama.cpp, about 3.2 GB, Apache-2.0. Cleanup and the assistant share one loaded copy. Smaller Qwen3.5 models and larger ones you choose also work. |
+| Voice | **Supertonic**, 31 languages in 10 voices. Kokoro (English) and Piper (38 languages) are built in too. |
+| Wake word | An **openWakeWord**-style detector. Off until you turn it on. Idle audio is analysed on your computer. |
+| Who's speaking | **ReDimNet2**. Off until you enrol a voice. The voiceprint never leaves your computer and is never attached to a cloud request. |
+
+Fono's own “Hey Fono” wake word model is not published yet. Until it is, Fono uses a community openWakeWord phrase, “Hey Jarvis” by default, which is licensed for non-commercial use; Fono shows that licence when it downloads one.
+
+## Fast on a laptop processor
+
+On a laptop processor with no graphics card, the built-in model starts its answer in about a third of a second. **Fono keeps the work it has already done on a conversation, so each turn reads only what you just said.**
+
+### Measured, with the commands to repeat it
+
+On an 8-thread laptop CPU, the first word of each reply came after 341 to 641 ms, across a six-turn conversation. Ollama, running the same model file, took 2 to 4 times as long once warm. [Read how it's done](https://bogdan.nimblex.net/programming/2026/06/10/making-local-llm-fast.html).
+
+### Your graphics card, when the model fits
+
+The GPU build uses Vulkan, which covers most NVIDIA, AMD and Intel graphics, and Macs use Metal. Fono puts the whole model on the GPU when it fits in free graphics memory, and on the processor when it doesn't.
+
+### Setup sizes speech-to-text to your machine
+
+It estimates speed from your graphics chip, your processor's instructions and its core count, then picks the largest Whisper model that transcribes 10 seconds of speech in 5 seconds or less, within 1 GiB of memory. [See the measurements](https://fono.page/calibration/).
+
+### Slower and older machines
+
+Setup recommends local cleanup when you have a usable graphics card or a fast processor, and a cloud model otherwise. On a processor without AVX2, local speech-to-text and the local model switch off and say so; the voices and the wake word still work.
+
+Conversations are saved to disk, so coming back to an older one takes about a second instead of reading it all again. A model bigger than your free memory can also run, streamed from disk, with slower replies. `fono doctor` shows what Fono chose and why.
+
+## What goes online, and when
+
+Every part defaults to a local backend that sends nothing. **Fono makes no analytics calls and has no telemetry.**
+
+| When | What is sent, and where |
+|---|---|
+| Model download | A plain download with no account and no identifiers, from Hugging Face or Fono's model mirror on GitHub. |
+| Update check | One request to GitHub for the latest release, carrying only Fono's version. Turn it off with `auto_check = false` under `[update]`. |
+| Cloud provider | Only for a part you switched to a provider: the audio or text that part needs, sent to that provider. |
+
+Your dictation history and your conversations are two SQLite files that only your user account can read, and entries older than 90 days are dropped. You can browse and delete them on the settings page. The [privacy doc](https://github.com/bogdanr/fono/blob/main/docs/privacy.md) lists every case.
+
+## It can do things, not only answer
+
+The assistant can use tools. **Connect Home Assistant or any other MCP server and it switches things by voice; ask for work that needs files or programs and it hands the job to a coding agent.**
+
+### Tools from MCP servers
+
+Add a server under Tools & actions in the settings page. Fono asks it what it can do and offers those tools to the assistant; you untick the ones you never want used. A phrase that has worked twice runs directly, in milliseconds. Off until you add a server.
+
+### Jobs for coding agents
+
+“Ask OpenCode why the build fails.” The assistant hands the job to OpenCode, Goose, Gemini CLI, Claude Code or Codex over ACP, the agent works in the background, and Fono speaks its report. [How hand-off works](https://fono.page/voice-coding-agents/#handoff).
+
+## Other apps can use it
+
+Fono can serve its assistant model, speech-to-text and voices over the OpenAI and Ollama APIs. **Editors, Open WebUI, llm, LangChain and Home Assistant can then use the models Fono already runs.**
+
+```
+# ~/.config/fono/config.toml
+[server.llm]
+enabled = true # off by default
+bind = "127.0.0.1" # this computer only; "0.0.0.0" serves your network
+port = 11434 # Ollama's port, so existing clients connect unchanged
+```
+
+The same switch is in the tray under Servers. Callers from other machines need an API key, which `fono server keys create` prints once. It works the other way round too: Fono can use an Ollama server, or any server with an OpenAI-compatible chat API, for cleanup and the assistant.
+
+## Questions
+
+### Can I run a voice assistant completely offline on Linux?
+
+Yes. With the default setup, speech-to-text, the language model and the voice all run on your computer, so the assistant works without an internet connection once its models are downloaded.
+
+### Which local language model does it use?
+
+Gemma 4 E2B, 4-bit, about 3.2 GB, under Apache-2.0, running in llama.cpp inside Fono. You can install smaller Qwen3.5 models, pick a larger model, or point Fono at an Ollama server instead.
+
+### Do I need a GPU for a local LLM voice assistant?
+
+No. On a laptop processor without a graphics card, the built-in model starts answering in about a third of a second. If you have a graphics card and the model fits in its free memory, Fono runs the model there.
+
+### Does it work with Ollama?
+
+Both ways. Fono can use an Ollama server for cleanup and the assistant, and it can serve its own model over an Ollama- and OpenAI-compatible API on port 11434 for other apps.
+
+### Which languages can it understand and speak?
+
+Whisper recognises dozens of languages. The default voice, Supertonic, speaks 31, and Piper adds voices for 38. The wake word phrases are English.
+
+### Does Fono collect telemetry?
+
+No. Fono makes no analytics calls. It goes online to download models, to check for updates, which you can turn off, and to reach a cloud provider only if you choose one.
+
+### Can it tell who is speaking?
+
+Yes, if you turn it on. Enrol a voice once and Fono tags each dictation and question with the person it recognises. The voiceprint stays on your computer. It is identification, not a password: a recording of your voice can pass it.
+
+## More you can do with Fono
+
+[Voice dictation for Linux: Press a key, speak, and Fono types into any app, on X11 and Wayland.](https://fono.page/linux-voice-dictation/) [Home Assistant voice: Local speech-to-text, voices, a wake word and an agent that controls your home.](https://fono.page/home-assistant/) [Fono compared: How Fono differs from other dictation and voice tools.](https://fono.page/compare/)
+
+## Try it in a minute.
+
+One command installs Fono and walks you through setup, including a fully local install. **If it's useful to you, a star on GitHub helps other people find it.**
+
+curl -fsSL https://fono.page/install | sh
+
+[Star on GitHub](https://github.com/bogdanr/fono)
+
+
+---
+
+<!-- https://fono.page/compare/ -->
+
+> Fono: dictation, spoken answers, AI agents and Home Assistant in one free, open-source app under 25 MB that runs offline on Linux, macOS and Windows.
+
+# Fono vs Wispr Flow, Superwhisper and Talon
+
+Most voice tools do one job: they type what you say, or they answer questions, or they give a smart home its voice. Many need a subscription or send your voice to their cloud. **Fono does all three, and works with your AI agents, in one free, open-source app that runs on your own computer, on Linux, macOS and Windows.**
+
+curl -fsSL https://fono.page/install | sh
+
+[Star on GitHub](https://github.com/bogdanr/fono)
+
+- Free and open source (GPL-3.0)
+- Works offline
+- No account, no telemetry
+- One download under 25 MB
+
+## Where Fono wins
+
+### Every voice job in one app
+
+Dictation into any app, spoken answers, a wake word, voice ID, coding agents that talk back, Home Assistant, the speakers in your home, and a speech server for your network. The other tools here each cover part of that list. None of them serves Home Assistant or speaks through network speakers.
+
+### Works with AI agents, both ways
+
+Claude Code, Codex, OpenCode, Cursor, Gemini CLI and others tell you out loud when they're done and hear your spoken answer, over MCP. Say “ask OpenCode why the build fails” and Fono hands the job over through ACP, then tells you what the agent found. The assistant also uses the tools of any MCP server, such as Home Assistant.
+
+### Speaks through the speakers in your home
+
+Replies and agent speech can play on a Google Nest Hub or speaker, a Chromecast, a Google Home speaker group, a UPnP receiver or an ESPHome satellite. Fono sets its own volume and gives the speaker its volume back, and if the speaker is busy or off, it speaks on the computer instead.
+
+### A voice server for your home and network
+
+Home Assistant gets local speech-to-text, voices, a wake word and a conversation agent from one app, over Wyoming. Other programs use the same models through an OpenAI- and Ollama-compatible API, and other Fono computers find it on the network by themselves.
+
+### Private by default
+
+Out of the box, speech recognition, the language model and the voices run on your computer, and Fono sends no telemetry. Voice ID runs there too, and your voiceprint never leaves the computer. Wispr Flow transcribes every dictation in its cloud, and Windows voice typing uses Microsoft's online speech service.
+
+### Free, open source, no account
+
+Fono is GPL-3.0, with no account, no subscription and no word limit. Wispr Flow needs an account and caps its free plan at 2,000 words a week, Superwhisper Pro is a subscription or a lifetime licence, and Talon's ongoing Linux support is part of Talon+ on Patreon.
+
+### Linux first, on X11 and Wayland
+
+Fono types into any app on GNOME, KDE Plasma, sway, Hyprland, COSMIC and X11. Wispr Flow has no Linux version, Talon runs on X11 only and plans 1.0 as its last public Linux release, and Superwhisper on Linux needs Wayland on Hyprland, KDE Plasma or GNOME, with systemd.
+
+### Light on your computer
+
+Fono is one native program with no browser engine, Python or Node inside, and at 24 MB it is the smallest Linux download in the table below. With cloud speech on a Linux desktop it used about 60 MB of memory after two hours. Local models take their own memory while loaded, and cleanup and the assistant share one copy of the language model. With the wake word off, no microphone stream is open while Fono waits.
+
+### Any cloud you like, part by part
+
+When you want the cloud, pick any of a dozen providers for speech-to-text, cleanup, the assistant or the voice, each with your own key. Wispr Flow transcribes only in its own cloud, and Superwhisper takes your own keys on Pro.
+
+## Feature by feature
+
+Six voice tools, side by side. **Fono has every feature listed, and the smallest Linux download.**
+
+| Feature | Fono | Wispr Flow | Superwhisper | Talon | OpenWhispr | Handy |
+|---|---|---|---|---|---|---|
+| Dictation | | | | | | |
+| Dictation into any app | Yes | Yes | Yes | Yes | Yes | Yes |
+| Live words while you speak | Yes | Partly, note 1 | Partly, note 2 | Yes | Yes | No |
+| Adapts to the app | Yes | Yes | Yes | Partly, note 3 | Partly, note 4 | Partly, note 5 |
+| Assistant | | | | | | |
+| Spoken answers | Yes | No | No | No | Partly, note 6 | No |
+| Hands-free start | Yes | No | No | Yes | No | No |
+| Voice ID | Yes | Partly, note 7 | Partly, note 8 | Yes, note 9 | Yes, note 10 | No |
+| Agents and integrations | | | | | | |
+| Agents talk to you (MCP) | Yes | No | Partly, note 11 | No | No | No |
+| Hands jobs to agents (ACP) | Yes | No | Partly, note 12 | No | No | No |
+| Uses MCP server tools | Yes | No, note 13 | No, note 14 | No | No, note 15 | No |
+| Home and network | | | | | | |
+| Home Assistant voice | Yes | No | No | No | No | No |
+| Cast and UPnP speakers | Yes, note 16 | No | No | No | No | No |
+| Serves your network | Yes, note 17 | No | No | No | No, note 18 | No |
+| Privacy and cost | | | | | | |
+| Works offline | Yes | No | Yes | Yes | Yes | Yes |
+| Open source | Yes | No | No | No | Yes | Yes |
+| Free, no subscription | Yes | Partly, note 19 | Partly, note 20 | Partly, note 21 | Yes | Yes |
+| Your own cloud keys | Yes | No | Partly, note 22 | No | Yes | Partly, note 23 |
+| Platforms and size | | | | | | |
+| Linux, X11 and Wayland | Yes | No | Partly, note 24 | Partly, note 25 | Yes | Partly, note 26 |
+| macOS and Windows | Yes, note 27 | Yes | Yes | Yes | Yes | Yes |
+| No browser engine inside | Yes | Not stated | Partly, note 28 | No, note 29 | No, note 30 | No, note 31 |
+| Download size, note 32 | 24 MB, note 33 | 318 MB, note 34 | 44 MB, note 35 | 43 MB, note 36 | 464 MB, note 37 | 33 MB, note 38 |
+
+1. Wispr Flow: a live transcript in Notetaker meetings.
+2. Superwhisper: Realtime on Pro, with streaming voice models.
+3. Talon: per-app commands and formatting, written in its .talon scripts.
+4. OpenWhispr: assistant answers keep Markdown only in apps that use it.
+5. Handy: through a transcription hook script you write yourself.
+6. OpenWhispr: a Read aloud button on assistant replies, using the computer's own voices.
+7. Wispr Flow: names meeting speakers from the meeting app and the calendar.
+8. Superwhisper: on Pro, tells meeting speakers apart and suggests names from the call.
+9. Talon: the Tone speaker-verification model in Talon 1.0.
+10. OpenWhispr: voice fingerprints that recognise speakers across meetings.
+11. Superwhisper: plugins for Claude Code, Codex, OpenCode and other agents, on macOS only. The agent's reply is shown on screen and you answer by voice.
+12. Superwhisper: on macOS, you dictate into an agent from a floating window and it pops up when the agent finishes; not over ACP.
+13. Wispr Flow runs its own MCP server, so other apps can read your meetings; it doesn't use other servers' tools.
+14. Superwhisper's command-line tool is an MCP server for other apps to read your history; it doesn't use other servers' tools.
+15. OpenWhispr's assistant has built-in connectors such as Gmail and Slack on paid plans, but doesn't use other MCP servers.
+16. Fono: Google Nest and Home speakers, Chromecast and Cast speaker groups, UPnP (DLNA) receivers and ESPHome satellites.
+17. Fono: other apps and devices use its speech-to-text, voices and models through an OpenAI- and Ollama-compatible API and Wyoming, and find it over mDNS.
+18. OpenWhispr: its local bridge for its own command-line tool listens on this computer only.
+19. Wispr Flow: free up to 2,000 words a week; unlimited use is the Pro subscription.
+20. Superwhisper: free tier; Pro is a subscription or a lifetime licence.
+21. Talon: free download; Talon+ for Patreon supporters adds features, including ongoing Linux support.
+22. Superwhisper: your own API keys are a Pro feature.
+23. Handy: for text cleanup only; speech recognition runs on your computer.
+24. Superwhisper: Wayland only, on Hyprland, KDE Plasma or GNOME, with systemd.
+25. Talon: X11 only. Its changelog says Talon 1.0 is planned to be the last public Linux release.
+26. Handy: its README calls Wayland support limited; you set the shortcut in your desktop's settings.
+27. Fono: macOS on Apple silicon. The macOS and Windows builds are newer and less tested than Linux.
+28. Superwhisper: its Linux release is native programs, with desktop helper scripts in Python that run on the system's Python.
+29. Talon: no browser engine, but it embeds Python (CPython) for its scripts.
+30. OpenWhispr: built on Electron, which ships Chromium and Node.
+31. Handy: a Tauri app; on Linux it uses WebKitGTK.
+32. Measured on 7 December 2026 from each project's own download. 1 MB = 1,048,576 bytes. Speech models download separately for every tool that runs them on your computer, Fono included.
+33. Fono: the Linux x86-64 program from v0.22.0, the file the install command downloads. The GPU (Vulkan) build is 59 MB.
+34. Wispr Flow: the macOS Apple silicon .dmg, v1.6.1710. There is no Linux version.
+35. Superwhisper: the Linux x86-64 .tar.zst, v1.4.1.
+36. Talon: the Linux .tar.xz from talonvoice.com.
+37. OpenWhispr: the Linux .deb, v1.12.2.
+38. Handy: the Linux .deb, v0.10.3.
+
+A dash means the project's own site and documentation don't offer it; “Not stated” means they don't say. Checked December 2026 against each project's own site. [Corrections welcome on GitHub.](https://github.com/bogdanr/fono/issues)
+
+## Head to head
+
+What you gain when you switch to Fono.
+
+### Fono vs Wispr Flow
+
+Wispr Flow sends every dictation to its cloud, needs an account, and limits its free plan to 2,000 words a week. Fono transcribes on your computer with no account and no word limit, and it runs on Linux, where Wispr Flow has no version. You also get spoken answers, coding agents that talk back and a voice for Home Assistant, in a download under 25 MB.
+
+### Fono vs Superwhisper
+
+Fono is open source, and everything in it is free: there is no Pro tier for your own API keys. It runs on X11 as well as Wayland, and on sway and COSMIC as well as GNOME, KDE Plasma and Hyprland. Its coding-agent voice works on Linux, where Superwhisper's agent plugins don't, the agent says its reply out loud, and the assistant can hand jobs to agents and use MCP tools.
+
+### Fono vs Talon
+
+If you use Talon to dictate, Fono gives you dictation on Wayland as well as X11, with no Patreon membership for ongoing Linux support. It is open source, understands dozens of languages through Whisper, and adds spoken answers, coding agents and Home Assistant.
+
+### Fono vs OpenWhispr and Handy
+
+All three are open source and run speech recognition on your computer. Fono is one native program under 25 MB with no browser engine inside; on Linux, OpenWhispr's package is 464 MB and ships Electron, and Handy's is 33 MB and uses WebKitGTK. Fono's assistant speaks its answers as they stream, on your computer or your network speakers, and it gives your coding agents a voice and serves Home Assistant.
+
+### Fono vs Home Assistant's Whisper and Piper
+
+Home Assistant's own local setup is a separate app for each job: Whisper or Speech-to-Phrase, Piper and openWakeWord. Fono is one app for speech-to-text, voices, the wake word and a conversation agent that controls the devices you expose, with its settings in the sidebar. The same program also runs on your desktop for dictation and spoken answers.
+
+## Questions
+
+### Is there a free alternative to Wispr Flow?
+
+Yes: Fono is free and open source, with no account, no subscription and no word limit. Like Wispr Flow it [types what you say into any app](https://fono.page/linux-voice-dictation/) and can tidy the text with a language model, but speech recognition runs on your own computer. It works on Linux, macOS and Windows.
+
+### Is there a Wispr Flow for Linux?
+
+Yes: Fono [types what you say into any Linux app](https://fono.page/linux-voice-dictation/), on X11 and on Wayland under GNOME, KDE Plasma, sway, Hyprland and COSMIC. Wispr Flow has no Linux version. Fono runs Whisper on your computer, so dictation works offline.
+
+### What's an open-source alternative to Superwhisper?
+
+Fono is one: it is GPL-3.0, and everything in it is free, including using your own API keys for cloud providers. It dictates into any app, adapts the text to the app you're in, and runs on X11 as well as Wayland. It also speaks answers out loud and [lets your coding agents talk to you](https://fono.page/voice-coding-agents/).
+
+### Is there a Talon alternative that works on Wayland?
+
+Yes, for dictation: Fono [types into any app](https://fono.page/linux-voice-dictation/) on Wayland under GNOME, KDE Plasma, sway, Hyprland and COSMIC, and on X11. Talon needs an X11 session. Fono does not move the mouse or click by voice; it dictates, answers out loud, and talks with your coding agents and your smart home.
+
+### Is there a Dragon alternative for Linux?
+
+Yes: Fono [dictates into any Linux app](https://fono.page/linux-voice-dictation/) on X11 and Wayland, with speech recognition running on your own computer. Dragon Professional runs on Windows only. Fono is free and open source; it covers dictation and spoken answers, not Dragon's voice macros.
+
+### Can a voice assistant hand work to Claude Code or Codex?
+
+Yes: say “ask Codex why the tests fail” and Fono's assistant [hands the job to the agent](https://fono.page/voice-coding-agents/) over ACP. The agent works in the background, and Fono tells you out loud what it found. It works with OpenCode, Goose, Gemini CLI, and Claude Code and Codex through their ACP adapters, including agents on another machine over ssh.
+
+### Can I dictate offline, without sending audio to the cloud?
+
+Yes: Fono's default setup runs Whisper, the language model and the voices on your computer, so [dictation and spoken answers work offline](https://fono.page/offline-voice-assistant/) once the models are downloaded. Setup picks the Whisper model your hardware can run comfortably. A cloud provider is used only for a part you choose.
+
+## More about Fono
+
+[Voice dictation for Linux: Press a key, speak, and the text appears in any app, on X11 and Wayland.](https://fono.page/linux-voice-dictation/) [A voice for Home Assistant: Speech-to-text, voices, the wake word and a conversation agent in one app.](https://fono.page/home-assistant/) [Talk with your coding agents: Claude Code, Codex, OpenCode and others speak to you and listen for your answer.](https://fono.page/voice-coding-agents/) [An offline voice assistant: Ask out loud and hear the answer, with a language model on your computer.](https://fono.page/offline-voice-assistant/)
+
+## Try it in a minute.
+
+One command installs Fono. **If it's useful to you, a star on GitHub helps other people find it.**
+
+curl -fsSL https://fono.page/install | sh
+
+[Star on GitHub](https://github.com/bogdanr/fono)
+
+
+---
+
+<!-- https://fono.page/how-it-thinks.html -->
+
+> Fono's light bar shows a language model as it runs on your own machine: prefill, decode, layers, experts and confidence, all read from real trace data.
+
+# Watch a language model think
+
+Fono runs language models right on your own machine. While one is thinking, **it draws the work on a wordless strip of light**: six rows, forty-six columns.
+
+Depth runs left to right, each sweep of light is the computation behind one word, and the shape tells you what the model is up to. Reading your prompt, writing the answer, sure of itself, or reaching. The bar below is playing back real activation traces I captured from actual models. Hit play, then read on: first how a language model works at all, then how I got that onto 276 lights.
+
+## The light bar
+
+*Fono's light bar: six rows of forty-six cells, lit by a language model's activity, token by token*
+
+Idle. Waiting for a prompt.
+
+Phase
+
+Idle
+
+Rate
+
+0 tok/s
+
+### Model
+
+Synthetic dense stream. Load a real trace to drive it from captured layer norms.
+
+### Behaviour
+
+Speed8 tok/s
+
+Grounded timing (real token gaps) Manual confidence
+
+ConfidenceAuto
+
+UncertaintyAuto
+
+### Display
+
+Phase word on bar edge
+
+Wallpaper
+
+- **Left → right = depth** — The 46 columns are the network’s layers. Signal enters at the left, exits at the right.
+- **A sweep = one token** — Each pass of light is one token being computed through every layer, then emitted.
+- **Flood vs. single pulse** — A wide bright flood is prefill, reading your whole prompt at once. Single pulses are decode, one word at a time.
+- **Height = layer effort** — Dense models: a taller, brighter column means that layer is working harder (larger activation).
+- **Sparks = active experts** — MoE models: the 6 rows are expert lanes. Only the few experts routed for this token light up. That’s sparsity.
+- **Confident vs. reaching** — A bright, tight, fast pulse is a confident token. When the model is unsure the pulse widens, cools and frays.
+
+## What is a model actually doing
+
+A language model has no thoughts and no plan. It has one trick, run a few dozen times a second: **given everything so far, guess the next little piece of text.** Everything on the bar is that trick, caught in the act.
+
+### Words become numbers
+
+Your prompt gets chopped into **tokens**. Whole words, bits of words, punctuation, the odd stray byte. “Unbelievable” might be three tokens. A comma is one on its own. Each token is looked up as a long list of numbers, and from there on the model never sees letters again. It works entirely in numbers, and it works on all of them at once. That is why this is heavy on compute, and why a laptop can just about keep up.
+
+### A tall stack of the same block
+
+Those numbers climb up through a stack of **layers**. About 24 of them in a small model, 40-odd in a big one. Every layer is the same kind of machine. First an **attention** step, where each token looks back at the ones before it and pulls in whatever is relevant. Then a small **feed-forward network** that does the actual thinking on what attention gathered. Each layer reads the running state, adds its own correction, and passes it up. The early layers deal in surface and grammar. The deep ones carry meaning and intent.
+
+Act one · attention looks back
+
+*Attention: the token being written looks back over the earlier tokens and pulls signal in along weighted arcs that re-form as each new token lands*
+
+Act two · feed-forward thinks
+
+*Feed-forward: the gathered signal expands into a much wider hidden layer where only some units fire, then projects back down*
+
+**Inside one layer, on one clock.** First attention: the cursor (the ember box) re-fans over everything written so far and pulls hardest on the words that matter; watch the sparks flow *into* it, and watch the whole fan re-form each time a new token lands. Then the feed-forward network takes over: the gathered signal blows up into a much wider scratch space, **only some units fire**, the rest sit dark, and the result squeezes back down. Every column on the bar is one whole trip through both acts, stacked dozens deep.
+
+That stack is the one thing the whole bar is built around. **The 46 columns are the depth of the network.** Raw input on the left, finished decision on the right. A sweep of light climbing from left to right *is* one token making the trip up through every layer.
+
+One token, one trip up the stack, one answer out the top: how likely every possible next word is.
+
+*A token climbs the stack of layers while, in lockstep, one column after another lights up on the bar*
+
+**One trip up the stack = one sweep across the bar.** Left: a token climbs the same block over and over: cool early layers dealing in surface and grammar, warmer deep ones carrying meaning. Each layer reads the running state and adds its correction, until the next-word odds pop out the top. Right: the *same trip*, drawn the way the bar draws it: the bright sweep head is the layer being computed right now. When you see light climb left to right, this is what you are watching.
+
+### Two acts: reading, then writing
+
+Every reply has two halves, and they look nothing alike. First is `prefill`, where the model reads your **whole** prompt in a single parallel pass. Fast, wide, one shot. That is the **cool flood** washing across the bar in one breath, and a longer prompt floods brighter.
+
+Then comes `decode`, and now the model can only move one step at a time. It produces a token, sticks it on the end, and feeds the whole thing back in to get the next one. You cannot parallelise this, because each word depends on the one before it. That is the run of **warm pulses**, one sweep per token. How fast those sweeps arrive is, quite literally, how fast the model is writing.
+
+### Confidence is a real number
+
+At the top of every token the model scores how likely each possible next word is. Sometimes one wins in a landslide. After “the United States of” there is really only one word coming, and the model knows it. Other times the field is wide open and a dozen words would fit. I read that two ways. `token_prob` is how much the winner won by, and `entropy` is how spread the whole field was. A confident token burns **bright and tight**. An unsure one **widens, cools, and greys out**. You can watch the model hesitate.
+
+## Dense models use all of it. MoE models use a sliver.
+
+### Dense: everyone works, every time
+
+In a **dense** model every token passes through every parameter of every layer. All the weights fire for all the words. Simple, thorough, and exactly why a capable dense model is heavy to run. Nothing sits out.
+
+For a dense model the bar is an **equalizer**. Each column fills from the middle outward by how hard that layer is working on this token, which I read straight from the **size of the activation** passing through it. Watch a whole reply and you can see the work climb the stack as the model settles on a word.
+
+### MoE: a room of specialists, a few called at a time
+
+A **mixture-of-experts** model splits each layer’s feed-forward part into many small **experts**, 128 or even 256 of them, and adds a little **router** that picks only a handful for each token. A model can hold 35 billion parameters but touch three billion per word. That gap between **total** and **active** is the whole point. You get the knowledge of a huge model at the running cost of a small one.
+
+For an MoE model the six rows turn into **expert lanes**. Only the experts the router actually picked light up. The rest of the column stays dark, and that darkness is the feature. It is sparsity drawn to scale, and it reshuffles on every token as the router changes its mind.
+
+Dense · the whole bank runs
+
+*Dense layer: every one of the six rows works, forming an equalizer of per-layer effort*
+
+MoE · the router fires a few
+
+*MoE layer: a router lights only a few of the six expert lanes; the rest stay dark*
+
+**One layer’s feed-forward stage, drawn the way the bar draws it: six rows, warm ramp.** A **dense** layer is one network where **every row works**, so the rows read as an equalizer of per-layer effort (center-weighted, never uniform). An **MoE** layer adds a little router that lights only a **few of the six lanes** per token (here three) and reshuffles the pick each time. Same grid, a fraction of the work.
+
+Both kinds run the same two acts through the same stack of layers. The only thing the bar cares about is what fills a column: a dense model’s smooth equalizer of layer effort, or an MoE model’s scatter of the few experts on duty.
+
+## Turning a forward pass into 276 lights
+
+The bar is six rows by forty-six columns. That is 276 cells, about the area of a postage stamp. A real model has tens of layers, hundreds of experts, runs faster than you can read, and cannot spare much attention for being watched. **Most of the work was getting an honest picture through that keyhole.**
+
+### I read the model mid-thought
+
+While the model runs on your machine, Fono taps the forward pass and copies out a few plain numbers per token. The **size of the activation** at each layer, which **experts** the router picked and how strongly, the winning token’s **probability**, the **entropy** of the whole guess, and a timestamp. Nothing is guessed or made up. These are the model’s own internals, read straight off as it works.
+
+```
+{
+"type": "frame",
+"token_index": 37, // which token this is
+"layer_norms": [0,0,0,1.44, …, 10.72], // each layer's output size · 0 = unsampled
+"experts": [], // MoE only: the experts the router chose
+"token_prob": 0.835, // confidence in the winner → brightness
+"entropy_bits": 1.43 // spread of the guess → width & fray
+}
+```
+
+**One keyframe, exactly as captured** (`type: "frame"`).
+
+That is the whole vocabulary. A reply is one `reply_begin` (layer count, dense or MoE, how many experts exist and how many actually fire), a `prefill` marker, a run of these `frame` events, and a `reply_end` with the token count, the wall-clock milliseconds and how full the context got. Nothing else leaves the model. I sample roughly every second token and only look at every eighth layer per frame, so on a busy laptop a whole answer can honestly come back as one or two of these. That is exactly why so much of the work below is making a couple of true frames read as a living bar.
+
+### Watching has to be nearly free
+
+Fono is one small binary, and the visualiser is not allowed to make the model slower. So I hold measurement to a strict budget, a few percent of decode time, and pay for it by **not looking at everything**. I sample every eighth layer, and when the machine is busy an adaptive governor widens the gap between snapshots. On a loaded laptop a whole reply can come back as one or two real snapshots. Half the tricks below exist to make one or two honest snapshots read as a living, moving bar.
+
+### The model is far too fast to watch
+
+A model generates at twenty to a hundred tokens a second. That is a strobe, not an animation. So I throw the raw speed away on purpose and keep a steady **beat of about three pulses a second**, roughly the pace of someone reading out loud. When the reply is spoken, I stretch the whole replay to last exactly as long as the audio, so a snapshot taken a third of the way through the answer shows up a third of the way through the voice. It never loops, and it never runs ahead of what actually happened.
+
+### Sparse in, full out, without lying
+
+Real snapshots are few and far between, so I fill the gaps two ways. Across the columns I **interpolate between the layers I did measure**, since activation size changes smoothly with depth. Across time I **ease from one real snapshot toward the next**, and between sweeps a dim breathing floor holds the last real state so the bar never goes dark mid-word. Every lit cell still sits between two numbers the model genuinely produced. I join the dots, I do not draw new ones.
+
+### No GPU, no glow, no blur
+
+The bar is drawn by hand in software into a tiny buffer. No shaders, no bloom, no soft haze. Part of that is the size budget, part of it is taste. A blurred smear reads as decoration, while a crisp grid of stepped cells reads as **data**. Colour comes from two fixed ramps, a cool one for taking things in and a warm ember for active compute, and each cell’s brightness is its own transparency, so the panel sits cleanly over its backing instead of painting black squares where nothing is happening.
+
+### It only ever shows your own work
+
+Fono can also answer other devices on your network from the same local model. Those requests are handled silently and never touch your bar. It reacts only to what **you** set off, on your own machine.
+
+There is one case where the bar is not showing real data, and I would rather say so plainly than dress it up. If you point Fono at a cloud model, the work happens on someone else’s server and all I get back is the text. There is no forward pass to read, nothing to measure. So the bar falls back to a small animation that is clearly just an animation. It keeps the light alive so the screen doesn’t sit frozen while you wait, but it is decoration, not a trace, and it never stands in for a model running on your own machine.
+
+## Not decoration. Real signals.
+
+- **Real layer count** — The 46 columns map onto the model’s actual number of layers, read from the trace. A 24-layer model and a 40-layer model fill the bar differently.
+- **Real layer norms** — Column height and brightness come from each layer’s measured `layer_norm`, the size of the activation flowing through it, log-scaled so depth reads clearly.
+- **Real expert IDs** — MoE sparks are the actual `experts` routed for each token, placed by expert ID. The routing genuinely reshuffles from one token to the next.
+- **Real probability and entropy** — Pulse brightness follows the token’s `token_prob`; its width and fray follow `entropy_bits`, the model’s own measured uncertainty.
+- **Real token timing** — Sweeps are spaced by the trace’s actual `token_index` gaps and played once, never looped, so bursts and pauses reflect how generation really unfolded.
+- **Where I stylise** — Colour, timing scale and the six-lane layout are design choices. Speed is slowed to a human pace, and a few sparks stand in for the routed set. Grounded, but readable.
+
+Traces are captured activation logs from real models (qwen and gemma, dense and mixture-of-experts). Brightness is normalised within each reply, so it shows relative effort, not absolute magnitude. In Fono itself the panel is driven live and paced to the model’s speech, so a person can actually follow along.

@@ -1,0 +1,21 @@
+{
+  "title": "Voice dictation for Linux, offline with Whisper (X11 and Wayland) — Fono",
+  "og_title": "Voice dictation for Linux — Fono",
+  "description": "Press a key, speak, and Fono types into any Linux app. Works on GNOME, KDE Plasma, sway, Hyprland and X11, runs Whisper offline, free and open source.",
+  "path": "/linux-voice-dictation/",
+  "breadcrumb": "Voice dictation for Linux",
+  "css": ["/shared/topic.css"],
+  "jsonld": [
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {"@type": "Question", "name": "Does voice dictation work on Wayland?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Fono supports GNOME, KDE Plasma, sway, Hyprland, COSMIC and other Wayland compositors. It registers its hotkey through the global shortcuts portal where available and types with the method each compositor supports. On GNOME, which asks permission before an app may type, it puts the text on the clipboard for you to paste unless you turn typing on."}},
+        {"@type": "Question", "name": "Does it work offline?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Whisper runs on your computer, so dictation works without an internet connection once the model is downloaded."}},
+        {"@type": "Question", "name": "Which languages can I dictate in?", "acceptedAnswer": {"@type": "Answer", "text": "Whisper recognises dozens of languages. Tell Fono which ones you speak and it detects which one you're using, including accented speech."}},
+        {"@type": "Question", "name": "Do I need a graphics card?", "acceptedAnswer": {"@type": "Answer", "text": "No. On a recent laptop processor, Whisper Small runs faster than real time. A graphics card lets setup pick a larger, more accurate model."}},
+        {"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Fono is open source under GPL-3.0, with no account and no telemetry. Cloud providers bill you only if you choose to use one."}}
+      ]
+    }
+  ]
+}

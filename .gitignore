@@ -13,3 +13,6 @@ node_modules/
 
 # Build artefacts that may sit in the worktree from `main` — never commit on site.
 target/
+
+# Python bytecode from running the page tools.
+__pycache__/

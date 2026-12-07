@@ -1,0 +1,152 @@
+<main id="main">
+  <nav class="crumbs wrap" aria-label="Breadcrumb"><ol><li><a href="/">Fono</a></li><li aria-current="page">Offline voice assistant</li></ol></nav>
+
+  <section class="topic-hero">
+    <div class="wrap">
+      <h1 class="h1">A voice assistant that runs on your computer.</h1>
+      <p class="lead">Press <kbd class="kbd">F8</kbd> and ask. Fono turns your speech into text with Whisper, answers with a language model running in llama.cpp, and speaks the reply with a local voice. <strong>With the default setup, nothing leaves your computer.</strong></p>
+      <div class="topic-cta">
+        <div class="cmd" role="group" aria-label="Install command">
+          <span class="prompt" aria-hidden="true">$</span>
+          <span class="text">curl -fsSL https://fono.page/install | sh</span>
+          <button class="copy" type="button" data-copy="curl -fsSL https://fono.page/install | sh">Copy</button>
+        </div>
+        <a class="btn btn-secondary" href="https://github.com/bogdanr/fono">Source on GitHub</a>
+      </div>
+      <ul class="topic-facts">
+        <li>Whisper, llama.cpp and voices built in</li>
+        <li>Works offline once set up</li>
+        <li>No telemetry, no account</li>
+        <li>GPL-3.0</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="how">
+    <div class="wrap">
+      <h2 class="h2" id="how">How it works</h2>
+      <ol class="steps">
+        <li><h3 class="h4">Ask out loud</h3><p>Hold <kbd class="kbd">F8</kbd> while you talk, or tap it to start and again to stop. With the wake word turned on, say the phrase instead of pressing a key.</p></li>
+        <li><h3 class="h4">A local model answers</h3><p>Whisper writes down what you said. Gemma 4 E2B, running in llama.cpp inside Fono, writes the answer. Follow-ups within 5 minutes continue the same conversation.</p></li>
+        <li><h3 class="h4">The reply is spoken as it's written</h3><p>Fono speaks the answer sentence by sentence, so you hear it before the model has finished. Press <kbd class="kbd">Esc</kbd> to stop it.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="local">
+    <div class="wrap">
+      <h2 class="h2" id="local">What runs on your computer</h2>
+      <p class="sec-lead lead">Every part ships inside Fono, one download of under 25 MB (about 60 MB with GPU support), and downloads its model during setup or when you turn it on. <strong>Speech-to-text, the language model and the voice can each use a cloud provider instead</strong>, one at a time or all together.</p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Part</th><th scope="col">What runs</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Speech-to-text</th><td><strong>Whisper</strong>, through whisper.cpp. Setup picks the largest model your machine runs comfortably, from Small (182 MB) to Large v3 Turbo (834 MB).</td></tr>
+            <tr><th scope="row">Language model</th><td><strong>Gemma 4 E2B</strong> in llama.cpp, about 3.2 GB, Apache-2.0. Cleanup and the assistant share one loaded copy. Smaller Qwen3.5 models and larger ones you choose also work.</td></tr>
+            <tr><th scope="row">Voice</th><td><strong>Supertonic</strong>, 31 languages in 10 voices. Kokoro (English) and Piper (38 languages) are built in too.</td></tr>
+            <tr><th scope="row">Wake word</th><td>An <strong>openWakeWord</strong>-style detector. Off until you turn it on. Idle audio is analysed on your computer.</td></tr>
+            <tr><th scope="row">Who's speaking</th><td><strong>ReDimNet2</strong>. Off until you enrol a voice. The voiceprint never leaves your computer and is never attached to a cloud request.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose" style="margin-top:24px">Fono's own “Hey Fono” wake word model is not published yet. Until it is, Fono uses a community openWakeWord phrase, “Hey Jarvis” by default, which is licensed for non-commercial use; Fono shows that licence when it downloads one.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="speed">
+    <div class="wrap">
+      <h2 class="h2" id="speed">Fast on a laptop processor</h2>
+      <p class="sec-lead lead">On a laptop processor with no graphics card, the built-in model starts its answer in about a third of a second. <strong>Fono keeps the work it has already done on a conversation, so each turn reads only what you just said.</strong></p>
+      <div class="cols">
+        <div><h3 class="h4">Measured, with the commands to repeat it</h3><p>On an 8-thread laptop CPU, the first word of each reply came after 341 to 641 ms, across a six-turn conversation. Ollama, running the same model file, took 2 to 4 times as long once warm. <a href="https://bogdan.nimblex.net/programming/2026/06/10/making-local-llm-fast.html">Read how it's done</a>.</p></div>
+        <div><h3 class="h4">Your graphics card, when the model fits</h3><p>The GPU build uses Vulkan, which covers most NVIDIA, AMD and Intel graphics, and Macs use Metal. Fono puts the whole model on the GPU when it fits in free graphics memory, and on the processor when it doesn't.</p></div>
+        <div><h3 class="h4">Setup sizes speech-to-text to your machine</h3><p>It estimates speed from your graphics chip, your processor's instructions and its core count, then picks the largest Whisper model that transcribes 10 seconds of speech in 5 seconds or less, within 1 GiB of memory. <a href="/calibration/">See the measurements</a>.</p></div>
+        <div><h3 class="h4">Slower and older machines</h3><p>Setup recommends local cleanup when you have a usable graphics card or a fast processor, and a cloud model otherwise. On a processor without AVX2, local speech-to-text and the local model switch off and say so; the voices and the wake word still work.</p></div>
+      </div>
+      <p class="prose" style="margin-top:24px">Conversations are saved to disk, so coming back to an older one takes about a second instead of reading it all again. A model bigger than your free memory can also run, streamed from disk, with slower replies. <code>fono doctor</code> shows what Fono chose and why.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="online">
+    <div class="wrap">
+      <h2 class="h2" id="online">What goes online, and when</h2>
+      <p class="sec-lead lead">Every part defaults to a local backend that sends nothing. <strong>Fono makes no analytics calls and has no telemetry.</strong></p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">When</th><th scope="col">What is sent, and where</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Model download</th><td>A plain download with no account and no identifiers, from Hugging Face or Fono's model mirror on GitHub.</td></tr>
+            <tr><th scope="row">Update check</th><td>One request to GitHub for the latest release, carrying only Fono's version. Turn it off with <code>auto_check = false</code> under <code>[update]</code>.</td></tr>
+            <tr><th scope="row">Cloud provider</th><td>Only for a part you switched to a provider: the audio or text that part needs, sent to that provider.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose" style="margin-top:24px">Your dictation history and your conversations are two SQLite files that only your user account can read, and entries older than 90 days are dropped. You can browse and delete them on the settings page. The <a href="https://github.com/bogdanr/fono/blob/main/docs/privacy.md">privacy doc</a> lists every case.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="act">
+    <div class="wrap">
+      <h2 class="h2" id="act">It can do things, not only answer</h2>
+      <p class="sec-lead lead">The assistant can use tools. <strong>Connect Home Assistant or any other MCP server and it switches things by voice; ask for work that needs files or programs and it hands the job to a coding agent.</strong></p>
+      <div class="cols">
+        <div><h3 class="h4">Tools from MCP servers</h3><p>Add a server under Tools &amp; actions in the settings page. Fono asks it what it can do and offers those tools to the assistant; you untick the ones you never want used. A phrase that has worked twice runs directly, in milliseconds. Off until you add a server.</p></div>
+        <div><h3 class="h4">Jobs for coding agents</h3><p>“Ask OpenCode why the build fails.” The assistant hands the job to OpenCode, Goose, Gemini CLI, Claude Code or Codex over ACP, the agent works in the background, and Fono speaks its report. <a href="/voice-coding-agents/#handoff">How hand-off works</a>.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="api">
+    <div class="wrap">
+      <h2 class="h2" id="api">Other apps can use it</h2>
+      <p class="sec-lead lead">Fono can serve its assistant model, speech-to-text and voices over the OpenAI and Ollama APIs. <strong>Editors, Open WebUI, llm, LangChain and Home Assistant can then use the models Fono already runs.</strong></p>
+      <div class="code-block"><pre><code><span class="c-c"># ~/.config/fono/config.toml</span>
+[server.llm]
+enabled = true          <span class="c-c"># off by default</span>
+bind    = "127.0.0.1"   <span class="c-c"># this computer only; "0.0.0.0" serves your network</span>
+port    = 11434         <span class="c-c"># Ollama's port, so existing clients connect unchanged</span></code></pre></div>
+      <p class="prose" style="margin-top:24px">The same switch is in the tray under Servers. Callers from other machines need an API key, which <code>fono server keys create</code> prints once. It works the other way round too: Fono can use an Ollama server, or any server with an OpenAI-compatible chat API, for cleanup and the assistant.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="faq-h">
+    <div class="wrap">
+      <h2 class="h2" id="faq-h">Questions</h2>
+      <div class="faq">
+        <details><summary>Can I run a voice assistant completely offline on Linux?</summary><div><p>Yes. With the default setup, speech-to-text, the language model and the voice all run on your computer, so the assistant works without an internet connection once its models are downloaded.</p></div></details>
+        <details><summary>Which local language model does it use?</summary><div><p>Gemma 4 E2B, 4-bit, about 3.2 GB, under Apache-2.0, running in llama.cpp inside Fono. You can install smaller Qwen3.5 models, pick a larger model, or point Fono at an Ollama server instead.</p></div></details>
+        <details><summary>Do I need a GPU for a local LLM voice assistant?</summary><div><p>No. On a laptop processor without a graphics card, the built-in model starts answering in about a third of a second. If you have a graphics card and the model fits in its free memory, Fono runs the model there.</p></div></details>
+        <details><summary>Does it work with Ollama?</summary><div><p>Both ways. Fono can use an Ollama server for cleanup and the assistant, and it can serve its own model over an Ollama- and OpenAI-compatible API on port 11434 for other apps.</p></div></details>
+        <details><summary>Which languages can it understand and speak?</summary><div><p>Whisper recognises dozens of languages. The default voice, Supertonic, speaks 31, and Piper adds voices for 38. The wake word phrases are English.</p></div></details>
+        <details><summary>Does Fono collect telemetry?</summary><div><p>No. Fono makes no analytics calls. It goes online to download models, to check for updates, which you can turn off, and to reach a cloud provider only if you choose one.</p></div></details>
+        <details><summary>Can it tell who is speaking?</summary><div><p>Yes, if you turn it on. Enrol a voice once and Fono tags each dictation and question with the person it recognises. The voiceprint stays on your computer. It is identification, not a password: a recording of your voice can pass it.</p></div></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="more">
+    <div class="wrap">
+      <h2 class="h3" id="more">More you can do with Fono</h2>
+      <div class="related">
+        <a href="/linux-voice-dictation/"><span class="h4">Voice dictation for Linux</span><span>Press a key, speak, and Fono types into any app, on X11 and Wayland.</span></a>
+        <a href="/home-assistant/"><span class="h4">Home Assistant voice</span><span>Local speech-to-text, voices, a wake word and an agent that controls your home.</span></a>
+        <a href="/compare/"><span class="h4">Fono compared</span><span>How Fono differs from other dictation and voice tools.</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-end">
+    <div class="wrap-text center">
+      <h2 class="h2">Try it in a minute.</h2>
+      <p class="lead">One command installs Fono and walks you through setup, including a fully local install. <strong>If it's useful to you, a star on GitHub helps other people find it.</strong></p>
+      <div class="topic-cta">
+        <div class="cmd" role="group" aria-label="Install command">
+          <span class="prompt" aria-hidden="true">$</span>
+          <span class="text">curl -fsSL https://fono.page/install | sh</span>
+          <button class="copy" type="button" data-copy="curl -fsSL https://fono.page/install | sh">Copy</button>
+        </div>
+        <a class="btn btn-primary" href="https://github.com/bogdanr/fono"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"/></svg>Star on GitHub<span class="count" data-stars></span></a>
+      </div>
+    </div>
+  </section>
+</main>

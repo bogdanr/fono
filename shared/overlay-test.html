@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fono overlay test grid</title>
+<style>
+  @font-face {
+    font-family: 'Fono Sans'; font-style: normal; font-weight: 300 800; font-display: swap;
+    src: url(/assets/fonts/fono-sans-latin.woff2) format('woff2');
+  }
+  :root { color-scheme: dark; }
+  body { margin: 20px; background: #0b0b0d; color: #c9c9d1; font: 13px/1.4 "Fono Sans", system-ui, sans-serif; }
+  body.light { background: #f5f5f7; color: #333; }
+  body.photo { background: linear-gradient(135deg, #2c3e50, #8e6e53 55%, #d8c3a5); }
+  h1 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+  p.note { margin: 0 0 10px; opacity: 0.7; }
+  h2 { font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+  h2 span { font-weight: 400; opacity: 0.65; margin-left: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 6px 14px; }
+  figure { margin: 0; }
+  canvas { display: block; width: 100%; }
+  figcaption { font-size: 10px; opacity: 0.6; margin-top: 1px; font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<h1>Fono overlay: styles &times; states</h1>
+<p class="note">Unlinked test page for shared/fono-overlay.js.
+  Query: ?style=fft,cortex &middot; ?state=recording,thinking &middot; ?all=1 (all 11 states for every style) &middot;
+  ?cols=2 &middot; ?still=1 &middot; ?bg=light|photo</p>
+<div id="out"></div>
+<script src="fono-overlay.js"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var list = function (name) { var v = q.get(name); return v ? v.split(',') : null; };
+  if (q.get('bg')) document.body.classList.add(q.get('bg'));
+  var cols = parseInt(q.get('cols') || '4', 10);
+  var still = q.get('still') === '1';
+  var wantStyles = list('style');
+  var wantStates = list('state');
+  var all = q.get('all') === '1' || !!wantStates;
+
+  // The states each style draws differently. Reply, live and ignored draw a
+  // text or label-only panel that is the same for every waveform style, so
+  // the default view shows them once at the end.
+  var WAVE_STATES = ['recording', 'pondering', 'assistant', 'assistant-pondering',
+    'polishing', 'thinking', 'synthesising', 'speaking'];
+  var sections = [];
+  FonoOverlay.styles.forEach(function (s) {
+    if (wantStyles && wantStyles.indexOf(s.id) < 0) return;
+    var states = all ? FonoOverlay.states.slice()
+      : (s.id === 'transcript' ? ['recording', 'live', 'reply', 'ignored'] : WAVE_STATES);
+    if (wantStates) states = states.filter(function (x) { return wantStates.indexOf(x) >= 0; });
+    sections.push({ title: s.label, blurb: s.blurb, cells: states.map(function (st) { return [s.id, st]; }) });
+  });
+  if (!all && !wantStyles) {
+    sections.push({ title: 'Text and label-only states', blurb: 'The same panel for every waveform style.',
+      cells: [['fft', 'reply'], ['fft', 'live'], ['fft', 'ignored']] });
+  }
+
+  var talking = FonoOverlay.split(FonoOverlay.SyntheticVoice({ seed: 7 }));
+  var quiet = FonoOverlay.split(FonoOverlay.SyntheticVoice({ seed: 7, talking: false }));
+  var LIVE_TEXT = 'Push to talk, speak naturally, and Fono types the words where your cursor is.';
+  var REPLY_TEXT = 'Canberra is the capital of Australia. It was picked as a compromise between Sydney and ' +
+    'Melbourne and built as a planned city from 1913, with parliament moving there in 1927.';
+
+  var out = document.getElementById('out');
+  sections.forEach(function (sec) {
+    var h2 = document.createElement('h2');
+    h2.textContent = sec.title;
+    var sp = document.createElement('span');
+    sp.textContent = sec.blurb;
+    h2.appendChild(sp);
+    out.appendChild(h2);
+    var grid = document.createElement('div');
+    grid.className = 'grid';
+    grid.style.setProperty('--cols', cols);
+    out.appendChild(grid);
+    sec.cells.forEach(function (cell) {
+      var styleId = cell[0], stateId = cell[1];
+      var fig = document.createElement('figure');
+      var canvas = document.createElement('canvas');
+      canvas.style.aspectRatio = FonoOverlay.PANEL_WIDTH + ' / ' + FonoOverlay.panelHeight(styleId, stateId);
+      var cap = document.createElement('figcaption');
+      cap.textContent = styleId + ' · ' + stateId;
+      fig.appendChild(canvas);
+      fig.appendChild(cap);
+      grid.appendChild(fig);
+      // Pondering means the speaker has gone quiet, so those panels get the
+      // silent voice.
+      var silent = /pondering/.test(stateId);
+      var ov = FonoOverlay.create(canvas, {
+        style: styleId,
+        state: stateId,
+        source: (silent ? quiet : talking).tap(),
+        autoplay: !still
+      });
+      if (stateId === 'reply') ov.setText(REPLY_TEXT);
+      else if (stateId === 'live' || styleId === 'transcript') ov.setText(LIVE_TEXT);
+      if (still) requestAnimationFrame(function () { ov.renderStill(); });
+    });
+  });
+})();
+</script>
+</body>
+</html>

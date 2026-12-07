@@ -1,29 +1,489 @@
-/* Fono settings demo — canned-fixture API shim.
-   Loaded BEFORE app.js: intercepts every /api/* and /v1/* call the page
-   makes and answers from the fixtures below (captured from a real daemon,
-   sanitized). Writes are refused so the demo never pretends to save.
-   The page itself is byte-identical to what the fono binary serves. */
+/* Fono settings demo: canned answers for the settings page's API.
+   Loaded before app.js. The page asks for everything relative to its own
+   address (`api/config`, not `/api/config`), so a request is matched on the
+   part of its path after this directory. Reads are answered from the data
+   below, which describes one made-up household; writes are refused, so the
+   demo never pretends to save. app.js, app.css and the font are the files
+   the fono binary serves. */
 'use strict';
 (() => {
-  const FIX = {"config":{"assistant":{"backend":"anthropic","cloud":{"api_key_ref":"ANTHROPIC_API_KEY","model":"claude-haiku-4-5-20251001","provider":"anthropic"},"enabled":true,"history_max_turns":12,"history_window_minutes":5,"local":{"context":8192,"model":"gemma-4-e2b","quantization":"q4_0"},"prefer_vision":true,"prefer_web_search":false,"prompt_main":"You are a concise voice assistant. Reply in 1-4 sentences unless the user explicitly asks for detail. Spoken plain prose only — no markdown, no bullet lists, no code blocks, no headings. If you would normally include code or a structured list, describe it briefly in spoken language instead. Match the user's language.","realtime":{"live_mode":true,"max_session_secs":300}},"audio":{"auto_stop_silence_ms":3000,"trim_silence":true,"vad_backend":"energy"},"context_rules":[],"general":{"also_copy_to_clipboard":false,"auto_mute_system":true,"cloud_rerun_on_language_mismatch":true,"languages":["ro","en"],"startup_autostart":false},"history":{"enabled":true,"redact_secrets":true,"retention_days":90},"hotkeys":{"assistant":"F8","cancel":"Escape","dictation":"F7"},"inject":{"backend":"auto"},"interactive":{"chunk_ms_initial":600,"chunk_ms_steady":1500,"cleanup_on_finalize":true,"hold_release_grace_ms":150,"streaming_interval":1.0},"overlay":{"brain_capture":false,"style":"fft","volume_bar":"off","waveform":true},"polish":{"backend":"none","cloud":null,"enabled":false,"local":{"context":2048,"model":"gemma-4-e2b","quantization":"q4_0"},"prompt":{"advanced":"If the speaker self-corrects (\"scratch that\", \"I mean\", \"no wait\"), apply the correction and drop the discarded fragment. If the speaker dictates a list (\"first\", \"second\", \"next point\"), format it as a bulleted or numbered list. If the speaker names a term in the personal dictionary, prefer that exact spelling. For low-confidence or garbled tokens, prefer the most likely in-language reconstruction over passing the broken token through literally.","dictionary":[],"main":"You are a transcription cleanup post-processor, not a chat assistant. The user message between the <<< and >>> markers is a raw speech-to-text transcript. Your job is to return that transcript with filler words removed (um, uh, like), proper punctuation and capitalization added, and obvious stutters collapsed. Keep the speaker's language and tone — do not translate, summarise, or explain.\n\nThe transcript may be garbled: words mis-heard by the recogniser, run together, or stripped of their diacritics. Reconstruct such garbled or phonetically-mangled words into the most plausible intended words IN THE LANGUAGE THE SPEAKER IS USING, and restore that language's correct orthography — including every diacritic (for example, Romanian ă, â, î, ș, ț). This repair is expected; it is not inventing content.\n\nHard rules:\n- Output ONLY the cleaned transcript text. No quotes, no markdown, no preamble, no commentary.\n- NEVER ask the user for clarification or more context. NEVER respond with a question, an apology, or a meta-comment about the input.\n- Do not add new ideas, sentences, or facts the speaker did not say. Repairing mangled words to what was most plausibly spoken is allowed; adding content is not.\n- If the transcript is short, ambiguous, a single word, empty, or already clean, return it verbatim (with at most punctuation/capitalization/diacritic fixes).\n- Do not include the <<< or >>> markers in your output."},"skip_if_words_lt":3,"stream_injection":true},"server":{"llm":{"auth":true,"bind":"127.0.0.1","enabled":true,"port":11434},"web":{"auth":true,"bind":"127.0.0.1","enabled":true,"port":10808},"wyoming":{"bind":"127.0.0.1","enabled":false,"port":10300}},"speaker":{"enabled":true,"min_speech_secs":3.0,"model":"redimnet2-b3","threshold":"auto"},"stt":{"backend":"openai","cloud":null,"local":{"model":"large-v3-turbo","quantization":"auto","threads":0}},"tts":{"backend":"local","local":{}},"update":{"auto_check":true,"channel":"stable"},"version":1,"wakeword":{"enabled":false,"phrases":[],"refractory_ms":800}},"meta":{"auth":{"llm":true,"llm_enabled":true,"web":true,"web_enabled":true},"config_path":"/home/demo/.config/fono/config.toml","defaults":{"assistant_prompt":"You are a concise voice assistant. Reply in 1-4 sentences unless the user explicitly asks for detail. Spoken plain prose only — no markdown, no bullet lists, no code blocks, no headings. If you would normally include code or a structured list, describe it briefly in spoken language instead. Match the user's language.","polish_prompt_advanced":"If the speaker self-corrects (\"scratch that\", \"I mean\", \"no wait\"), apply the correction and drop the discarded fragment. If the speaker dictates a list (\"first\", \"second\", \"next point\"), format it as a bulleted or numbered list. If the speaker names a term in the personal dictionary, prefer that exact spelling. For low-confidence or garbled tokens, prefer the most likely in-language reconstruction over passing the broken token through literally.","polish_prompt_main":"You are a transcription cleanup post-processor, not a chat assistant. The user message between the <<< and >>> markers is a raw speech-to-text transcript. Your job is to return that transcript with filler words removed (um, uh, like), proper punctuation and capitalization added, and obvious stutters collapsed. Keep the speaker's language and tone — do not translate, summarise, or explain.\n\nThe transcript may be garbled: words mis-heard by the recogniser, run together, or stripped of their diacritics. Reconstruct such garbled or phonetically-mangled words into the most plausible intended words IN THE LANGUAGE THE SPEAKER IS USING, and restore that language's correct orthography — including every diacritic (for example, Romanian ă, â, î, ș, ț). This repair is expected; it is not inventing content.\n\nHard rules:\n- Output ONLY the cleaned transcript text. No quotes, no markdown, no preamble, no commentary.\n- NEVER ask the user for clarification or more context. NEVER respond with a question, an apology, or a meta-comment about the input.\n- Do not add new ideas, sentences, or facts the speaker did not say. Repairing mangled words to what was most plausibly spoken is allowed; adding content is not.\n- If the transcript is short, ambiguous, a single word, empty, or already clean, return it verbatim (with at most punctuation/capitalization/diacritic fixes).\n- Do not include the <<< or >>> markers in your output."},"secrets":{"ANTHROPIC_API_KEY":true,"ASSEMBLYAI_API_KEY":false,"AZURE_API_KEY":false,"CARTESIA_API_KEY":true,"CEREBRAS_API_KEY":true,"DEEPGRAM_API_KEY":true,"ELEVENLABS_API_KEY":true,"GEMINI_API_KEY":true,"GOOGLE_API_KEY":false,"GROQ_API_KEY":true,"NEMOTRON_API_KEY":false,"OPENAI_API_KEY":true,"OPENROUTER_API_KEY":true,"SPEECHMATICS_API_KEY":false},"tts_cloud":{"providers":[{"default_voice":"alloy","display_name":"OpenAI","has_key":true,"id":"openai","voices":[{"gender":"female","id":"nova"},{"gender":"female","id":"shimmer"},{"gender":"neutral","id":"alloy"},{"gender":"male","id":"echo"},{"gender":"male","id":"fable"},{"gender":"male","id":"onyx"}]},{"default_voice":"hannah","display_name":"Groq","has_key":true,"id":"groq","voices":[{"gender":"female","id":"hannah"},{"gender":"female","id":"autumn"},{"gender":"female","id":"diana"},{"gender":"male","id":"austin"},{"gender":"male","id":"daniel"},{"gender":"male","id":"troy"}]},{"default_voice":"Kore","display_name":"Google Gemini","has_key":true,"id":"gemini","voices":[{"gender":"female","id":"Kore"},{"gender":"female","id":"Aoede"},{"gender":"female","id":"Leda"},{"gender":"female","id":"Zephyr"},{"gender":"female","id":"Callirrhoe"},{"gender":"male","id":"Puck"},{"gender":"male","id":"Charon"},{"gender":"male","id":"Fenrir"},{"gender":"male","id":"Orus"},{"gender":"male","id":"Enceladus"}]},{"default_voice":"ara","display_name":"OpenRouter","has_key":true,"id":"openrouter","voices":[{"gender":"female","id":"ara"}]},{"default_voice":"","display_name":"Deepgram","has_key":true,"id":"deepgram","voices":[{"gender":"female","id":"aura-2-thalia-en"},{"gender":"female","id":"aura-2-andromeda-en"},{"gender":"male","id":"aura-2-apollo-en"},{"gender":"male","id":"aura-2-arcas-en"}]},{"default_voice":"a0e99841-438c-4a64-b679-ae501e7d6091","display_name":"Cartesia","has_key":true,"id":"cartesia","voices":[{"gender":"female","id":"a0e99841-438c-4a64-b679-ae501e7d6091"}]},{"default_voice":"EXAVITQu4vr4xnSDxMaL","display_name":"ElevenLabs","has_key":true,"id":"elevenlabs","voices":[{"gender":"female","id":"EXAVITQu4vr4xnSDxMaL"},{"gender":"female","id":"XB0fDUnXU5powFXDhCwa"},{"gender":"female","id":"Xb7hH8MSUJpSbSDYk0k2"},{"gender":"male","id":"JBFqnCBsd6RMkjVDRZzb"},{"gender":"male","id":"TX3LPaxmHKxFdv7VOQHJ"},{"gender":"male","id":"CwhRBWXzGAHq8TQ4Fs17"}]},{"default_voice":"sarah","display_name":"Speechmatics","has_key":false,"id":"speechmatics","voices":[{"gender":"female","id":"sarah"}]}]},"tts_local":{"engines":[{"id":"auto","label":"Auto (recommended)","voices":[]},{"id":"piper","label":"Piper","voices":[{"gender":"neutral","id":"ar_JO-kareem-medium","language":"ar"},{"gender":"neutral","id":"bg_BG-dimitar-medium","language":"bg"},{"gender":"neutral","id":"ca_ES-upc_ona-medium","language":"ca"},{"gender":"neutral","id":"cs_CZ-jirka-medium","language":"cs"},{"gender":"neutral","id":"cy_GB-gwryw_gogleddol-medium","language":"cy"},{"gender":"neutral","id":"da_DK-talesyntese-medium","language":"da"},{"gender":"neutral","id":"de_DE-thorsten-medium","language":"de"},{"gender":"neutral","id":"en_US-amy-medium","language":"en"},{"gender":"neutral","id":"en_GB-alan-medium","language":"en"},{"gender":"neutral","id":"es_ES-davefx-medium","language":"es"},{"gender":"neutral","id":"es_AR-daniela-high","language":"es"},{"gender":"neutral","id":"es_MX-ald-medium","language":"es"},{"gender":"neutral","id":"eu_ES-antton-medium","language":"eu"},{"gender":"neutral","id":"fa_IR-amir-medium","language":"fa"},{"gender":"neutral","id":"fi_FI-harri-medium","language":"fi"},{"gender":"neutral","id":"fr_FR-siwis-medium","language":"fr"},{"gender":"neutral","id":"hi_IN-pratham-medium","language":"hi"},{"gender":"neutral","id":"hu_HU-anna-medium","language":"hu"},{"gender":"neutral","id":"it_IT-paola-medium","language":"it"},{"gender":"neutral","id":"ka_GE-natia-medium","language":"ka"},{"gender":"neutral","id":"kk_KZ-issai-high","language":"kk"},{"gender":"neutral","id":"ku_TR-berfin_renas-medium","language":"ku"},{"gender":"neutral","id":"lb_LU-marylux-medium","language":"lb"},{"gender":"neutral","id":"lv_LV-aivars-medium","language":"lv"},{"gender":"neutral","id":"nl_NL-alex-medium","language":"nl"},{"gender":"neutral","id":"nl_BE-nathalie-medium","language":"nl"},{"gender":"neutral","id":"no_NO-talesyntese-medium","language":"no"},{"gender":"neutral","id":"pl_PL-darkman-medium","language":"pl"},{"gender":"neutral","id":"pt_PT-tugão-medium","language":"pt"},{"gender":"neutral","id":"ro_RO-mihai-medium","language":"ro"},{"gender":"neutral","id":"ru_RU-denis-medium","language":"ru"},{"gender":"neutral","id":"sk_SK-lili-medium","language":"sk"},{"gender":"neutral","id":"sl_SI-artur-medium","language":"sl"},{"gender":"neutral","id":"sq_AL-edon-medium","language":"sq"},{"gender":"neutral","id":"sr_RS-serbski_institut-medium","language":"sr"},{"gender":"neutral","id":"sv_SE-alma-medium","language":"sv"},{"gender":"neutral","id":"sw_CD-lanfrica-medium","language":"sw"},{"gender":"neutral","id":"tr_TR-dfki-medium","language":"tr"},{"gender":"neutral","id":"uk_UA-ukrainian_tts-medium","language":"uk"},{"gender":"neutral","id":"ur_PK-fasih-medium","language":"ur"},{"gender":"neutral","id":"vi_VN-vais1000-medium","language":"vi"},{"gender":"neutral","id":"zh_CN-chaowen-medium","language":"zh"}]},{"id":"kokoro","label":"Kokoro","voices":[{"gender":"female","id":"af_heart","language":"en"},{"gender":"female","id":"af_bella","language":"en"},{"gender":"female","id":"af_nicole","language":"en"},{"gender":"female","id":"bf_emma","language":"en"},{"gender":"male","id":"am_michael","language":"en"},{"gender":"male","id":"bm_lewis","language":"en"}]},{"id":"supertonic","label":"Supertonic","voices":[{"gender":"neutral","id":"0","language":"multi"},{"gender":"neutral","id":"1","language":"multi"},{"gender":"neutral","id":"2","language":"multi"},{"gender":"neutral","id":"3","language":"multi"},{"gender":"neutral","id":"4","language":"multi"},{"gender":"neutral","id":"5","language":"multi"},{"gender":"neutral","id":"6","language":"multi"},{"gender":"neutral","id":"7","language":"multi"},{"gender":"neutral","id":"8","language":"multi"},{"gender":"neutral","id":"9","language":"multi"}]}]},"version":"0.16.0"},"vocabulary":{"vocabulary":[]},"doctor":{"aggregate":"ok","generated_at":1784546735,"sections":[{"checks":[{"detail":"8 physical / 8 logical (AVX2)","label":"cores","severity":"info"},{"detail":"30 GB RAM · 23 GB free disk · linux/x86_64","label":"memory / disk","severity":"info"},{"detail":"recommended (recommends whisper-large-v3-turbo)","label":"local tier","severity":"info"},{"detail":"suitable for local inference","label":"suitability","severity":"ok"}],"title":"Hardware"},{"checks":[{"detail":"cpu (CPU-only (compact, runs everywhere))","label":"variant","severity":"info"},{"detail":"Vulkan: detected (Intel(R) Graphics (LNL), llvmpipe (LLVM 22.1.8, 256 bits))","label":"vulkan","severity":"info"},{"detail":"this machine has Vulkan-capable GPU(s); the GPU release variant runs inference faster on this hardware","label":"hint","severity":"info"}],"title":"Compute backends"},{"checks":[{"detail":"/home/demo/.config/fono/config.toml","label":"config","severity":"info"},{"detail":"/home/demo/.local/share/fono","label":"data","severity":"info"},{"detail":"/home/demo/.cache/fono","label":"cache","severity":"info"},{"detail":"/home/demo/.local/state/fono","label":"state","severity":"info"}],"title":"Paths"},{"checks":[{"detail":"installed (/home/demo/.local/bin/fono)","label":"state","severity":"info"}],"title":"Install"},{"checks":[{"detail":"present","label":"config file","severity":"ok"},{"detail":"OpenAI (model large-v3-turbo)","label":"stt backend","severity":"info"},{"detail":"None (model gemma-4-e2b)","label":"polish backend","severity":"info"},{"detail":"dictation=F7 assistant=F8 (short=toggle, long=hold)","label":"hotkeys","severity":"info"}],"title":"Config"},{"checks":[{"detail":"none (add with `fono vocabulary add <wrong> <right>`)","label":"rules","severity":"info"}],"title":"Vocabulary"},{"checks":[{"detail":"openai ready","label":"stt","severity":"ok"},{"detail":"disabled (cleanup off)","label":"polish","severity":"info"},{"detail":"anthropic ready (staged)","label":"assistant","severity":"ok"},{"detail":"local ready","label":"tts","severity":"ok"},{"detail":"enabled on 127.0.0.1:11434 (loopback only); serving claude-haiku-4-5-20251001; served via the local adapter","label":"llm server","severity":"info"},{"detail":"auth on; 2 active / 0 inactive key(s)","label":"llm auth","severity":"info"},{"detail":"auth on; 2 active / 0 inactive key(s)","label":"web auth","severity":"info"}],"title":"Backends"},{"checks":[{"detail":"model: large-v3-turbo · no key needed","label":"local","severity":"info"},{"detail":"model: whisper-large-v3-turbo · key ok","label":"groq","severity":"ok"},{"detail":"(active) model: whisper-1 · OPENAI_API_KEY works","label":"openai","severity":"ok"},{"detail":"model: nova-3 · DEEPGRAM_API_KEY works","label":"deepgram","severity":"ok"},{"detail":"model: best · ASSEMBLYAI_API_KEY missing","label":"assemblyai","severity":"info"},{"detail":"model: ink-whisper · CARTESIA_API_KEY works","label":"cartesia","severity":"ok"},{"detail":"model: whisper · AZURE_API_KEY missing","label":"azure","severity":"info"},{"detail":"model: enhanced · SPEECHMATICS_API_KEY missing","label":"speechmatics","severity":"info"},{"detail":"model: default · GOOGLE_API_KEY missing","label":"google","severity":"info"},{"detail":"model: whisper-large-v3 · NEMOTRON_API_KEY missing","label":"nemotron","severity":"info"},{"detail":"model: scribe_v1 · ELEVENLABS_API_KEY works","label":"elevenlabs","severity":"ok"},{"detail":"model: gemini-flash-lite-latest · GEMINI_API_KEY works","label":"gemini","severity":"ok"},{"detail":"model: openai/whisper-large-v3-turbo · OPENROUTER_API_KEY works","label":"openrouter","severity":"ok"},{"detail":"model: large-v3-turbo · no key needed","label":"wyoming","severity":"info"}],"title":"Providers (STT)"},{"checks":[{"detail":"(active) model: — · no key needed","label":"none","severity":"info"},{"detail":"model: gemma-4-e2b · no key needed","label":"local","severity":"info"},{"detail":"model: gpt-oss-120b · CEREBRAS_API_KEY works","label":"cerebras","severity":"ok"},{"detail":"model: openai/gpt-oss-120b · key ok","label":"groq","severity":"ok"},{"detail":"model: gpt-5.4-nano · OPENAI_API_KEY works","label":"openai","severity":"ok"},{"detail":"model: claude-haiku-4-5-20251001 · ANTHROPIC_API_KEY works","label":"anthropic","severity":"ok"},{"detail":"model: openai/gpt-5.4-nano · OPENROUTER_API_KEY works","label":"openrouter","severity":"ok"},{"detail":"model: gemma-4-e2b · no key needed","label":"ollama","severity":"info"},{"detail":"model: gemini-flash-lite-latest · GEMINI_API_KEY works","label":"gemini","severity":"ok"}],"title":"Providers (LLM)"},{"checks":[{"detail":"no key needed","label":"none","severity":"info"},{"detail":"CEREBRAS_API_KEY works","label":"cerebras","severity":"ok"},{"detail":"groq ready","label":"groq","severity":"ok"},{"detail":"OPENAI_API_KEY works","label":"openai","severity":"ok"},{"detail":"(active) ANTHROPIC_API_KEY works","label":"anthropic","severity":"ok"},{"detail":"OPENROUTER_API_KEY works","label":"openrouter","severity":"ok"},{"detail":"GEMINI_API_KEY works","label":"gemini","severity":"ok"},{"detail":"no key needed","label":"local","severity":"info"}],"title":"Providers (assistant)"},{"checks":[{"detail":"—","label":"none","severity":"info"},{"detail":"uri=(unset)","label":"wyoming","severity":"info"},{"detail":"OPENAI_API_KEY works","label":"openai","severity":"ok"},{"detail":"groq ready","label":"groq","severity":"ok"},{"detail":"OPENROUTER_API_KEY works","label":"openrouter","severity":"ok"},{"detail":"CARTESIA_API_KEY works","label":"cartesia","severity":"ok"},{"detail":"DEEPGRAM_API_KEY works","label":"deepgram","severity":"ok"},{"detail":"SPEECHMATICS_API_KEY missing","label":"speechmatics","severity":"info"},{"detail":"ELEVENLABS_API_KEY works","label":"elevenlabs","severity":"ok"},{"detail":"GEMINI_API_KEY works","label":"gemini","severity":"ok"},{"detail":"(active) voice=(default)","label":"local","severity":"info"}],"title":"Providers (TTS)"},{"checks":[{"detail":"tty","label":"XDG_SESSION_TYPE","severity":"info"},{"detail":"(unset)","label":"WAYLAND_DISPLAY","severity":"info"},{"detail":":0","label":"DISPLAY","severity":"info"}],"title":"Session"},{"checks":[{"detail":"PipeWire","label":"stack","severity":"info"},{"detail":"* Lunar Lake-M HD Audio Controller Digital Microphone · Lunar Lake-M HD Audio Controller Headset Microphone","label":"input devices","severity":"ok"}],"title":"Audio"},{"checks":[{"detail":"XtestType","label":"injector","severity":"info"},{"detail":"kitty (Terminal profile)","label":"focus","severity":"info"},{"detail":"xsel (native arboard preferred)","label":"clipboard","severity":"info"},{"detail":"present (clipit, polling — no CLIPBOARD_MANAGER selection)","label":"clipboard manager","severity":"ok"},{"detail":"/home/demo/.local/state/fono/fono.sock (exists)","label":"ipc socket","severity":"ok"}],"title":"Desktop integration"},{"checks":[{"detail":"x11-override-redirect (transparency=yes positioning=client focus-passthrough=yes click-passthrough=yes) — X11 (or Xwayland on Wayland sessions)","label":"backend","severity":"info"}],"title":"Overlay"},{"checks":[{"detail":"X11","label":"session type","severity":"info"},{"detail":"import — rungs: import ✓ (active)","label":"auto capture","severity":"ok"},{"detail":"import (select) — rungs: import (select) ✓ (active)","label":"select capture","severity":"ok"}],"title":"Screen capture"},{"checks":[{"detail":"false (default — no idle mic stream is opened; enable with `[wakeword].enabled = true`)","label":"enabled","severity":"info"}],"title":"Wake word"},{"checks":[{"detail":"true","label":"enabled","severity":"ok"},{"detail":"redimnet2-b3 (ReDimNet2-B3 — 4.1M params, robust mixture-trained (MIT))","label":"model","severity":"ok"},{"detail":"auto (from calibration + shipped cohort)","label":"threshold","severity":"info"},{"detail":"3.0s","label":"min speech","severity":"info"},{"detail":"1 speaker(s)","label":"enrolled","severity":"ok"}],"title":"Speaker verification"},{"checks":[{"detail":"enabled","label":"mcp","severity":"ok"}],"title":"Coding agents (MCP)"},{"checks":[{"detail":"cannot read log: No such file or directory (os error 2)","label":"tail","severity":"info"}],"title":"Log"}],"variant":"cpu","version":"0.16.0"},"apikeys":{"keys":[{"created_at":1784284217,"expires_at":1784889017,"id":3,"last_used_at":1784287028,"masked":"fono_sk_…f2Bn","name":"Laptop","revoked":false,"usage_day":0,"usage_month":2},{"created_at":1784283564,"expires_at":null,"id":2,"last_used_at":null,"masked":"fono_sk_…5N9X","name":"Home Assistant","revoked":false,"usage_day":0,"usage_month":0}]},"speakers":{"speakers":[{"calibrated":true,"created_at":1784417781,"id":1,"name":"Alex","source_count":1,"total_secs":18.350000381469727,"updated_at":1784485730,"utterance_count":3}]},"utterances":{"floor":{"min_clips":3,"min_secs":15.0},"suggested_prune":[],"utterances":[{"capture_source":"browser","consistency":0.8784908652305603,"created_at":1784417781,"duration_secs":null,"id":1,"loudness_dbfs":null,"snr_db":null},{"capture_source":"browser","consistency":0.9085893630981445,"created_at":1784417831,"duration_secs":null,"id":2,"loudness_dbfs":null,"snr_db":null},{"capture_source":"browser","consistency":0.7877081632614136,"created_at":1784468294,"duration_secs":18.350000381469727,"id":3,"loudness_dbfs":-34.099998474121094,"snr_db":21.5}]}};
+  const NOW = Math.floor(Date.now() / 1000);
+  const ago = (secs) => NOW - secs;
+  const MIN = 60, HOUR = 3600, DAY = 86400, MiB = 1048576;
+
+  // The three built-in prompts, exactly as fono 0.22.0 ships them.
+  const DEFAULTS = {
+    "polish_prompt_main": "You are a transcription cleanup post-processor, not a chat assistant. The user message between the <<< and >>> markers is a raw speech-to-text transcript. Your job is to return that transcript with filler words removed (um, uh, like), proper punctuation and capitalization added, and obvious stutters collapsed. Keep the speaker's language and tone — do not translate, summarise, or explain.\n\nThe transcript may be garbled: words mis-heard by the recogniser, run together, or stripped of their diacritics. Reconstruct such garbled or phonetically-mangled words into the most plausible intended words IN THE LANGUAGE THE SPEAKER IS USING, and restore that language's correct orthography — including every diacritic (for example, Romanian ă, â, î, ș, ț). This repair is expected; it is not inventing content.\n\nHard rules:\n- Output ONLY the cleaned transcript text. No quotes, no markdown, no preamble, no commentary.\n- NEVER ask the user for clarification or more context. NEVER respond with a question, an apology, or a meta-comment about the input.\n- Do not add new ideas, sentences, or facts the speaker did not say. Repairing mangled words to what was most plausibly spoken is allowed; adding content is not.\n- If the transcript is short, ambiguous, a single word, empty, or already clean, return it verbatim (with at most punctuation/capitalization/diacritic fixes).\n- Do not include the <<< or >>> markers in your output.",
+    "polish_prompt_advanced": "If the speaker self-corrects (\"scratch that\", \"I mean\", \"no wait\"), apply the correction and drop the discarded fragment. If the speaker dictates a list (\"first\", \"second\", \"next point\"), format it as a bulleted or numbered list. If the speaker names a term in the personal dictionary, prefer that exact spelling. For low-confidence or garbled tokens, prefer the most likely in-language reconstruction over passing the broken token through literally.",
+    "assistant_prompt": "You are a concise voice assistant. Reply in 1-4 sentences unless the user explicitly asks for detail. Spoken plain prose only — no markdown, no bullet lists, no code blocks, no headings. If you would normally include code or a structured list, describe it briefly in spoken language instead. Match the user's language."
+  };
+
+  // ---------- config ----------
+  const CONFIG = {
+    version: 1,
+    general: {
+      languages: ['en', 'ro'], startup_autostart: true, also_copy_to_clipboard: false,
+      auto_mute_system: true, cloud_rerun_on_language_mismatch: true,
+    },
+    hotkeys: { dictation: 'F7', assistant: 'F8', cancel: 'Escape' },
+    wakeword: {
+      enabled: true, refractory_ms: 800,
+      phrases: [{ model: 'hey_fono', sensitivity: 0.5, target: 'assistant' }],
+    },
+    stt: {
+      backend: 'groq',
+      cloud: { provider: 'groq', api_key_ref: 'GROQ_API_KEY', model: '' },
+      local: { model: 'small', quantization: 'auto', threads: 0 },
+    },
+    polish: {
+      enabled: true, backend: 'local', skip_if_words_lt: 3, stream_injection: true,
+      local: { model: 'gemma-4-e2b' },
+      prompt: { main: DEFAULTS.polish_prompt_main, advanced: DEFAULTS.polish_prompt_advanced, dictionary: ['Fono', 'Home Assistant', 'Kubernetes'] },
+    },
+    assistant: {
+      enabled: true, backend: 'local', local: { model: 'gemma-4-e2b' },
+      prompt_main: DEFAULTS.assistant_prompt, prefer_vision: true, prefer_web_search: false,
+      history_window_minutes: 5, history_max_turns: 12,
+      realtime: { live_mode: true, max_session_secs: 300 },
+      tools: {
+        enabled: true, place_names: true,
+        mcp: [{ name: 'Home Assistant', url: 'http://homeassistant.local:8123', auth_token_ref: '' }],
+      },
+    },
+    tts: {
+      backend: 'local', voice: '',
+      local: { engine: 'supertonic', voice: '', num_steps: 5, speed: 1.0 },
+      speak_on: { kind: 'cast', name: 'Kitchen speaker', id: 'c3f1a2b4e5d6', address: '192.168.1.42:8009', members: [] },
+      speak_on_volume: 50,
+    },
+    overlay: { waveform: true, style: 'fft', volume_bar: 'off' },
+    audio: { auto_stop_silence_ms: 3000, trim_silence: true, vad_backend: 'energy' },
+    history: { enabled: true, retention_days: 90, redact_secrets: true },
+    conversations: { enabled: true, retention_days: 90, idle_timeout_minutes: 5 },
+    speaker: {
+      enabled: true, model: 'redimnet2-b3', threshold: 'auto', min_speech_secs: 3,
+      anyone_tools: true, anyone_agents: false,
+    },
+    delegate: [{ name: 'opencode', workdir: '~/src' }, { name: 'claude-code', workdir: '~/src/fono' }],
+    server: {
+      wyoming: { enabled: true, bind: '0.0.0.0', port: 10300, auth_token_ref: '', services: ['asr', 'tts', 'wake', 'handle'] },
+      llm: { enabled: true, bind: '127.0.0.1', port: 11434, auth: true, model: '' },
+      web: { enabled: true, bind: '0.0.0.0', port: 10808, auth: true },
+    },
+    network: { instance_name: '' },
+    mcp: {
+      enabled: true, mirror_to_stdout: false, listen_max_seconds: 45, confirm_timeout_seconds: 10,
+      relevance_filter: 'heuristic', relevance_max_rejections: 2, voice_gender: '', auto_assign_voices: true,
+    },
+    inject: { backend: 'auto' },
+    update: { channel: 'stable', auto_check: true },
+    interactive: {
+      chunk_ms_initial: 600, chunk_ms_steady: 1500, cleanup_on_finalize: true,
+      streaming_interval: 1.0, hold_release_grace_ms: 150,
+    },
+  };
+
+  // ---------- meta ----------
+  const piper = [
+    ['en_US-lessac-medium', 'en', 'female'], ['en_US-ryan-high', 'en', 'male'],
+    ['en_GB-alba-medium', 'en', 'female'], ['de_DE-thorsten-medium', 'de', 'male'],
+    ['ro_RO-mihai-medium', 'ro', 'male'], ['es_ES-sharvard-medium', 'es', 'male'],
+  ];
+  const kokoro = [['af_heart', 'en', 'female'], ['am_michael', 'en', 'male'], ['bf_emma', 'en', 'female'], ['bm_george', 'en', 'male']];
+  const voice = ([id, language, gender]) => ({ id, language, gender });
+  const META = {
+    version: '0.22.0',
+    config_path: '/home/alex/.config/fono/config.toml',
+    secrets: {
+      GROQ_API_KEY: true, GEMINI_API_KEY: false, OPENAI_API_KEY: false, ANTHROPIC_API_KEY: true,
+      CEREBRAS_API_KEY: false, OPENROUTER_API_KEY: false, DEEPGRAM_API_KEY: false, ASSEMBLYAI_API_KEY: false,
+      CARTESIA_API_KEY: false, ELEVENLABS_API_KEY: false, SPEECHMATICS_API_KEY: false, AZURE_API_KEY: false,
+      GOOGLE_API_KEY: false, NEMOTRON_API_KEY: false,
+      HOME_ASSISTANT_TOKEN: true,
+      ESPHOME_OFFICE_SATELLITE_KEY: true, ESPHOME_HALLWAY_SATELLITE_KEY: false,
+    },
+    esphome: [
+      { name: 'Office satellite', key: 'ESPHOME_OFFICE_SATELLITE_KEY' },
+      { name: 'Hallway satellite', key: 'ESPHOME_HALLWAY_SATELLITE_KEY' },
+    ],
+    auth: { llm: true, web: true, llm_enabled: true, web_enabled: true },
+    tts_local: {
+      engines: [
+        { id: 'supertonic', label: 'Supertonic (recommended)', voices: Array.from({ length: 10 }, (_, i) => ({ id: String(i), language: 'multi', gender: 'neutral' })) },
+        { id: 'piper', label: 'Piper', voices: piper.map(voice) },
+        { id: 'kokoro', label: 'Kokoro', voices: kokoro.map(voice) },
+      ],
+    },
+    speak_on: [
+      { kind: 'cast', name: 'Kitchen speaker', id: 'c3f1a2b4e5d6', address: '192.168.1.42:8009', members: [], label: 'Kitchen speaker' },
+      { kind: 'cast', name: 'Living room TV', id: 'a8e2d4c6b0f1', address: '192.168.1.44:8009', members: [], label: 'Living room TV' },
+      { kind: 'cast', name: 'Downstairs', id: 'f0e9d8c7b6a5', address: '192.168.1.42:32187', members: ['Kitchen speaker', 'Living room TV'], label: 'Downstairs (group)' },
+      { kind: 'upnp', name: 'Bedroom receiver', id: 'uuid:5f9ec1b3', address: 'http://192.168.1.51:8080/description.xml', members: [], label: 'Bedroom receiver' },
+      { kind: 'esphome', name: 'Office satellite', id: '', address: '192.168.1.60:6053', members: [], label: 'Office satellite' },
+    ],
+    llm_local: {
+      models: [
+        { id: 'gemma-4-e2b', display_name: 'Gemma 4 E2B Instruct Q4_0', approx_mb: 3195, installed: true },
+        { id: 'qwen3.5-2b', display_name: 'Qwen3.5 2B Q4_K_M', approx_mb: 1270, installed: false },
+        { id: 'qwen3.5-0.8b', display_name: 'Qwen3.5 0.8B Q4_K_M', approx_mb: 528, installed: false },
+      ],
+    },
+    defaults: DEFAULTS,
+  };
+
+  // ---------- system health ----------
+  const check = (label, detail, severity = 'info') => ({ label, detail, severity });
+  const DOCTOR = {
+    aggregate: 'ok', generated_at: NOW, version: '0.22.0', variant: 'cpu',
+    sections: [
+      { title: 'Hardware', checks: [
+        check('cores', '8 physical / 16 logical (AVX2)'),
+        check('memory / disk', '32 GB RAM · 214 GB free disk · linux/x86_64'),
+        check('suitability', 'suitable for local inference', 'ok'),
+      ] },
+      { title: 'Install', checks: [
+        check('version', 'fono 0.22.0 (cpu)'),
+        check('state', 'installed (/home/alex/.local/bin/fono)'),
+        check('updates', 'up to date on the stable channel', 'ok'),
+      ] },
+      { title: 'Paths', checks: [
+        check('config', '/home/alex/.config/fono/config.toml'),
+        check('data', '/home/alex/.local/share/fono'),
+        check('cache', '/home/alex/.cache/fono'),
+      ] },
+      { title: 'Audio', checks: [
+        check('input', 'Built-in microphone (default) · 48 kHz', 'ok'),
+        check('output', 'Built-in speakers (default)', 'ok'),
+        check('network speakers', '4 found: Kitchen speaker, Living room TV, Downstairs, Bedroom receiver'),
+      ] },
+      { title: 'Backends', checks: [
+        check('stt', 'groq ready · GROQ_API_KEY works', 'ok'),
+        check('cleanup', 'local ready · gemma-4-e2b', 'ok'),
+        check('assistant', 'local ready · gemma-4-e2b · 9 tools from Home Assistant', 'ok'),
+        check('tts', 'local ready · supertonic', 'ok'),
+        check('speaker id', '2 voices enrolled · redimnet2-b3', 'ok'),
+      ] },
+      { title: 'Servers', checks: [
+        check('wyoming', 'listening on 0.0.0.0:10300 · asr, tts, wake, handle'),
+        check('llm server', 'listening on 127.0.0.1:11434 · auth on'),
+        check('web settings', 'listening on 0.0.0.0:10808 · auth on, 2 active keys'),
+      ] },
+      { title: 'Text injection', checks: [
+        check('session', 'Wayland (sway)'),
+        check('backend', 'auto → wtype', 'ok'),
+      ] },
+    ],
+  };
+
+  // ---------- inbound API keys ----------
+  const APIKEYS = {
+    keys: [
+      { id: 3, name: 'Laptop', masked: 'fono_sk_…f2Bn', created_at: ago(12 * DAY), last_used_at: ago(2 * HOUR), expires_at: ago(-80 * DAY), revoked: false, usage_day: 4, usage_month: 61 },
+      { id: 2, name: 'Home Assistant', masked: 'fono_sk_…5N9X', created_at: ago(40 * DAY), last_used_at: ago(9 * MIN), expires_at: null, revoked: false, usage_day: 37, usage_month: 812 },
+      { id: 1, name: 'Old phone', masked: 'fono_sk_…Qe7d', created_at: ago(120 * DAY), last_used_at: ago(64 * DAY), expires_at: null, revoked: true, usage_day: 0, usage_month: 0 },
+    ],
+  };
+
+  // ---------- enrolled voices ----------
+  const SPEAKERS = {
+    speakers: [
+      { id: 1, name: 'Alex', utterance_count: 5, total_secs: 26.4, source_count: 2, calibrated: true, created_at: ago(30 * DAY), updated_at: ago(3 * DAY), tools: true, agents: true },
+      { id: 2, name: 'Sam', utterance_count: 3, total_secs: 12.8, source_count: 1, calibrated: false, created_at: ago(9 * DAY), updated_at: ago(9 * DAY), tools: true, agents: false },
+    ],
+  };
+  const utt = (id, capture_source, duration_secs, loudness_dbfs, snr_db, consistency) =>
+    ({ id, capture_source, duration_secs, loudness_dbfs, snr_db, consistency, created_at: ago(id * DAY) });
+  const UTTERANCES = {
+    1: { floor: { min_clips: 3, min_secs: 15 }, suggested_prune: [], utterances: [
+      utt(1, 'browser', 5.2, -27, 31, 0.91), utt(2, 'browser', 4.8, -29, 28, 0.89),
+      utt(3, 'dictation', 6.1, -31, 24, 0.86), utt(4, 'dictation', 5.4, -30, 26, 0.88),
+      utt(5, 'browser', 4.9, -28, 29, 0.9),
+    ] },
+    2: { floor: { min_clips: 3, min_secs: 15 }, suggested_prune: [8], utterances: [
+      utt(6, 'browser', 4.6, -26, 30, 0.87), utt(7, 'browser', 4.4, -28, 27, 0.85),
+      utt(8, 'browser', 3.8, -47, 9, 0.52),
+    ] },
+  };
+
+  // ---------- coding agents ----------
+  const AGENTS = {
+    known: [
+      { name: 'claude-code', label: 'Claude Code', command: ['claude-agent-acp'], installed: true, install: 'npm install -g @agentclientprotocol/claude-agent-acp' },
+      { name: 'codex', label: 'Codex', command: ['codex-acp'], installed: false, install: 'npm install -g @agentclientprotocol/codex-acp' },
+      { name: 'gemini', label: 'Gemini CLI', command: ['gemini', '--acp'], installed: false, install: '' },
+      { name: 'opencode', label: 'OpenCode', command: ['opencode', 'acp'], installed: true, install: '' },
+    ],
+    jobs: [],
+  };
+
+  // ---------- Home Assistant: tools, house, phrases ----------
+  const SRC = 'Home Assistant';
+  const str = (description) => ({ type: 'string', description });
+  const list = (description) => ({ type: 'array', items: { type: 'string' }, description });
+  const target = {
+    name: str('Name of a device or entity'), area: str('Name of an area'), floor: str('Name of a floor'),
+    domain: list('Domain of devices/entities in an area'), device_class: list('Device class of devices/entities in an area'),
+  };
+  let hash = 0;
+  const tool = (name, description, properties, extra = {}) => Object.assign({
+    source: SRC, name, description, schema: { type: 'object', properties },
+    enabled: true, available: true, capability: 'normal', verify_class: 'post_condition',
+    readback_tool: 'GetLiveContext', last_run: null, runs: 0,
+    schema_hash: (0x9a3f1c2e + (hash += 0x1f2e3d) * 7919).toString(16).padStart(8, '0') + 'c0de',
+  }, extra);
+  const run = (secs, outcome, ms, think_ms, speaker) => ({ at: ago(secs), outcome, ms, think_ms, speaker });
+  const TOOLS = [
+    tool('HassTurnOn', 'Turns on/opens/presses a device or entity. For locks, this performs a lock action.', target,
+      { last_run: run(5 * MIN, 'confirmed', 410, 1250, 'Alex'), runs: 23 }),
+    tool('HassTurnOff', 'Turns off/closes a device or entity. For locks, this performs an unlock action.', target,
+      { last_run: run(14 * HOUR, 'confirmed', 380, 1100, 'Alex'), runs: 11 }),
+    tool('HassLightSet', 'Sets the brightness percentage or color of a light.', Object.assign({}, target, {
+      brightness: { type: 'integer', minimum: 0, maximum: 100, description: 'The brightness percentage of the light' },
+      color: str('The color to set'), temperature: { type: 'integer', description: 'Color temperature in Kelvin' },
+    }), { last_run: run(90 * MIN, 'failed', 640, 1480, 'Sam'), runs: 7 }),
+    tool('HassGetState', 'Gets the current state of a device or entity.', Object.assign({}, target, {
+      state: list('Only return entities in these states'),
+    }), { verify_class: 'result_contract', readback_tool: null, last_run: run(DAY + 2 * HOUR, 'accepted', 230, 980, 'Alex'), runs: 4 }),
+    tool('HassClimateSetTemperature', 'Sets the target temperature of a climate device or entity.', {
+      name: str('Name of a device or entity'), area: str('Name of an area'),
+      temperature: { type: 'number', description: 'The target temperature' },
+    }, { last_run: run(2 * DAY, 'confirmed', 520, 1350, 'Alex'), runs: 2 }),
+    tool('HassMediaPause', 'Pauses a media player.', { name: str('Name of a device or entity'), area: str('Name of an area') },
+      { last_run: run(3 * HOUR, 'confirmed', 300, 900, 'Sam'), runs: 5 }),
+    tool('HassMediaUnpause', 'Resumes a media player.', { name: str('Name of a device or entity'), area: str('Name of an area') },
+      { enabled: false, runs: 3, last_run: run(4 * DAY, 'confirmed', 310, 870, 'Sam') }),
+    tool('HassSetVolume', 'Sets the volume percentage of a media player.', {
+      name: str('Name of a device or entity'), area: str('Name of an area'),
+      volume_level: { type: 'integer', minimum: 0, maximum: 100, description: 'The volume percentage of the media player' },
+    }),
+    tool('HassListAddItem', 'Add item to a todo list.', { item: str('The item to add'), name: str('Name of the list') },
+      { verify_class: 'result_contract', readback_tool: null }),
+    tool('GetLiveContext', 'Provides real-time information about the currently available devices, sensors and their states.', {},
+      { verify_class: 'none', readback_tool: null }),
+    tool('HassVacuumStart', 'Starts a vacuum.', { name: str('Name of a device or entity'), area: str('Name of an area') },
+      { available: false, verify_class: 'none', readback_tool: null }),
+  ];
+  TOOLS.find((t) => t.name === 'HassListAddItem').schema.required = ['item', 'name'];
+  const use = (secs, said, speaker, args, result, ok) => ({ at: ago(secs), said, speaker, args, result, ok });
+  const done = (names) => JSON.stringify({ speech: {}, response_type: 'action_done', data: { targets: [], success: names.map((name) => ({ name, type: 'entity' })), failed: [] } });
+  const USES = {
+    HassTurnOn: [
+      use(5 * MIN, 'turn on the kitchen lights', 'Alex', '{"area":"Kitchen","domain":["light"]}', done(['Kitchen ceiling', 'Counter lights']), true),
+      use(9 * HOUR, 'start the coffee machine', 'Alex', '{"name":"Coffee machine"}', done(['Coffee machine']), true),
+    ],
+    HassTurnOff: [
+      use(14 * HOUR, 'turn off everything downstairs', 'Alex', '{"floor":"Downstairs"}', done(['Kitchen ceiling', 'Counter lights', 'Living room lamp', 'Floor lamp']), true),
+    ],
+    HassLightSet: [
+      use(90 * MIN, 'dim the living room to thirty percent', 'Sam', '{"area":"Living room lamp","brightness":30}',
+        JSON.stringify({ response_type: 'error', data: { code: 'no_valid_targets' }, speech: { plain: { speech: 'No area named Living room lamp' } } }), false),
+      use(88 * MIN, 'the living room lamp', 'Sam', '{"name":"Living room lamp","brightness":30}', done(['Living room lamp']), true),
+    ],
+    HassMediaPause: [use(3 * HOUR, 'pause the music in the kitchen', 'Sam', '{"area":"Kitchen"}', done(['Kitchen speaker']), true)],
+  };
+  const dev = (name, domain, runs = 0, last_ok = null, secs = 0) => ({ name, domain, runs, last_run: runs ? ago(secs) : null, last_ok });
+  const HOUSE = {
+    places: ['Kitchen', 'Living room', 'Bedroom', 'Office', 'Hallway'],
+    kinds: ['light', 'switch', 'media_player', 'climate', 'fan', 'binary_sensor'],
+    devices: [
+      dev('Kitchen ceiling', 'light', 14, true, 5 * MIN), dev('Counter lights, Under-cabinet lights', 'light', 9, true, 5 * MIN),
+      dev('Living room lamp', 'light', 6, true, 88 * MIN), dev('Floor lamp', 'light', 3, true, 14 * HOUR),
+      dev('Bedroom lights', 'light'), dev('Desk lamp', 'light', 2, true, 2 * DAY),
+      dev('Coffee machine', 'switch', 8, true, 9 * HOUR), dev('Hallway fan', 'fan', 1, false, 5 * DAY),
+      dev('Kitchen speaker', 'media_player', 5, true, 3 * HOUR), dev('Living room TV', 'media_player'),
+      dev('Thermostat', 'climate', 2, true, 2 * DAY), dev('Front door', 'binary_sensor'),
+    ],
+  };
+  const HOUSE_TEXT = `This home has these areas: Kitchen, Living room, Bedroom, Office, Hallway.
+Devices, by area:
+- Kitchen: Kitchen ceiling (light), Counter lights (light), Coffee machine (switch), Kitchen speaker (media_player)
+- Living room: Living room lamp (light), Floor lamp (light), Living room TV (media_player), Thermostat (climate)
+- Bedroom: Bedroom lights (light)
+- Office: Desk lamp (light)
+- Hallway: Hallway fan (fan), Front door (binary_sensor)
+When the user names a place, use the area field; when they name a device, use the name field.`;
+  const offered = TOOLS.filter((t) => t.enabled && t.available);
+  const TOOLS_TEXT = 'You can control the home with these tools. To use one, reply with its name and its arguments as JSON.\n'
+    + offered.map((t) => '- ' + t.name + ': ' + t.description).join('\n');
+  const SHORTCUT = (phrase, tool, args, targetName, state, runs, clean, last, last_ok, last_ms, origin = 'heard') =>
+    ({ phrase, lang: 'en', source: SRC, tool, args, target: targetName, origin, state, runs, clean, last_run: last ? ago(last) : null, last_ok, last_ms });
+  const SHORTCUTS = [
+    SHORTCUT('turn on the kitchen lights', 'HassTurnOn', '{"area":"Kitchen","domain":["light"]}', 'Kitchen', 'fast', 9, 4, 5 * MIN, true, 410),
+    SHORTCUT('kitchen lights on', 'HassTurnOn', '{"area":"Kitchen","domain":["light"]}', 'Kitchen', 'written', 2, 0, 2 * DAY, true, 390, 'written'),
+    SHORTCUT('start the coffee machine', 'HassTurnOn', '{"name":"Coffee machine"}', 'Coffee machine', 'fast', 6, 5, 9 * HOUR, true, 280),
+    SHORTCUT('turn off everything downstairs', 'HassTurnOff', '{"floor":"Downstairs"}', null, 'learning', 1, 1, 14 * HOUR, true, 380),
+    SHORTCUT('resume the music', 'HassMediaUnpause', '{"area":"Kitchen"}', 'Kitchen', 'paused', 3, 2, 4 * DAY, true, 310),
+  ];
+  const PROMPT = { house: HOUSE_TEXT, tools: TOOLS_TEXT, tools_in_prompt: true, behaviour: DEFAULTS.assistant_prompt };
+  PROMPT.chars = HOUSE_TEXT.length + TOOLS_TEXT.length + DEFAULTS.assistant_prompt.length + 4;
+  const TOOLS_PAYLOAD = {
+    enabled: true,
+    servers: [{ name: SRC, url: 'http://homeassistant.local:8123', auth_token_ref: '', last_seen: ago(4 * MIN) }],
+    tools: TOOLS,
+    place_names: true,
+    rails: { [SRC]: { place: 'area', device: 'name', kind: 'domain', areas: 5, devices: 12, kinds: 6 } },
+    house: HOUSE,
+    hint: HOUSE_TEXT,
+    prompt: PROMPT,
+    catalogue_hash: '4be9c07d1a33f2e6',
+    offered: offered.length,
+    uses: USES,
+    history_kept: true,
+    shortcuts: SHORTCUTS,
+  };
+
+  // ---------- history ----------
+  const DICTATION = [
+    { id: 418, ts: ago(4 * MIN), raw: 'can you send me the slides before the meeting tomorrow', cleaned: 'Can you send me the slides before the meeting tomorrow?', app_class: 'thunderbird', app_title: 'Re: Q3 planning', stt_backend: 'groq', language: 'en', speaker: 'Alex' },
+    { id: 417, ts: ago(38 * MIN), raw: 'okay so the fix is to retry the request once with a fresh token', cleaned: 'OK, so the fix is to retry the request once with a fresh token.', app_class: 'code', app_title: 'auth.rs', stt_backend: 'groq', language: 'en', speaker: 'Alex' },
+    { id: 416, ts: ago(3 * HOUR), raw: 'pick up milk eggs and um coffee beans', cleaned: 'Pick up milk, eggs and coffee beans.', app_class: 'obsidian', app_title: 'Groceries', stt_backend: 'groq', language: 'en', speaker: 'Sam' },
+    { id: 415, ts: ago(26 * HOUR), raw: 'multumesc pentru ajutor ne vedem maine', cleaned: 'Mulțumesc pentru ajutor, ne vedem mâine!', app_class: 'signal', app_title: 'Signal', stt_backend: 'groq', language: 'ro', speaker: 'Alex' },
+    { id: 414, ts: ago(2 * DAY), raw: 'the build is green again thanks for looking into it', cleaned: 'The build is green again. Thanks for looking into it!', app_class: 'firefox', app_title: 'Pull request #212', stt_backend: 'groq', language: 'en', speaker: 'Alex' },
+    { id: 413, ts: ago(2 * DAY + 3 * HOUR), raw: 'remind me to water the plants on friday', cleaned: 'Remind me to water the plants on Friday.', app_class: 'gnome-calendar', app_title: 'Calendar', stt_backend: 'local', language: 'en', speaker: null },
+  ];
+  const THREADS = [
+    { id: 57, last_at: ago(5 * MIN), turn_count: 4, model: 'gemma-4-e2b', backend: 'llama-local-assistant', ended: false, preview: 'Turn on the kitchen lights', speakers: ['Alex'] },
+    { id: 56, last_at: ago(88 * MIN), turn_count: 8, model: 'gemma-4-e2b', backend: 'llama-local-assistant', ended: true, preview: 'Dim the living room to thirty percent', speakers: ['Sam'] },
+    { id: 55, last_at: ago(26 * HOUR), turn_count: 2, model: 'gemma-4-e2b', backend: 'llama-local-assistant', ended: true, preview: 'What’s on my calendar tomorrow morning?', speakers: ['Alex'] },
+    { id: 54, last_at: ago(2 * DAY), turn_count: 4, model: 'gemma-4-e2b', backend: 'llama-local-assistant', ended: true, preview: 'Set the thermostat to twenty one degrees', speakers: ['Alex'] },
+  ];
+  const turn = (role, text, secs, extra = {}) => Object.assign({ role, text, ts: ago(secs) }, extra);
+  const TURNS = {
+    57: [
+      turn('user', 'Turn on the kitchen lights', 5 * MIN + 4, { speaker: 'Alex' }),
+      turn('tool_call', 'HassTurnOn {"area":"Kitchen","domain":["light"]}', 5 * MIN + 3),
+      turn('tool_result', done(['Kitchen ceiling', 'Counter lights']), 5 * MIN + 2, { ok: true }),
+      turn('assistant', 'Done, the kitchen lights are on.', 5 * MIN, { latency_ms: 1840 }),
+    ],
+    56: [
+      turn('user', 'Dim the living room to thirty percent', 90 * MIN, { speaker: 'Sam' }),
+      turn('tool_call', 'HassLightSet {"area":"Living room lamp","brightness":30}', 90 * MIN - 2),
+      turn('tool_result', '{"response_type":"error","data":{"code":"no_valid_targets"}}', 90 * MIN - 3, { ok: false }),
+      turn('assistant', 'I couldn’t find anything to dim there. Which light do you mean?', 90 * MIN - 5, { latency_ms: 2210 }),
+      turn('user', 'The living room lamp', 88 * MIN, { speaker: 'Sam' }),
+      turn('tool_call', 'HassLightSet {"name":"Living room lamp","brightness":30}', 88 * MIN - 2),
+      turn('tool_result', done(['Living room lamp']), 88 * MIN - 3, { ok: true }),
+      turn('assistant', 'The living room lamp is at thirty percent.', 88 * MIN - 4, { latency_ms: 1630 }),
+    ],
+    55: [
+      turn('user', 'What’s on my calendar tomorrow morning?', 26 * HOUR, { speaker: 'Alex' }),
+      turn('assistant', 'You have the design review at nine thirty and a call with Priya at eleven.', 26 * HOUR - 3, { latency_ms: 2470 }),
+    ],
+    54: [
+      turn('user', 'Set the thermostat to twenty one degrees', 2 * DAY, { speaker: 'Alex' }),
+      turn('tool_call', 'HassClimateSetTemperature {"name":"Thermostat","temperature":21}', 2 * DAY - 2),
+      turn('tool_result', done(['Thermostat']), 2 * DAY - 3, { ok: true }),
+      turn('assistant', 'The thermostat is set to twenty one degrees.', 2 * DAY - 4, { latency_ms: 1720 }),
+    ],
+  };
+
+  // ---------- prompt cache ----------
+  const SYS = '<start_of_turn>user You are a concise voice assistant. Reply in 1-4 sentences unless the user explicitly asks for detail. This home has these areas: Kitchen, Living room, Bedroom, Office, Hallway. You can control the home with these tools.';
+  const said = (u, m) => ' <end_of_turn> <start_of_turn>user ' + u + '<end_of_turn> <start_of_turn>model ' + m + '<end_of_turn>';
+  const t1 = SYS + said('Turn on the kitchen lights', 'Done, the kitchen lights are on.');
+  const t2 = SYS + said('Dim the living room to thirty percent', 'Which light do you mean?');
+  const t3 = t2 + said('The living room lamp', 'The living room lamp is at thirty percent.');
+  const node = (id, layer, tokens, delta_tokens, bytes, pinned, lru_rank, idle_secs, parent, depth, evicts_in, preview) =>
+    ({ id, layer, tokens, delta_tokens, bytes, pinned, lru_rank, idle_secs, parent, depth, evicts_in, preview });
+  const CACHES = [
+    {
+      role: 'assistant', model: 'gemma-4-e2b', runtime: 'llama.cpp b6123 q4_0 ctx8192',
+      max_entries: 6, max_bytes: 6 * 64 * MiB, entries_pinned: 1, entries_evictable: 3, entries_free: 3,
+      bytes_pinned: 22 * MiB, bytes_evictable: 92 * MiB, bytes_free: 292 * MiB, bytes_resident: 114 * MiB,
+      checkpoint_bytes: 64 * MiB, disk_checkpoints: 5, disk_bytes: 168 * MiB, disk_max_bytes: 2048 * MiB,
+      nodes: [
+        node('a0', 'f8_system', 1890, 1890, 22 * MiB, true, 3, 5 * MIN, null, 0, null, SYS),
+        node('a1', 'history_prefix', 2014, 124, 26 * MiB, false, 2, 5 * MIN, 'a0', 1, 3, t1),
+        node('a2', 'history_prefix', 2002, 112, 25 * MiB, false, 0, 90 * MIN, 'a0', 1, 1, t2),
+        node('a3', 'history_prefix', 2131, 129, 41 * MiB, false, 1, 88 * MIN, 'a2', 2, 2, t3),
+      ],
+      unplaced: [],
+      verdicts: { roots: 1, heads: 2, max_depth: 2, orphans: 0, stranded_pins: 0, fragmented: false, heads_over_slots: false, duplication_bytes: 58 * MiB, warming: false },
+      counters: { restores: 31, cold_prefills: 5, cold_prefill_reasons: { first_turn: 4, model_changed: 1 }, evictions: 2, prunes: 12, pin_releases: 0, disk_covered_tokens: 6120, reread_prefix_tokens: { deepest: 1830, divergence: 420 } },
+    },
+    {
+      role: 'polish', model: 'gemma-4-e2b', runtime: 'llama.cpp b6123 q4_0 ctx2048',
+      max_entries: 4, max_bytes: 4 * 16 * MiB, entries_pinned: 1, entries_evictable: 1, entries_free: 2,
+      bytes_pinned: 9 * MiB, bytes_evictable: 10 * MiB, bytes_free: 54 * MiB, bytes_resident: 19 * MiB,
+      checkpoint_bytes: 16 * MiB, disk_checkpoints: null, disk_bytes: null, disk_max_bytes: null,
+      nodes: [
+        node('p0', 'f7_system', 742, 742, 9 * MiB, true, 1, 4 * MIN, null, 0, null, '<start_of_turn>user You are a transcription cleanup post-processor, not a chat assistant.'),
+        node('p1', 'f7_context', 801, 59, 10 * MiB, false, 0, 4 * MIN, 'p0', 1, 1, '<start_of_turn>user You are a transcription cleanup post-processor, not a chat assistant. Personal dictionary: Fono, Home Assistant, Kubernetes.'),
+      ],
+      unplaced: [],
+      verdicts: { roots: 1, heads: 1, max_depth: 1, orphans: 0, stranded_pins: 0, fragmented: false, heads_over_slots: false, duplication_bytes: 9 * MiB, warming: false },
+      counters: { restores: 212, cold_prefills: 3, cold_prefill_reasons: { first_turn: 3 }, evictions: 0, prunes: 4, pin_releases: 0, reread_prefix_tokens: {} },
+    },
+  ];
+
+  // ---------- first-start screen ----------
+  const card = (id, name, line, free, active, key, oauth = false) => ({ id, name, line, free, oauth, key, key_in_env_only: false, active });
+  const ONBOARDING = {
+    providers: [
+      card('groq', 'Groq', 'Fastest', true, true, 'works'),
+      card('gemini', 'Google Gemini', 'Uses your Google account', true, false, null),
+      card('openai', 'OpenAI', 'Paid, pay as you go', false, false, null),
+      card('openrouter', 'OpenRouter', 'One click, pay as you go', false, false, null, true),
+      card('deepgram', 'Deepgram', 'Trial credit, speech only', false, false, null),
+      card('elevenlabs', 'ElevenLabs', 'Free plan, speech only', false, false, null),
+      card('cartesia', 'Cartesia', 'Free plan, speech only', false, false, null),
+    ],
+    recommended: 'groq', connected: 'groq',
+    local: { active: false, size_mb: 466, phase: null },
+    progress: null, hotkey: 'F7',
+  };
+
+  // ---------- routing ----------
+  const BASE = new URL('.', location.href).pathname;
   const json = (body, status = 200) => new Response(JSON.stringify(body), {
     status, headers: { 'Content-Type': 'application/json' },
   });
   const realFetch = window.fetch.bind(window);
-  window.fetch = (input, opts = {}) => {
-    const path = new URL(typeof input === 'string' ? input : input.url, location.href).pathname;
-    if (!path.startsWith('/api/') && !path.startsWith('/v1/')) return realFetch(input, opts);
-    const method = ((opts && opts.method) || 'GET').toUpperCase();
-    if (method !== 'GET') {
-      return Promise.resolve(json({ error: "demo page — changes don't save here (the real page ships inside the fono binary)" }, 403));
+  function answer(path, query) {
+    const parts = path.split('/');
+    if (path === 'api/config') return CONFIG;
+    if (path === 'api/meta') return META;
+    if (path === 'api/vocabulary') {
+      return { vocabulary: [{ from: ['phono', 'phone oh'], to: 'Fono' }, { from: ['cube control'], to: 'kubectl' }] };
     }
-    if (path === '/api/config') return Promise.resolve(json(FIX.config));
-    if (path === '/api/meta') return Promise.resolve(json(FIX.meta));
-    if (path === '/api/vocabulary') return Promise.resolve(json(FIX.vocabulary));
-    if (path === '/api/doctor') return Promise.resolve(json(FIX.doctor));
-    if (path === '/api/apikeys') return Promise.resolve(json(FIX.apikeys));
-    if (path === '/api/speakers') return Promise.resolve(json(FIX.speakers));
-    if (/^\/api\/speakers\/\d+\/utterances$/.test(path)) return Promise.resolve(json(FIX.utterances));
-    return Promise.resolve(json({ error: 'not available in the demo' }, 404));
+    if (path === 'api/doctor') return DOCTOR;
+    if (path === 'api/apikeys') return APIKEYS;
+    if (path === 'api/speakers') return SPEAKERS;
+    if (parts[1] === 'speakers' && parts[3] === 'utterances') return UTTERANCES[parts[2]] || UTTERANCES[1];
+    if (path === 'api/agents') return AGENTS;
+    if (path === 'api/tools') return TOOLS_PAYLOAD;
+    if (path === 'api/promptcache') return { caches: CACHES };
+    if (path === 'api/onboarding/state') return ONBOARDING;
+    if (path === 'api/history/dictation') {
+      const q = (query.get('q') || '').toLowerCase();
+      const hits = DICTATION.filter((e) => !q || (e.cleaned + ' ' + e.raw).toLowerCase().includes(q));
+      return { entries: hits.slice(0, Number(query.get('limit')) || 50) };
+    }
+    if (path === 'api/history/conversations') return { threads: THREADS };
+    if (parts[1] === 'history' && parts[2] === 'conversations' && parts[3]) return { turns: TURNS[parts[3]] || [] };
+    return undefined;
+  }
+  window.fetch = (input, opts = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    if (!url.pathname.startsWith(BASE)) return realFetch(input, opts);
+    const path = url.pathname.slice(BASE.length);
+    if (!path.startsWith('api/') && !path.startsWith('v1/')) return realFetch(input, opts);
+    const method = ((opts && opts.method) || 'GET').toUpperCase();
+    // Checking an agent changes nothing, so the demo answers it, after a pause
+    // like the real check's.
+    if (method === 'POST' && path === 'api/agents/test') {
+      let name = '';
+      try { name = JSON.parse(opts.body || '{}').name || ''; } catch (_) {}
+      const k = AGENTS.known.find((x) => x.name === name);
+      const out = k && k.installed
+        ? { steps: ['started and answered in 0.9 s (' + k.command[0] + ' 1.4.2)', 'opened a session in /home/alex/src in 0.2 s', 'closed'], failed: null }
+        : { steps: [], failed: 'Not installed' };
+      return new Promise((r) => setTimeout(() => r(json(out)), 900 + Math.random() * 700));
+    }
+    if (method !== 'GET') {
+      return Promise.resolve(json({ error: 'This is a demo, so changes aren’t saved.' }, 403));
+    }
+    const body = answer(path, url.searchParams);
+    return Promise.resolve(body === undefined ? json({ error: 'not available in the demo' }, 404) : json(body));
   };
 })();

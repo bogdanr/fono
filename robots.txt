@@ -6,7 +6,8 @@
 User-agent: *
 Allow: /
 Disallow: /install
-Disallow: /assets/
+Disallow: /shared/overlay-test.html
+Disallow: /tools/
 
 # --- Search engines -------------------------------------------------------
 User-agent: Googlebot

@@ -1,0 +1,90 @@
+{
+  "title": "Talk to your coding agent by voice: Claude Code, Codex, MCP — Fono",
+  "og_title": "Talk with your coding agents — Fono",
+  "description": "Claude Code, Codex, OpenCode and other coding agents speak to you and hear your answer over MCP, and take jobs you give by voice over ACP. Free, open source.",
+  "path": "/voice-coding-agents/",
+  "breadcrumb": "Talk with your coding agents",
+  "css": [
+    "/shared/topic.css"
+  ],
+  "jsonld": [
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can I talk to Claude Code by voice?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Install Fono and it adds its voice tools to Claude Code when it starts. Claude Code then says a short summary each turn, and in Conversation mode it asks its questions out loud and hears your answer. Fono also stops Claude Code from asking permission before each of its tool calls."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I give my coding agent a job by voice?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Press the assistant key and say, for example, “Ask OpenCode why the build fails.” Fono hands the job to the agent over the Agent Client Protocol (ACP), the agent works in the background, and Fono speaks a short report when it's done. It works with OpenCode, Goose, Gemini CLI, and Claude Code and Codex through their ACP adapters."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What's the difference between MCP and ACP in Fono?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Over MCP the agent leads: it calls Fono's tools to speak to you and to hear your answer. Over ACP Fono leads: its assistant starts the agent, gives it the job you asked for and reads you its report. Fono does both, with the same agents."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I add voice input to Codex, Cursor or Gemini CLI?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Fono connects them by itself when it starts, if their config folders exist. To connect one again, run fono agent-setup codex, fono agent-setup cursor or fono agent-setup gemini. Any other MCP client can run fono mcp serve as a stdio server."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is an MCP voice tool?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The Model Context Protocol (MCP) lets a coding agent call tools that another program provides. Fono's MCP server gives the agent tools to speak (fono.speak), to listen and get back what you said as text (fono.listen), to ask a question with a few choices (fono.confirm) and to take a screenshot (fono.screen)."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does voice coding work on Linux?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Linux is where Fono is developed and used every day, on X11 and Wayland, and it runs Whisper on your own computer. macOS and Windows builds exist too; they are newer and less tested."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can several agents talk at the same time?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. While Fono is running, agents take turns: an agent that asked a question keeps the floor until your answer is captured, and a different agent waits until 60 seconds have passed in silence. Status updates are skipped instead of queued."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does my voice go to the cloud?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Not with the default setup: Whisper turns your answer into text on your computer. The text then goes to the agent, which sends it to its own model provider, as it does with anything you type."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can the agent see my screen?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Only when it calls fono.screen, and only if its model reads images. Fono captures the focused window or an area you select, and refuses when the focused window is a password manager."
+          }
+        }
+      ]
+    }
+  ]
+}

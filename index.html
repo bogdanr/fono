@@ -1,1185 +1,711 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Fono φ Talk to your computer. Open-source voice AI. (dictation · assistant · agents)</title>
-<meta name="description" content="Fono is an open-source, complete voice-AI stack — speech-to-text, natural voices, a local LLM, wake word, speaker ID — in one small binary. Press a key and speak: it types into any app, answers out loud, or drives your coding agent. Local by default; cloud per stage when you choose. Serves Wyoming and OpenAI/Ollama APIs. GPL-3.0, no telemetry." />
-<meta name="keywords" content="voice dictation, speech to text, text to speech, voice assistant, wake word, speaker recognition, Linux dictation, Whisper, Wayland, X11, open source, Rust, local-first, home assistant, ollama api" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<script>(function(){var t;try{t=localStorage.getItem('fono-theme');}catch(e){}if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.dataset.theme=t;})();</script>
+<title>Fono — Open-source voice dictation and assistant that works offline</title>
+<meta name="description" content="Press a key and speak: Fono types into any app, answers out loud, talks with coding agents and powers Home Assistant voice. Free, open source, works offline." />
 <meta name="author" content="Bogdan Radulescu" />
-<meta name="application-name" content="Fono" />
 <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1" />
-<meta name="googlebot" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1" />
-<meta name="referrer" content="strict-origin-when-cross-origin" />
-<meta name="theme-color" content="#0e0d0c" media="(prefers-color-scheme: dark)" />
-<meta name="theme-color" content="#f5ecd9" media="(prefers-color-scheme: light)" />
-<meta name="color-scheme" content="dark light" />
+<meta name="theme-color" content="#0b0b0d" />
 <link rel="canonical" href="https://fono.page/" />
-
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-<link rel="icon" href="/favicon.svg" sizes="any" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
 <link rel="manifest" href="/site.webmanifest" />
-
 <link rel="alternate" type="application/atom+xml" title="Fono releases" href="https://github.com/bogdanr/fono/releases.atom" />
+<link rel="alternate" type="text/markdown" href="/index.html.md" title="This page as Markdown" />
 
-<meta property="og:title" content="Fono φ Talk to your computer." />
-<meta property="og:description" content="Dictation, voice assistant, agent control. An open-source, complete voice-AI stack (STT · TTS · LLM · wake word · speaker ID) in one small binary. Local or cloud, per stage. Wyoming + OpenAI/Ollama APIs." />
+<meta property="og:title" content="Fono — Talk to your computer" />
+<meta property="og:description" content="Press a key and speak. Fono types into any app, answers out loud, works with your coding agents and your home. Free, open source, and it runs on your computer." />
 <meta property="og:url" content="https://fono.page/" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Fono" />
-<meta property="og:locale" content="en_US" />
 <meta property="og:image" content="https://fono.page/assets/og.png" />
-<meta property="og:image:secure_url" content="https://fono.page/assets/og.png" />
-<meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="Fono — local-first voice dictation and assistant for Linux. Sepia card with the Fono wordmark and an oxblood waveform." />
-
+<meta property="og:image:alt" content="The Fono logo and the words: Talk to your computer." />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="Fono φ Talk to your computer." />
-<meta name="twitter:description" content="Dictation, voice assistant, agent control. An open-source, complete voice-AI stack (STT · TTS · LLM · wake word · speaker ID) in one small binary. Local or cloud, per stage. Wyoming + OpenAI/Ollama APIs." />
+<meta name="twitter:title" content="Fono — Talk to your computer" />
+<meta name="twitter:description" content="Press a key and speak. Fono types into any app, answers out loud, works with your coding agents and your home. Free, open source, and it runs on your computer." />
 <meta name="twitter:image" content="https://fono.page/assets/og.png" />
-<meta name="twitter:image:alt" content="Fono — local-first voice dictation and assistant for Linux. Sepia card with the Fono wordmark and an oxblood waveform." />
 
-<link rel="preload" as="font" type="font/woff2" crossorigin
-      href="/assets/fonts/instrument-serif-400-normal-latin.woff2" />
-
-<style>
-
-  @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap;
-    src: url(/assets/fonts/ibm-plex-mono-400-normal-latin-ext.woff2) format('woff2');
-    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-
-  @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap;
-    src: url(/assets/fonts/ibm-plex-mono-400-normal-latin.woff2) format('woff2');
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-
-  @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap;
-    src: url(/assets/fonts/ibm-plex-mono-500-normal-latin-ext.woff2) format('woff2');
-    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-
-  @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap;
-    src: url(/assets/fonts/ibm-plex-mono-500-normal-latin.woff2) format('woff2');
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-
-  @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 600; font-display: swap;
-    src: url(/assets/fonts/ibm-plex-mono-600-normal-latin-ext.woff2) format('woff2');
-    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-
-  @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 600; font-display: swap;
-    src: url(/assets/fonts/ibm-plex-mono-600-normal-latin.woff2) format('woff2');
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-
-  @font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; font-display: swap;
-    src: url(/assets/fonts/instrument-serif-400-italic-latin-ext.woff2) format('woff2');
-    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-
-  @font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; font-display: swap;
-    src: url(/assets/fonts/instrument-serif-400-italic-latin.woff2) format('woff2');
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-
-  @font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap;
-    src: url(/assets/fonts/instrument-serif-400-normal-latin-ext.woff2) format('woff2');
-    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-
-  @font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap;
-    src: url(/assets/fonts/instrument-serif-400-normal-latin.woff2) format('woff2');
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-
-  *, *::before, *::after { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
-  body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
-  a { color: inherit; }
-  code { font-family: var(--mono, ui-monospace, monospace); font-size: 0.95em; }
-  button { font: inherit; cursor: pointer; border: 0; background: none; color: inherit; }
-  :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 4px; }
-  img, svg { display: block; max-width: 100%; }
-  ::selection { background: var(--accent, #e05454); color: var(--ink-on-accent, #fff); }
-
-  :root {
-
-    --bg:            oklch(0.135 0.005 70);
-    --bg-2:          oklch(0.160 0.008 70);
-    --bg-3:          oklch(0.200 0.009 70);
-    --line:          oklch(0.235 0.011 70);
-    --line-2:        oklch(0.310 0.013 70);
-    --ink:           oklch(0.950 0.016 75);
-    --ink-mute:      oklch(0.760 0.020 75);
-    --ink-dim:       oklch(0.585 0.020 75);
-
-    --accent:        oklch(0.660 0.190 28);
-    --accent-fill:   oklch(0.555 0.205 26);
-    --accent-2:      oklch(0.760 0.155 42);
-    --ink-on-accent: oklch(0.970 0.012 75);
-
-    --accent-assistant: oklch(0.730 0.190 145);
-    --serif: 'Instrument Serif', 'Times New Roman', serif;
-
-    --sans:  -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, sans-serif;
-    --mono:  'IBM Plex Mono', ui-monospace, monospace;
-  }
-  [data-theme="light"] {
-    --bg:            oklch(0.950 0.018 75);
-    --bg-2:          oklch(0.910 0.020 75);
-    --bg-3:          oklch(0.870 0.022 75);
-    --line:          oklch(0.830 0.024 75);
-    --line-2:        oklch(0.770 0.025 75);
-    --ink:           oklch(0.180 0.012 60);
-    --ink-mute:      oklch(0.420 0.018 65);
-    --ink-dim:       oklch(0.490 0.022 70);
-
-    --accent:        oklch(0.420 0.180 25);
-    --accent-fill:   oklch(0.420 0.180 25);
-    --accent-2:      oklch(0.320 0.160 22);
-
-    --accent-assistant: oklch(0.480 0.170 145);
-  }
-
-  body {
-    background: var(--bg);
-    color: var(--ink);
-    font-family: var(--sans);
-    font-size: 16px;
-    line-height: 1.55;
-  }
-
-  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 40px); }
-  .narrow { max-width: 980px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 40px); }
-
-  .sr-only {
-    position: absolute !important;
-    width: 1px; height: 1px;
-    padding: 0; margin: -1px;
-    overflow: hidden; clip: rect(0,0,0,0);
-    white-space: nowrap; border: 0;
-  }
-
-  .faq { padding: clamp(64px, 10vw, 120px) 0; border-top: 1px solid var(--line); }
-  .faq-list { margin-top: 40px; border-top: 1px solid var(--line); }
-  .faq-item { border-bottom: 1px solid var(--line); padding: 24px 0; }
-  .faq-item summary {
-    font-family: var(--serif); font-size: 24px;
-    line-height: 1.3; letter-spacing: -0.015em;
-    cursor: pointer; list-style: none;
-    display: flex; justify-content: space-between; align-items: baseline; gap: 24px;
-    color: var(--ink);
-  }
-  .faq-item summary::-webkit-details-marker { display: none; }
-  .faq-item summary::after {
-    content: '+';
-    font-family: var(--mono); font-size: 22px;
-    color: var(--accent); font-style: normal;
-    transition: transform .2s ease;
-  }
-  .faq-item[open] summary::after { content: '−'; }
-  .faq-item .phi {
-
-    font-family: var(--serif);
-    font-style: italic;
-    font-weight: 400;
-    color: var(--accent);
-    font-size: 1.05em;
-    display: inline-block;
-    transform: translateY(-0.02em);
-  }
-  .faq-item p {
-    margin: 14px 0 0; padding-right: 48px;
-    font-size: 15.5px; line-height: 1.65; color: var(--ink-mute);
-    max-width: 720px; text-wrap: pretty;
-  }
-
-  nav {
-    border-bottom: 1px solid var(--line);
-    position: sticky; top: 0; z-index: 50;
-    background: var(--bg);
-  }
-  nav .row { display: flex; align-items: center; justify-content: space-between; height: 64px; }
-  .wordmark { font-family: var(--serif); font-size: 28px; font-style: italic; letter-spacing: -0.02em; line-height: 1; }
-  nav ul { display: flex; gap: 28px; list-style: none; padding: 0; margin: 0; font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
-  nav a { color: var(--ink-mute); text-decoration: none; }
-  nav a:hover { color: var(--accent); }
-  .nav-right { display: flex; align-items: center; gap: 16px; }
-  .theme-tog { width: 40px; height: 40px; border: 1px solid var(--line-2); background: transparent; cursor: pointer; color: var(--ink-mute); border-radius: 50%; display: grid; place-items: center; }
-  .theme-tog:hover { color: var(--accent); border-color: var(--accent); }
-  .btn-cta {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 11px 16px 11px 14px; border-radius: 999px;
-    min-height: 40px;
-    background: var(--accent-fill); color: var(--ink-on-accent);
-    text-decoration: none;
-    font-family: var(--mono); font-size: 12px; font-weight: 600;
-    text-transform: uppercase; letter-spacing: 0.08em;
-    transition: background .15s, transform .05s;
-  }
-  .btn-cta:hover { background: var(--accent-2); color: var(--bg); }
-  .btn-cta:active { transform: translateY(1px); }
-  .btn-cta .star { width: 14px; height: 14px; fill: currentColor; }
-
-  .btn-star-hero {
-    display: inline-flex; align-items: center; gap: 10px;
-    padding: 14px 22px;
-    background: var(--accent-fill); color: var(--ink-on-accent);
-    text-decoration: none;
-    font-family: var(--mono); font-size: 13px; font-weight: 600;
-    text-transform: uppercase; letter-spacing: 0.08em;
-    border-radius: 999px;
-    transition: background .15s, transform .05s;
-  }
-  .btn-star-hero:hover { background: var(--accent-2); color: var(--bg); }
-  .btn-star-hero:active { transform: translateY(1px); }
-  .btn-star-hero .star { width: 16px; height: 16px; fill: currentColor; }
-
-  .hero { padding: clamp(48px, 8vw, 80px) 0 clamp(20px, 3vw, 32px); position: relative; overflow: hidden; }
-  .eyebrow {
-    font-family: var(--mono); font-size: 11px;
-    text-transform: uppercase; letter-spacing: 0.12em;
-    color: var(--accent);
-    margin-bottom: 28px;
-  }
-
-  .hero-top {
-    display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-    gap: clamp(32px, 5vw, 64px);
-    align-items: center;
-  }
-  .hero-headline { min-width: 0; }
-  .hero-visual { min-width: 0; }
-
-  .fono-demo {
-    width: 100%;
-    aspect-ratio: 2 / 1;
-    position: relative;
-    border-radius: 12px;
-    overflow: hidden;
-  }
-  .fono-demo canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-  .fono-demo .play-pill {
-    position: absolute;
-    right: 12px;
-    bottom: 12px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    background: rgba(23, 23, 27, 0.85);
-    color: #ececf1;
-    font: 600 12px/1 var(--mono);
-    letter-spacing: 0.06em;
-    border: 1px solid rgba(224, 84, 84, 0.4);
-    cursor: pointer;
-    display: none;
-  }
-  .fono-demo[data-paused="true"] .play-pill { display: inline-block; }
-
-  .hero h1 {
-    font-family: var(--serif);
-    font-size: clamp(48px, 9vw, 144px);
-    line-height: 0.86;
-    letter-spacing: -0.04em;
-    margin: 0 0 0;
-    font-weight: 400;
-    text-wrap: balance;
-  }
-  .hero h1 .it { font-style: italic; color: var(--accent); }
-  .hero h1 .small { font-size: 0.42em; vertical-align: 0.6em; font-style: italic; color: var(--ink-mute); }
-
-  .swap { display: inline-grid; }
-  .swap > * { grid-area: 1 / 1; transition: opacity .45s ease; }
-  .swap > [data-on="ask"]                         { opacity: 0; color: var(--accent-assistant); }
-  .swap[data-kind="ask"]    > [data-on="dictate"] { opacity: 0; }
-  .swap[data-kind="ask"]    > [data-on="ask"]     { opacity: 1; }
-
-  .swap--block { display: grid; }
-  .swap--block > [data-on="ask"] p     { color: var(--ink-mute); }
-  .swap--block > [data-on="ask"] h3 em { color: var(--accent-assistant); }
-  @media (prefers-reduced-motion: reduce) {
-    .swap > * { transition: none; }
-  }
-
-  .hero-meta {
-    display: grid;
-    grid-template-columns: 1fr 380px;
-    gap: 56px;
-    margin-top: 56px;
-    padding-top: 32px;
-    border-top: 1px solid var(--line);
-  }
-  .hero-main { display: flex; flex-direction: column; gap: 36px; }
-  .hero-lede {
-    font-family: var(--serif);
-    font-size: 28px;
-    line-height: 1.25;
-    color: var(--ink);
-    max-width: 620px;
-    margin: 0;
-    font-weight: 400;
-    text-wrap: pretty;
-  }
-  .hero-lede em { font-style: italic; color: var(--accent); }
-  .hero-side {
-    font-family: var(--mono);
-    font-size: 12.5px;
-    color: var(--ink-mute);
-    line-height: 1.7;
-  }
-  .hero-side dt { color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.1em; font-size: 10.5px; margin-top: 14px; }
-  .hero-side dt:first-child { margin-top: 0; }
-  .hero-side dd { margin: 2px 0 0; color: var(--ink); }
-
-  .hero-cta-row {
-    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-  }
-  .install-pill {
-    display: inline-flex; align-items: center; gap: 14px;
-    padding: 8px 8px 8px 22px;
-    border-radius: 999px;
-    border: 1px solid var(--line-2);
-    background: var(--bg-2);
-    font-family: var(--mono); font-size: clamp(11.5px, 3vw, 13.5px);
-    max-width: 100%;
-  }
-  .install-pill > span:not(.prompt) { min-width: 0; overflow-wrap: anywhere; }
-  .install-pill .prompt { color: var(--accent); flex: 0 0 auto; }
-  .install-pill button {
-    border: 0; background: var(--accent-fill); color: var(--ink-on-accent);
-    padding: 10px 16px; border-radius: 999px;
-    min-height: 36px;
-    font-family: var(--mono); font-size: 11.5px; font-weight: 600;
-    text-transform: uppercase; letter-spacing: 0.08em;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .install-pill button.copied { background: var(--accent-2); color: var(--bg); }
-
-  .wave-stage {
-    margin-top: clamp(48px, 8vw, 80px);
-    padding: clamp(32px, 6vw, 56px) 0 clamp(40px, 7vw, 64px);
-    background: var(--bg-2);
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-    position: relative;
-    overflow: hidden;
-  }
-  .wave-meta {
-    display: flex; justify-content: space-between; align-items: baseline;
-    font-family: var(--mono); font-size: 11px;
-    color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.12em;
-    margin-bottom: 24px;
-  }
-  .wave-meta b { color: var(--accent); font-weight: 500; }
-  .waveform {
-    display: flex; align-items: center; justify-content: center;
-    gap: 4px;
-    height: 180px;
-  }
-  .waveform span {
-    width: 5px;
-    background: var(--ink);
-    border-radius: 1px;
-    animation: wv 1.4s ease-in-out infinite;
-  }
-  @keyframes wv {
-    0%, 100% { height: 8%; }
-    50% { height: var(--h, 60%); }
-  }
-  .typed-out {
-    margin-top: 48px;
-    font-family: var(--serif);
-    font-size: clamp(24px, 3.4vw, 38px);
-    font-style: italic;
-    line-height: 1.3;
-    text-align: center;
-    color: var(--ink);
-    min-height: 100px;
-    padding: 0 40px;
-  }
-  .typed-out .tt-caret { color: var(--accent); font-style: normal; }
-
-  .features { padding: clamp(64px, 10vw, 120px) 0; }
-  .section-h {
-    display: grid;
-    grid-template-columns: 1fr 1.4fr;
-    gap: clamp(40px, 7vw, 80px);
-    align-items: end;
-    margin-bottom: clamp(40px, 7vw, 72px);
-  }
-  .section-h .num { font-family: var(--mono); font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.12em; }
-  .section-h h2 {
-    font-family: var(--serif);
-    font-size: clamp(36px, 6vw, 88px);
-    line-height: 0.95;
-    letter-spacing: -0.025em;
-    margin: 12px 0 0;
-    font-weight: 400;
-    text-wrap: balance;
-  }
-  .section-h h2 em { font-style: italic; color: var(--accent); white-space: nowrap; }
-  .section-h .desc {
-    font-size: 18px; color: var(--ink-mute); line-height: 1.55;
-    max-width: 520px;
-    text-wrap: pretty;
-  }
-
-  .feat-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1px;
-    background: var(--line);
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-  }
-  .feat {
-    background: var(--bg);
-    padding: 48px clamp(24px, 3vw, 40px);
-    display: grid;
-    grid-template-columns: 80px 1fr;
-    gap: 24px;
-    align-items: start;
-  }
-  .feat .idx { font-family: var(--mono); font-size: 12px; color: var(--ink-dim); }
-  .feat h3 {
-    font-family: var(--serif);
-    font-size: 36px;
-    line-height: 1.05;
-    letter-spacing: -0.02em;
-    font-weight: 400;
-    margin: 0 0 12px;
-    text-wrap: balance;
-  }
-  .feat h3 em { font-style: italic; color: var(--accent); }
-  .feat p {
-    font-size: 15.5px;
-    color: var(--ink-mute);
-    line-height: 1.6;
-    margin: 0;
-    max-width: 460px;
-    text-wrap: pretty;
-  }
-
-  .install-section {
-    background: var(--bg-2);
-    padding: clamp(64px, 10vw, 120px) 0;
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-  }
-  .install-card {
-    background: var(--bg);
-    border: 1px solid var(--line);
-    padding: 32px;
-    margin-top: 56px;
-  }
-  .install-card .lbl {
-    font-family: var(--mono); font-size: 11px;
-    color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.1em;
-    margin-bottom: 14px;
-  }
-  .install-card pre {
-    font-family: var(--mono); font-size: 18px;
-    color: var(--ink);
-    margin: 0; padding: 0;
-    overflow-x: auto;
-    white-space: pre-wrap;
-    word-break: break-all;
-  }
-  .install-card pre .pr { color: var(--accent); }
-  .install-card .inspect {
-    margin-top: 16px;
-    font-family: var(--mono); font-size: 12px;
-    color: var(--ink-mute);
-  }
-  .install-card .inspect a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
-  .install-card .inspect a:hover { color: var(--accent); text-decoration-color: var(--accent); }
-
-  .pkg-mat {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1px;
-    background: var(--line);
-    border: 1px solid var(--line);
-  }
-  .pkg-cell { background: var(--bg); padding: 24px 24px 28px; }
-  .pkg-cell .name {
-    font-family: var(--serif); font-style: italic; font-size: 22px;
-    margin-bottom: 12px;
-    color: var(--ink);
-  }
-  .pkg-cell code {
-    font-family: var(--mono); font-size: 13px;
-    color: var(--ink-mute);
-    background: var(--bg-2); padding: 6px 10px; border-radius: 4px;
-    display: inline-block;
-    word-break: break-all;
-  }
-  .pkg-cell.soon .name { color: var(--ink-mute); }
-  .pkg-cell.soon code { background: transparent; border: 1px dashed var(--line-2); color: var(--ink-dim); }
-
-  .switch-callout {
-    margin-top: 32px;
-    padding: 28px 32px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    display: grid;
-    grid-template-columns: 200px 1fr;
-    gap: 32px;
-    align-items: start;
-  }
-  .switch-callout .lbl {
-    font-family: var(--mono); font-size: 11px;
-    color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.1em;
-  }
-  .switch-callout pre {
-    font-family: var(--mono); font-size: 13.5px;
-    color: var(--ink);
-    margin: 0; padding: 0;
-    line-height: 1.85;
-    overflow-x: auto;
-  }
-  .switch-callout pre .pr { color: var(--accent); }
-  .switch-callout pre .cm { color: var(--ink-dim); }
-
-  .how { padding: clamp(64px, 10vw, 120px) 0; }
-  .pipeline {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 32px;
-    margin-top: 56px;
-    position: relative;
-  }
-  .pipeline::before {
-    content: ''; position: absolute;
-    top: 28px; left: 5%; right: 5%; height: 1px;
-    background: var(--line);
-    z-index: 0;
-  }
-  .stage {
-    position: relative; z-index: 1;
-    background: var(--bg);
-    text-align: center;
-    padding: 0 16px;
-  }
-  .stage .dot {
-    width: 56px; height: 56px;
-    margin: 0 auto 24px;
-    border-radius: 50%;
-    background: var(--bg);
-    border: 1px solid var(--line-2);
-    display: grid; place-items: center;
-    font-family: var(--mono); font-size: 13px;
-    color: var(--accent);
-    transition: color .45s ease;
-  }
-
-  .stage:has(.swap[data-kind="ask"]) .dot { color: var(--accent-assistant); }
-  @media (prefers-reduced-motion: reduce) {
-    .stage .dot { transition: none; }
-  }
-  .stage h3 {
-    font-family: var(--serif); font-size: 28px;
-    margin: 0 0 8px; font-weight: 400; letter-spacing: -0.02em;
-    text-wrap: balance;
-  }
-  .stage h3 em { font-style: italic; color: var(--accent); }
-  .stage p { font-size: 13.5px; color: var(--ink-mute); margin: 0; line-height: 1.55; text-wrap: pretty; }
-
-  .compat-section {
-    background: var(--bg-2);
-    padding: clamp(64px, 10vw, 120px) 0;
-    border-top: 1px solid var(--line);
-  }
-  .compat-list {
-    display: grid;
-    grid-template-columns: 200px 1fr;
-    gap: 0 56px;
-    margin-top: 40px;
-    border-top: 1px solid var(--line);
-  }
-  .compat-list dt, .compat-list dd {
-    padding: 24px 0;
-    border-bottom: 1px solid var(--line);
-    margin: 0;
-  }
-  .compat-list dt {
-    font-family: var(--mono); font-size: 11.5px;
-    text-transform: uppercase; letter-spacing: 0.1em;
-    color: var(--ink-dim);
-    align-self: center;
-  }
-  .compat-list dd {
-    display: flex; flex-wrap: wrap; gap: 8px 18px;
-    font-family: var(--serif); font-style: italic; font-size: 22px;
-    color: var(--ink);
-    line-height: 1.3;
-  }
-  .compat-list dd .y::before { content: '·'; color: var(--accent); margin-right: 6px; font-weight: 900; font-style: normal; }
-  .compat-list dd .pending { color: var(--ink-mute); }
-  .compat-list dd .pending::before { content: '·'; color: var(--ink-dim); margin-right: 6px; font-weight: 900; font-style: normal; }
-
-  .final { padding: clamp(72px, 12vw, 140px) 0; text-align: center; }
-  .final h2 {
-    font-family: var(--serif);
-    font-size: clamp(44px, 9vw, 144px);
-    line-height: 0.9;
-    letter-spacing: -0.035em;
-    margin: 0 0 32px;
-    font-weight: 400;
-    text-wrap: balance;
-  }
-  .final h2 em { font-style: italic; color: var(--accent); white-space: nowrap; }
-  .final p {
-    font-size: 18px; color: var(--ink-mute);
-    max-width: 540px; margin: 0 auto 48px;
-    text-wrap: pretty;
-  }
-  .final .hero-cta-row { justify-content: center; }
-
-  footer {
-    border-top: 1px solid var(--line);
-    padding: 48px 0;
-    color: var(--ink-dim);
-    font-size: 13px;
-  }
-  footer .row { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
-  footer .links { display: flex; gap: 24px; font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
-  footer a { color: var(--ink-mute); text-decoration: none; }
-  footer a:hover { color: var(--accent); }
-  footer .sig { font-family: var(--serif); font-style: italic; font-size: 16px; color: var(--ink-mute); }
-
-  @media (max-width: 900px) {
-    .hero-top { grid-template-columns: 1fr; gap: 40px; }
-    .hero-visual { order: 2; }
-    .hero-meta { grid-template-columns: 1fr; gap: 32px; }
-    .section-h { grid-template-columns: 1fr; gap: 32px; }
-    .feat-grid, .pkg-mat { grid-template-columns: 1fr; }
-    .pipeline { grid-template-columns: 1fr 1fr; }
-    .pipeline::before { display: none; }
-    .compat-list { grid-template-columns: 1fr; }
-    .compat-list dt { padding-bottom: 0; border-bottom: 0; }
-    .compat-list dd { padding-top: 8px; }
-    .switch-callout { grid-template-columns: 1fr; gap: 12px; }
-    nav ul { display: none; }
-  }
-
-  @media (max-width: 600px) {
-    .pipeline { grid-template-columns: 1fr; }
-    .feat { grid-template-columns: auto 1fr; gap: 14px; padding: 36px 0; }
-    .feat h3 { font-size: 30px; }
-    .typed-out { padding: 0 16px; font-size: clamp(20px, 5.5vw, 28px); }
-    .install-card { padding: 24px 20px; }
-    .install-card pre { font-size: 16px; }
-    .install-card .inspect { font-size: 11.5px; }
-    .switch-callout { padding: 20px; }
-    .switch-callout pre { font-size: 12.5px; }
-    .pkg-cell { padding: 20px 20px 22px; }
-    .hero-side dt { font-size: 9.5px; }
-    .hero-side dd { font-size: 12px; }
-    .hero-cta-row { width: 100%; }
-    .install-pill { display: flex; width: 100%; }
-    .btn-star-hero { width: 100%; justify-content: center; }
-  }
-</style>
+<link rel="preload" href="/assets/fonts/fono-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/shared/site.css" />
+<link rel="stylesheet" href="/assets/home.css" />
+<script src="/shared/site.js" defer></script>
+<script src="/shared/fono-overlay.js" defer></script>
+<script src="/assets/home.js" defer></script>
 </head>
-<body data-theme="dark">
-
-<nav>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-nav">
   <div class="wrap row">
-    <a href="/" class="wordmark">Fono</a>
-    <ul>
-      <li><a href="#features">Manifesto</a></li>
+    <a class="logo" href="/" aria-label="Fono home">
+      <svg viewBox="0 -106 548 126" aria-hidden="true"><rect x="0" y="-99.6" width="113" height="113" rx="24.9" fill="#d9342f"/><circle cx="56.5" cy="-40.8" r="26.6" fill="none" stroke="#fff" stroke-width="9.6"/><rect x="51.4" y="-82.1" width="10.2" height="78" rx="5.1" fill="#fff"/><path d="M202.8 13.2h-33.6V-99.6h33.6v13.8h-18.6v85.2h18.6zM545.6 13.2H512V-.6h18.6v-85.2H512v-13.8h33.6z" fill="#d9342f"/><path fill="currentColor" d="M259.60 0L244.60 0L244.60-43.44L226.48-43.44L226.48-57L244.60-57L244.60-68.64Q244.60-77.28 250.36-82.44Q256.12-87.60 265.60-87.60L284.92-87.60L284.92-74.40L265.96-74.40Q263.08-74.40 261.34-72.78Q259.60-71.16 259.60-68.40L259.60-57L284.92-57L284.92-43.44L259.60-43.44L259.60 0Z M323.80 1.08Q311.08 1.08 303.64-6.06Q296.20-13.20 296.20-25.32L296.20-40.68Q296.20-52.92 303.64-60Q311.08-67.08 323.80-67.08Q336.52-67.08 343.96-60Q351.40-52.92 351.40-40.68L351.40-25.32Q351.40-13.20 343.96-6.06Q336.52 1.08 323.80 1.08ZM323.80-12Q329.80-12 333.10-15.30Q336.40-18.60 336.40-24.84L336.40-41.16Q336.40-47.40 333.10-50.70Q329.80-54 323.80-54Q317.80-54 314.50-50.70Q311.20-47.40 311.20-41.16L311.20-24.84Q311.20-18.60 314.50-15.30Q317.80-12 323.80-12Z M379.24 0L364.24 0L364.24-66L378.88-66L378.88-53.64Q380.08-59.88 384.76-63.54Q389.44-67.20 396.64-67.20Q406.36-67.20 412.18-60.72Q418-54.24 418-43.32L418 0L403 0L403-41.52Q403-47.64 399.82-50.94Q396.64-54.24 391.24-54.24Q385.60-54.24 382.42-50.88Q379.24-47.52 379.24-41.28L379.24 0Z M458.20 1.08Q445.48 1.08 438.04-6.06Q430.60-13.20 430.60-25.32L430.60-40.68Q430.60-52.92 438.04-60Q445.48-67.08 458.20-67.08Q470.92-67.08 478.36-60Q485.80-52.92 485.80-40.68L485.80-25.32Q485.80-13.20 478.36-6.06Q470.92 1.08 458.20 1.08ZM458.20-12Q464.20-12 467.50-15.30Q470.80-18.60 470.80-24.84L470.80-41.16Q470.80-47.40 467.50-50.70Q464.20-54 458.20-54Q452.20-54 448.90-50.70Q445.60-47.40 445.60-41.16L445.60-24.84Q445.60-18.60 448.90-15.30Q452.20-12 458.20-12Z"/></svg>
+    </a>
+    <ul class="links">
+      <li><a href="#dictate">Features</a></li>
+      <li><a href="#home">Home Assistant</a></li>
+      <li><a href="#visuals">Overlay</a></li>
       <li><a href="#install">Install</a></li>
-      <li><a href="#how">Pipeline</a></li>
-      <li><a href="/setup-demo/">Demo</a></li>
-      <li><a href="#compat">Runs on</a></li>
-      <li><a href="#faq">FAQ</a></li>
+      <li><a href="https://github.com/bogdanr/fono/tree/main/docs">Docs</a></li>
     </ul>
-    <div class="nav-right">
-      <button class="theme-tog" id="theme-toggle" aria-label="Toggle theme" type="button">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+    <div class="end">
+      <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
       </button>
-      <a href="https://github.com/bogdanr/fono" class="btn-cta" aria-label="Star on GitHub">
-        <svg class="star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>
-        Star
+      <a class="btn btn-secondary btn-sm" href="https://github.com/bogdanr/fono">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>
+        Star<span class="count" data-stars></span>
       </a>
     </div>
   </div>
-</nav>
+</header>
 
-<main>
+<main id="main">
 
-  <section class="hero">
-    <div class="wrap">
-      <div class="hero-top">
-        <div class="hero-headline">
-          <div class="eyebrow"><span id="eb-tag">Issue</span> · <span id="eb-date"></span> · Open-source voice AI</div>
-          <h1>Speak.<br/><span class="swap" id="hero-swap" data-kind="dictate" data-fono-kind-swap><span class="it" data-on="dictate">It types.</span><span data-on="ask">It answers.</span></span></h1>
-          <p class="sr-only">Fono is an open-source, complete voice-AI stack — speech-to-text, natural voices, a local LLM, wake word, and speaker ID — in one small binary for Linux, macOS, and Windows. Press a key and speak: your words are typed into the focused window, an assistant answers out loud, or your coding agent takes instructions. Everything runs locally by default; every stage can switch to a cloud provider. It also serves Wyoming for Home Assistant and an OpenAI/Ollama-compatible API for your network. GPL-3.0, zero telemetry.</p>
-        </div>
-        <div class="hero-visual">
-          <div class="fono-demo" id="fono-demo">
-            <canvas id="fono-demo-canvas" width="600" height="300"
-                    aria-label="Fono live oscilloscope visualisation"></canvas>
-            <button class="play-pill" type="button" aria-label="Play demo">PLAY DEMO</button>
-          </div>
-          <script src="shared/fono-oscilloscope.js" defer></script>
-        </div>
+<!-- ============ hero ============ -->
+<section class="hero">
+  <div class="wrap-text center hero-copy">
+    <h1 class="display">Talk to your computer.</h1>
+    <p class="lead hero-lead">Press a key and speak. Fono <strong>types what you say into any app</strong>, or <strong>answers out loud</strong>. It also works with your coding agents and your home, and it runs on your own computer.</p>
+    <div class="hero-cta">
+      <div class="cmd" role="group" aria-label="Install command">
+        <span class="prompt" aria-hidden="true">$</span>
+        <span class="text">curl -fsSL https://fono.page/install | sh</span>
+        <button class="copy" type="button" data-copy="curl -fsSL https://fono.page/install | sh">Copy</button>
       </div>
+      <a class="btn btn-primary" href="https://github.com/bogdanr/fono">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"/></svg>
+        Star on GitHub<span class="count" data-stars></span>
+      </a>
+    </div>
+    <p class="hero-meta">Free and open source · Linux, macOS and Windows · No account</p>
+  </div>
 
-      <div class="hero-meta">
-        <div class="hero-main">
-            <p class="hero-lede">Talk to your computer. Fono <em class="swap" id="lede-swap" data-kind="dictate" data-fono-kind-swap><span data-on="dictate">types into any app</span><span data-on="ask">answers out loud</span></em>, drives your coding agent locally or serves your whole network.<br/>It is a complete, open-source <em>voice-AI stack</em> in one small binary. Local by default. Cloud when <em>you choose</em>.</p>
-          <div class="hero-cta-row">
-            <div class="install-pill">
-              <span class="prompt">$</span>
-              <span>curl -fsSL https://fono.page/install | sh</span>
-              <button data-copy="curl -fsSL https://fono.page/install | sh">copy</button>
+  <div class="wrap stage-wrap">
+    <div class="stage" id="stage" data-scene="dictate" data-os="linux" aria-label="A desktop showing Fono in use. The demo cycles through dictating a message, asking about a letter and a failed build, a coding agent, and a smart home.">
+      <div class="desk" aria-hidden="true">
+        <div class="topbar">
+          <span class="tb-left"><span class="tb-act">Activities</span><b class="tb-app" id="tb-app">Chat</b><span class="tb-menus">File<i></i>Edit<i></i>View<i></i>Window<i></i>Help</span></span>
+          <span class="tb-clock tnum">Fri 7 Dec&ensp;14:02</span>
+          <span class="tb-tray">
+            <span class="tray-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="11.15" y="4.6" width="1.7" height="14.8" rx=".85" fill="currentColor"/></svg></span>
+            <svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 9a12 12 0 0 1 17 0M6.5 12.2a7.6 7.6 0 0 1 11 0M9.6 15.3a3.2 3.2 0 0 1 4.8 0"/><circle cx="12" cy="18.4" r=".9" fill="currentColor"/></svg>
+            <svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>
+            <svg class="ti tb-bat" viewBox="0 0 26 14"><rect x=".75" y=".75" width="21.5" height="12.5" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.6" y="2.6" width="13" height="8.8" rx="1.6" fill="currentColor"/><rect x="23.4" y="4.6" width="1.8" height="4.8" rx=".8" fill="currentColor"/></svg>
+            <span class="tb-clock-mac tnum">Fri 7 Dec&ensp;14:02</span>
+          </span>
+        </div>
+        <div class="dock"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="d4"></i><i class="dgrid"></i></div>
+        <div class="taskbar">
+          <span class="tk-apps"><i class="tk-start"></i><i class="tk-search"></i><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="d4"></i></span>
+          <span class="tk-tray">
+            <span class="tray-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="11.15" y="4.6" width="1.7" height="14.8" rx=".85" fill="currentColor"/></svg></span>
+            <svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 9a12 12 0 0 1 17 0M6.5 12.2a7.6 7.6 0 0 1 11 0M9.6 15.3a3.2 3.2 0 0 1 4.8 0"/><circle cx="12" cy="18.4" r=".9" fill="currentColor"/></svg>
+            <svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>
+            <span class="tk-clock tnum"><span>14:02</span><span>07/12/2026</span></span>
+          </span>
+        </div>
+
+        <!-- scene: dictate -->
+        <div class="scene" data-scene="dictate" data-app="Chat">
+          <div class="win win-light win-chat">
+            <div class="win-bar"><span class="wb-lights"><i></i><i></i><i></i></span><span class="win-title">Ana Popescu</span><span class="wb-btns"><i class="b-min"></i><i class="b-max"></i><i class="b-close"></i></span></div>
+            <div class="chat">
+              <div class="msg in">Free this week?</div>
+              <div class="msg out" data-sent></div>
+              <div class="msg in" data-reply><span class="typing"><i></i><i></i><i></i></span><span class="txt">Ha. Fair. Just us then, see you at 7!</span></div>
             </div>
-            <a href="https://github.com/bogdanr/fono" class="btn-star-hero" aria-label="Star on GitHub">
-              <svg class="star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>
-              Star on GitHub
-            </a>
+            <div class="compose"><span class="ph">Message</span><span class="typed"></span><span class="caret"></span></div>
           </div>
         </div>
-        <dl class="hero-side">
-          <dt>License</dt><dd>GPL-3.0-only · audit every byte</dd>
-          <dt>Runs on</dt><dd>Linux · macOS &amp; Windows (experimental)</dd>
-          <dt>Binary</dt><dd>~22 MB CPU · ~60 MB Vulkan GPU</dd>
-          <dt>Telemetry</dt><dd>None. Ever.</dd>
-        </dl>
-      </div>
-    </div>
-  </section>
 
-  <section class="wave-stage">
-    <div class="narrow">
-      <div class="wave-meta" aria-hidden="true">
-        <span><b>● rec</b></span>
-        <span>F7 to start, F7 to stop</span>
-      </div>
-      <div class="waveform" id="wave" aria-hidden="true"></div>
-      <div class="typed-out" id="typed"></div>
-    </div>
-  </section>
-
-  <section class="features" id="features">
-    <div class="wrap">
-      <div class="section-h">
-        <div>
-          <div class="num">№01 · Manifesto</div>
-          <h2>Ten things, <em>done well</em>.</h2>
-        </div>
-        <p class="desc">Voice on the desktop has been Electron apps with subscriptions or Python scripts that never quite work. Fono is a third option: the whole voice stack, one small binary.</p>
-      </div>
-
-      <div class="feat-grid">
-        <div class="feat"><span class="idx">01</span><div><h3>Local <em>first</em>.</h3><p>Whisper, a built-in llama.cpp LLM, and three text-to-speech engines run on your machine. Audio never leaves the box unless you opt in. Your voice stays yours.</p></div></div>
-        <div class="feat"><span class="idx">02</span><div><h3>Cloud <em>fast</em>.</h3><p>One command swaps any stage to Groq, OpenAI, Gemini, Anthropic, Cerebras, Deepgram, ElevenLabs and more. Bring your own key. No restart.</p></div></div>
-        <div class="feat"><span class="idx">03</span><div><h3>It <em>answers</em>.</h3><p>Hit F8 and ask. The reply is spoken back, streamed sentence by sentence. Prefer no keys? Say the wake phrase, or hold a realtime back-and-forth conversation.</p></div></div>
-        <div class="feat"><span class="idx">04</span><div><h3>It knows <em>your voice</em>.</h3><p>Enroll voices and Fono knows who's speaking. It has state of the art EER, quick and easy enrolment, auto calibration and it allows unlocking functions with authorized voices.</p></div></div>
-        <div class="feat"><span class="idx">05</span><div><h3>Agents, <em>by voice</em>.</h3><p>Talk to Claude Code, Cursor, or Forge through MCP: the agent listens, works, and talks back. Different programs use different voices, and skills tune how chatty the agent is.</p></div></div>
-        <div class="feat"><span class="idx">06</span><div><h3>Hardware <em>aware</em>.</h3><p><code>fono setup</code> probes your machine and picks <a href="/calibration" target="_blank">the right model size</a>, backed by 900+ benchmark runs, not guesses. The installer grabs the Vulkan build if you have a GPU.</p></div></div>
-        <div class="feat"><span class="idx">07</span><div><h3>It <em>serves</em>.</h3><p>One box can voice your whole LAN. Use Wyoming for Home Assistant, an OpenAI and Ollama-compatible API for editors and Open WebUI. Clients find it over mDNS.</p></div></div>
-        <div class="feat"><span class="idx">08</span><div><h3>Various <em>visualizations</em>.</h3><p>Fono shows an overlay when you interact with it so you can visualize the audio and <a href="/how-it-thinks.html">the thinking</a>. There are different styles such as bars, oscilloscope, FFT, heatmap and others.</p></div></div>
-        <div class="feat"><span class="idx">09</span><div><h3>Web <em>settings</em>.</h3><p>Every option is a searchable page the daemon serves itself, loopback-only and off until you open it. No config file to learn. <a href="/setup-demo/">Click around the demo &rarr;</a></p></div></div>
-        <div class="feat"><span class="idx">10</span><div><h3>Open <em>source</em>.</h3><p>GPL-3.0-only. Single Rust binary. No telemetry. No accounts. No upsell. Read the code, fork it, make it yours. Every line is auditable.</p></div></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="install-section" id="install">
-    <div class="wrap">
-      <div class="section-h">
-        <div>
-          <div class="num">№02 · Install</div>
-          <h2>Sixty <em>seconds</em>.</h2>
-        </div>
-        <p class="desc">One curl, one binary, <code>/usr/local/bin</code>. Distro-native packages below if you prefer.</p>
-      </div>
-
-      <div class="install-card">
-        <div class="lbl">One-liner · Linux · macOS · Windows</div>
-        <pre><span class="pr">$</span> curl -fsSL https://fono.page/install | sh</pre>
-        <div class="inspect">Detects your OS and CPU, grabs the Vulkan build if you have a GPU, starts the daemon, and opens the setup wizard in the same terminal. <a href="/install">Inspect the script</a> before piping.</div>
-      </div>
-
-      <div class="pkg-mat" style="margin-top: 32px;">
-        <div class="pkg-cell"><div class="name">Debian / Ubuntu</div><code>sudo apt install ./fono_<span class="pkg-ver">0.17.0</span>_amd64.deb</code></div>
-        <div class="pkg-cell"><div class="name">Slackware / NimbleX</div><code>installpkg fono-<span class="pkg-ver">0.17.0</span>-x86_64-1.txz</code></div>
-        <div class="pkg-cell"><div class="name">Arch / Manjaro</div><code>sudo pacman -U fono-<span class="pkg-ver">0.17.0</span>-1-x86_64.pkg.tar.zst</code></div>
-        <div class="pkg-cell"><div class="name">Other Linux</div><code>bare binary from <a href="https://github.com/bogdanr/fono/releases/latest" style="color:inherit">Releases</a></code></div>
-        <div class="pkg-cell"><div class="name">macOS <span style="font-size:13px;color:var(--ink-dim)">(Apple Silicon, experimental)</span></div><code>binary from Releases · then: fono install</code></div>
-        <div class="pkg-cell"><div class="name">Windows <span style="font-size:13px;color:var(--ink-dim)">(experimental)</span></div><code>fono-v<span class="pkg-ver">0.17.0</span>-x86_64.exe · then: fono install</code></div>
-      </div>
-
-      <div class="switch-callout">
-        <div class="lbl">First run · hot-swap</div>
-        <pre><span class="pr">$</span> fono setup            <span class="cm"># picks local vs cloud, installs models</span>
-<span class="pr">$</span> fono                  <span class="cm"># starts the daemon (tray + hotkeys)</span>
-<span class="pr">$</span> fono use cloud groq   <span class="cm"># swap STT + LLM + TTS, no restart</span>
-<span class="pr">$</span> fono use tts local    <span class="cm"># or swap one stage at a time</span>
-<span class="pr">$</span> fono keys add GROQ_API_KEY</pre>
-      </div>
-    </div>
-  </section>
-
-  <section class="how" id="how">
-    <div class="wrap">
-      <div class="section-h">
-        <div>
-          <div class="num">№03 · Pipeline</div>
-          <h2>Four <em>small</em> pieces.</h2>
-        </div>
-        <p class="desc">Two pipelines share the first half. Each stage is swappable between local and cloud.</p>
-      </div>
-
-      <div class="pipeline">
-        <div class="stage"><div class="dot">01</div><h3><em>Capture</em></h3><p>Mic audio via PipeWire, PulseAudio, ALSA, or native macOS/Windows. VAD trims silence before anything moves on.</p></div>
-        <div class="stage"><div class="dot">02</div><h3><em>Transcribe</em></h3><p>whisper.cpp on-device, or Groq · OpenAI · Gemini · Deepgram · ElevenLabs on the wire.</p></div>
-        <div class="stage">
-          <div class="dot">03</div>
-          <div class="swap swap--block" data-kind="dictate" data-fono-kind-swap>
-            <div data-on="dictate">
-              <h3><em>Cleanup</em></h3>
-              <p>Optional small LLM strips filler, restores punctuation, fixes names. Runs locally or on the cloud.</p>
+        <!-- scene: ask (two examples: a letter, then a failed build) -->
+        <div class="scene" data-scene="ask" data-sub="letter">
+          <div class="win win-light win-letter" data-app="Documents">
+            <div class="win-bar"><span class="wb-lights"><i></i><i></i><i></i></span><span class="win-title">Schreiben_Energie_Nord.pdf</span><span class="wb-btns"><i class="b-min"></i><i class="b-max"></i><i class="b-close"></i></span></div>
+            <div class="pdf">
+              <div class="page" lang="de">
+                <p class="pg-from">Energie Nord GmbH · Hafenstraße 12 · 20457 Hamburg</p>
+                <p class="pg-date tnum">Hamburg, 2. Dezember 2026</p>
+                <p class="pg-h">Anpassung Ihres monatlichen Abschlags</p>
+                <p>Sehr geehrte Kundin, sehr geehrter Kunde,</p>
+                <p>aufgrund gestiegener Netzentgelte passen wir Ihren monatlichen Abschlag zum 1. März 2027 an. Ihr neuer Abschlag beträgt <b>84,00&nbsp;€</b>.</p>
+                <p>Sie müssen nichts weiter tun. Der Betrag wird wie gewohnt per Lastschrift eingezogen.</p>
+                <p>Mit freundlichen Grüßen<br>Ihr Kundenservice</p>
+              </div>
             </div>
-            <div data-on="ask">
-              <h3><em>Think</em></h3>
-              <p>The built-in engine reasons locally or pick a cloud LLM for more intelligence, streaming tokens as they come.</p>
+            <span class="capture"></span>
+          </div>
+          <div class="win win-term win-build" data-app="Terminal">
+            <div class="win-bar"><span class="wb-lights"><i></i><i></i><i></i></span><span class="win-title">fono — Terminal</span><span class="wb-btns"><i class="b-min"></i><i class="b-max"></i><i class="b-close"></i></span></div>
+            <div class="term" data-build></div>
+            <span class="capture"></span>
+          </div>
+        </div>
+
+        <!-- scene: agents -->
+        <div class="scene" data-scene="agents" data-app="Terminal">
+          <div class="win win-term">
+            <div class="win-bar"><span class="wb-lights"><i></i><i></i><i></i></span><span class="win-title">fono — agent</span><span class="wb-btns"><i class="b-min"></i><i class="b-max"></i><i class="b-close"></i></span></div>
+            <div class="term">
+              <p class="t-user"><span class="t-p">›</span> Fix the flaky capture test, then run the tests.</p>
+              <p class="t-line" data-step="1"><span class="t-dot"></span>Reading <span class="t-path">crates/fono-audio/src/capture.rs</span></p>
+              <p class="t-line" data-step="2"><span class="t-dot"></span>Editing <span class="t-path">capture.rs</span> <span class="t-add">+12</span> <span class="t-del">−4</span></p>
+              <p class="t-line" data-step="3"><span class="t-dot"></span>Running <span class="t-path">cargo test</span></p>
+              <p class="t-line t-sub" data-step="4">214 passed, 0 failed</p>
+              <p class="t-line" data-step="5"><span class="t-dot ok"></span>Committed <span class="t-path">3f2a91c</span> Fix flaky capture test</p>
+              <p class="t-line t-cursor" data-step="0"><span class="t-p">›</span> <span class="caret"></span></p>
             </div>
           </div>
         </div>
-        <div class="stage">
-          <div class="dot">04</div>
-          <div class="swap swap--block" data-kind="dictate" data-fono-kind-swap>
-            <div data-on="dictate">
-              <h3><em>Type</em></h3>
-              <p>Text lands in the focused window via paste injection. Universal on X11. No clipboard hijack, no per-app integration.</p>
-            </div>
-            <div data-on="ask">
-              <h3><em>Speak</em></h3>
-              <p>Kokoro, Piper, or Supertonic on-device or cloud TTS. The reply streams back through your speakers.</p>
+
+        <!-- scene: home -->
+        <div class="scene" data-scene="home" data-app="Browser">
+          <div class="win win-light win-home">
+            <div class="win-bar"><span class="wb-lights"><i></i><i></i><i></i></span><span class="win-title">Home Assistant</span><span class="wb-btns"><i class="b-min"></i><i class="b-max"></i><i class="b-close"></i></span></div>
+            <div class="home-grid">
+              <div class="tile" data-tile="kitchen"><span class="tile-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/></svg></span><span class="tile-n">Kitchen lights</span><span class="tile-s">Off</span></div>
+              <div class="tile on"><span class="tile-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/></svg></span><span class="tile-n">Living room</span><span class="tile-s">On · 40%</span></div>
+              <div class="tile"><span class="tile-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V4a2 2 0 1 0-4 0v10.8a4 4 0 1 0 4 0Z"/></svg></span><span class="tile-n">Thermostat</span><span class="tile-s tnum">21 °C</span></div>
+              <div class="tile"><span class="tile-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="14" r="3"/><path d="M12 7h.01"/></svg></span><span class="tile-n">Kitchen display</span><span class="tile-s" data-tile-speaker>Idle</span></div>
             </div>
           </div>
         </div>
+
+        <div class="captions"><p class="cap"><span class="who"></span><span class="said"></span></p></div>
+        <div class="ov-holder"><canvas class="ov-canvas" width="640" height="100"></canvas></div>
+        <div class="keycast"><span class="key">F7</span></div>
       </div>
     </div>
-  </section>
 
-  <section class="compat-section" id="compat">
-    <div class="wrap">
-      <div class="section-h">
-        <div>
-          <div class="num">№04 · Compatibility</div>
-          <h2>Runs on <em>your machine</em>.</h2>
-        </div>
-        <p class="desc">Linux first, daily-driven. macOS and Windows are new ports, labelled experimental until they've earned it. If your distro boots, Fono should run.</p>
-      </div>
-
-      <dl class="compat-list">
-        <dt>Systems</dt>
-        <dd><span class="y">Linux · X11 &amp; Wayland</span><span class="y">macOS · Apple Silicon</span><span class="y">Windows</span></dd>
-        <dt>Audio backend</dt>
-        <dd><span class="y">PipeWire</span><span class="y">PulseAudio</span><span class="y">ALSA</span></dd>
-        <dt>Speech-to-text</dt>
-        <dd><span class="y">whisper.cpp (local)</span><span class="y">Groq</span><span class="y">OpenAI</span><span class="y">Gemini</span><span class="y">Deepgram</span><span class="y">Cartesia</span><span class="y">AssemblyAI</span><span class="y">Speechmatics</span><span class="y">ElevenLabs</span></dd>
-        <dt>LLM</dt>
-        <dd><span class="y">llama.cpp (built in)</span><span class="y">Ollama</span><span class="y">Groq</span><span class="y">OpenAI</span><span class="y">Anthropic</span><span class="y">Cerebras</span><span class="y">Gemini</span><span class="y">OpenRouter</span></dd>
-        <dt>Text-to-speech</dt>
-        <dd><span class="y">Kokoro (local)</span><span class="y">Piper (local)</span><span class="y">Supertonic (local)</span><span class="y">OpenAI</span><span class="y">Groq</span><span class="y">Gemini</span><span class="y">Cartesia</span><span class="y">Deepgram</span><span class="y">ElevenLabs</span><span class="y">OpenRouter</span></dd>
-        <dt>It serves</dt>
-        <dd><span class="y">Wyoming (Home Assistant)</span><span class="y">OpenAI-compatible API</span><span class="y">Ollama-compatible API</span></dd>
-        <dt>Tested distros</dt>
-        <dd><span class="y">Debian / Ubuntu</span><span class="y">Slackware / NimbleX</span><span class="y">any glibc Linux (bare binary)</span></dd>
-      </dl>
+    <div class="stage-tabs" role="tablist" aria-label="Choose a demo">
+      <button role="tab" type="button" data-go="dictate" aria-selected="true"><span class="tab-t">Dictate</span><span class="tab-k">F7</span><i class="tab-bar"></i></button>
+      <button role="tab" type="button" data-go="ask" aria-selected="false"><span class="tab-t">Ask</span><span class="tab-k">F8</span><i class="tab-bar"></i></button>
+      <button role="tab" type="button" data-go="agents" aria-selected="false"><span class="tab-t">Coding agents</span><i class="tab-bar"></i></button>
+      <button role="tab" type="button" data-go="home" aria-selected="false"><span class="tab-t">Home</span><i class="tab-bar"></i></button>
     </div>
-  </section>
+    <p class="stage-desc" id="stage-desc">Press F7 and talk. Fono cleans up what you said and types it where your cursor is.</p>
+  </div>
 
-  <section class="faq" id="faq" aria-labelledby="faq-h">
-    <div class="narrow">
-      <div class="section-h">
-        <div>
-          <div class="num">№05 · Questions</div>
-          <h2 id="faq-h">Things <em>people ask</em>.</h2>
-        </div>
-        <p class="desc">Short, honest answers. If yours isn’t here, open an issue on GitHub.</p>
-      </div>
-      <div class="faq-list">
-        <details class="faq-item">
-          <summary>Does Fono work offline?</summary>
-          <p>Yes. The default configuration runs whisper.cpp on your machine. Audio never leaves the box unless you explicitly opt into a cloud provider.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Can Fono answer questions, or is it dictation-only?</summary>
-          <p>Both. <code>F7</code> is dictation — your words land in the focused window. <code>F8</code> is the voice assistant — Fono transcribes your question, runs it through its built-in local LLM (llama.cpp compiled in, no extra installs) or a cloud LLM, and speaks the reply through Kokoro, Piper, or Supertonic on-device — or a cloud voice. Same daemon, same hotkey muscle memory, different brain.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Does Fono work on Wayland?</summary>
-          <p>Yes. Both X11 and Wayland are supported as first-class targets. Paste injection is universal on X11; on Wayland Fono uses the standard portals.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Which Linux distributions are supported?</summary>
-          <p>Any glibc Linux. Native packages exist for Debian/Ubuntu, Slackware/NimbleX, and Arch/Manjaro. Everything else uses the bare static binary from GitHub Releases.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Is there telemetry or analytics?</summary>
-          <p>No. None. The daemon makes no analytics calls. The only outbound traffic is to the cloud STT, LLM, or TTS provider that you explicitly configured.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Can it start hands-free, without a hotkey?</summary>
-          <p>Yes. Fono can idle and listen for a spoken wake phrase; detection runs locally and is off until you enable it. There's also a realtime mode for back-and-forth conversation — just keep talking.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Can Fono tell who is speaking?</summary>
-          <p>Yes. Enrol a voice once and Fono recognises it on-device, tagging each history entry with the speaker's name. The voiceprint never leaves your machine — only the recognised name is saved.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Can I drive coding agents by voice?</summary>
-          <p>Yes — early preview. Fono exposes an MCP voice loop: Claude Code, Cursor, Forge, and other MCP-capable agents can take your spoken instructions and talk back when they need input or finish a task.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Can other apps and machines use Fono?</summary>
-          <p>Yes. Fono serves the Wyoming protocol (Home Assistant discovers it over mDNS as a speech-to-text, text-to-speech, and wake-word provider) and an OpenAI and Ollama-compatible API on port 11434 for editors, Open WebUI, and anything that speaks those APIs. Inbound API keys gate LAN access.</p>
-        </details>
-        <details class="faq-item">
-          <summary>How fast is local, really?</summary>
-          <p>On a laptop CPU the local assistant's first spoken word lands in about a third of a second, and the engine runs 2–4× ahead of Ollama on identical weights. The model picker is backed by <a href="/calibration">900+ benchmark runs</a>, not guesses.</p>
-        </details>
-        <details class="faq-item">
-          <summary>How do I switch from local Whisper to a cloud provider?</summary>
-          <p>Run <code>fono use cloud groq</code> — one key covers STT, polish, assistant, and TTS — or swap a single stage with <code>fono use stt deepgram</code>. Add your API key with <code>fono keys add PROVIDER_API_KEY</code>. No restart needed; <code>fono use local</code> brings everything back home.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Are macOS and Windows supported?</summary>
-          <p>Yes, as experimental ports. Each release ships a Metal-accelerated Apple Silicon binary and a Windows <code>.exe</code> that uses the GPU when a driver is present. Linux remains the daily-driven primary; issue reports on the new ports are genuinely useful.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Can I self-host Fono on my LAN?</summary>
-          <p>Yes. Run Fono in server mode on the fastest machine on your network. Other clients, including Home Assistant, discover the server automatically over mDNS.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Does Fono use the GPU?</summary>
-          <p>Yes. The GPU build uses Vulkan and works on nearly all NVIDIA, AMD, and Intel GPUs from the last few years — the installer picks it automatically when it detects one. With a mid-range card, larger Whisper models transcribe your speech almost instantly.</p>
-        </details>
-        <details class="faq-item">
-          <summary><span>What’s the <span class="phi">φ</span> in the favicon?</span></summary>
-          <p>The Greek letter phi. “Fono” comes from the Greek root <em>φων-</em> meaning <em>voice</em> or <em>sound</em> — the same root in <em>phonetics</em>, <em>phonograph</em>, <em>telephone</em>, and <em>symphony</em>.</p>
-        </details>
-      </div>
+  <div class="wrap">
+    <ul class="highlights">
+      <li>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 11.2-4.5"/><path d="m15.5 18 2 2 4-4.5"/></svg>
+        <h3 class="h4">Knows who's talking</h3>
+        <p>Enrol a voice once and Fono tags who said what. The voiceprint stays on your computer.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><circle cx="12" cy="14.5" r="3.5"/><path d="M12 6.5h.01"/></svg>
+        <h3 class="h4">Answers on any speaker</h3>
+        <p>Replies can play on a Nest Hub, a Cast speaker group, an AV receiver or an ESPHome satellite.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h8M8 3v2M5.5 5c.8 3.4 3 6 6 7.5M10.5 5c-.8 3.5-3.2 6.4-6.5 8"/><path d="m12.5 21 4-9 4 9M14 17.5h5"/></svg>
+        <h3 class="h4">Your languages</h3>
+        <p>Dictate and ask in the languages you speak. Answers come back in the language you used.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+        <h3 class="h4">On your computer</h3>
+        <p>Speech, the language model and the voices run locally. Cloud providers are optional, part by part.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ dictate ============ -->
+<section class="section feature" id="dictate">
+  <div class="wrap">
+    <div class="feature-head">
+      <h2 class="h2">Dictate into any app.</h2>
+      <p class="lead">Press <kbd class="kbd">F7</kbd> and talk. Your words appear at the cursor of whatever you're using: a browser, an editor, a terminal, a chat. <strong>Filler words, stutters and missing punctuation are fixed on the way in.</strong></p>
     </div>
-  </section>
 
-  <section class="final">
-    <div class="narrow">
-      <h2>Stop typing.<br/><em>Start saying.</em></h2>
-      <p>Fono is free, open source, and waiting for you to press the hotkey.</p>
-      <div class="hero-cta-row">
-        <div class="install-pill">
-          <span class="prompt">$</span>
-          <span>curl -fsSL https://fono.page/install | sh</span>
-          <button data-copy="curl -fsSL https://fono.page/install | sh">copy</button>
+    <figure class="adapt" aria-labelledby="adapt-cap">
+      <div class="adapt-col">
+        <div class="adapt-win adapt-term">
+          <div class="adapt-bar">Terminal</div>
+          <div class="adapt-said">“git commit dash m fix audio capture on pipewire”</div>
+          <div class="adapt-out mono"><span class="faint">$</span> git commit -m "Fix audio capture on PipeWire"</div>
         </div>
-        <a href="https://github.com/bogdanr/fono" class="btn-star-hero" aria-label="Star on GitHub">
-          <svg class="star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>
-          Star on GitHub
+      </div>
+      <div class="adapt-col">
+        <div class="adapt-win adapt-chat">
+          <div class="adapt-bar">Chat</div>
+          <div class="adapt-said">“um hey are you uh free on friday around seven”</div>
+          <div class="adapt-out">Hey, are you free on Friday around 7?</div>
+        </div>
+      </div>
+      <figcaption id="adapt-cap">The same key in two apps. Fono reads which window has focus and adjusts how it writes.</figcaption>
+    </figure>
+
+    <ul class="points">
+      <li><h3 class="h4">Tap or hold</h3><p>Tap <kbd class="kbd">F7</kbd> to start and again to stop, or hold it and let go when you're done.</p></li>
+      <li><h3 class="h4">See it as you speak</h3><p>Live mode shows the words while you're still talking.</p></li>
+      <li><h3 class="h4">Your languages</h3><p>Tell Fono which languages you speak. It works out which one you're using, accents included.</p></li>
+      <li><h3 class="h4">Nothing lost</h3><p>If typing fails, your words go to the clipboard. Password managers are never saved to history.</p></li>
+    </ul>
+    <p class="more-link"><a class="link-arrow" href="/linux-voice-dictation/">Voice dictation on Linux, in detail</a></p>
+  </div>
+</section>
+
+<!-- ============ ask ============ -->
+<section class="section feature" id="ask">
+  <div class="wrap split">
+    <div class="split-text">
+      <h2 class="h2">Ask, and hear the answer.</h2>
+      <p class="lead">Press <kbd class="kbd">F8</kbd> and ask. The reply is spoken sentence by sentence, so it starts talking before it has finished thinking, and <strong>follow-up questions keep the context</strong>.</p>
+      <ul class="points points-stack">
+        <li><h3 class="h4">No hands</h3><p>Say “Hey Fono” instead of pressing a key. The wake word is detected on your computer and is off until you turn it on.</p></li>
+        <li><h3 class="h4">A real conversation</h3><p>Conversation mode, on Gemini Live, keeps listening between turns, so you just keep talking.</p></li>
+        <li><h3 class="h4">It can see what you mean</h3><p>With a model that reads images, ask about something on screen and it looks at the window, or at the area you select.</p></li>
+        <li><h3 class="h4">It knows who's talking</h3><p>Enrol your voice once and every entry in your history shows who said it. Your voiceprint stays on your computer.</p></li>
+      </ul>
+      <p class="more-link"><a class="link-arrow" href="/offline-voice-assistant/">The assistant on your own computer</a></p>
+    </div>
+    <figure class="split-fig">
+      <div class="history panel" role="img" aria-label="Fono's history page with a conversation between Alex and the assistant">
+        <div class="hist-head"><span class="h4">History</span><span class="hist-filter">Today</span></div>
+        <div class="hist-item">
+          <div class="hist-meta"><span class="who">Alex</span><span class="kind">Assistant</span><span class="t tnum">14:06</span></div>
+          <p class="q">How do I say “see you tomorrow” in Romanian?</p>
+          <p class="a">“Ne vedem mâine.” You'd say it like neh VEH-dem MUH-ee-neh.</p>
+        </div>
+        <div class="hist-item">
+          <div class="hist-meta"><span class="who">Alex</span><span class="kind">Assistant</span><span class="t tnum">14:06</span></div>
+          <p class="q">And “thank you for dinner”?</p>
+          <p class="a">“Mulțumesc pentru cină.”</p>
+        </div>
+        <div class="hist-item">
+          <div class="hist-meta"><span class="who">Maria</span><span class="kind">Dictation</span><span class="t tnum">13:51</span></div>
+          <p class="q">Hi Ana, are you free for ramen on Friday around 7? The place near the park.</p>
+        </div>
+      </div>
+      <figcaption>Every question, answer and dictation is saved on your computer, with the speaker it recognised.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============ agents ============ -->
+<section class="section feature" id="agents">
+  <div class="wrap split split-rev">
+    <figure class="split-fig agents-fig">
+      <div class="term-card">
+        <div class="win-bar"><span class="win-title">~/fono — agent</span></div>
+        <div class="term">
+          <p class="t-user"><span class="t-p">›</span> Update the changelog for the release.</p>
+          <p class="t-line"><span class="t-dot"></span>Editing <span class="t-path">CHANGELOG.md</span> <span class="t-add">+18</span></p>
+          <p class="t-speak"><span class="t-spk">Speaking</span>Changelog updated. Should I tag 0.22.1 as well?</p>
+          <p class="t-listen"><span class="t-lis">Listening</span>Not yet. Run the size check first.</p>
+          <p class="t-line"><span class="t-dot"></span>Running <span class="t-path">./tests/check.sh --size-budget</span></p>
+        </div>
+      </div>
+      <div class="menu-card" role="img" aria-label="Fono's tray menu with a voice setting per coding agent">
+        <div class="menu-h">Coding agents</div>
+        <div class="menu-row"><span>Claude Code</span><span class="menu-v">Conversation</span></div>
+        <div class="menu-row"><span>Codex</span><span class="menu-v">Speak only</span></div>
+        <div class="menu-row"><span>OpenCode</span><span class="menu-v">Speak only</span></div>
+        <div class="menu-row"><span>Cursor</span><span class="menu-v muted">Muted</span></div>
+      </div>
+    </figure>
+    <div class="split-text">
+      <h2 class="h2">Talk with your coding agents.</h2>
+      <p class="lead">Your agent tells you out loud when it's done or stuck, and asks its questions by voice. <strong>You answer without going back to the keyboard.</strong></p>
+      <ul class="points points-stack">
+        <li><h3 class="h4">Connects itself</h3><p>Fono adds its voice tools to Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Goose, Forge and Crush when it starts. Nothing to paste into each project.</p></li>
+        <li><h3 class="h4">You set how much they talk</h3><p>Per agent, from the tray: Conversation, Speak only, or Muted. A change reaches running sessions on their next turn.</p></li>
+        <li><h3 class="h4">One at a time</h3><p>Agents take turns, so two of them never talk over each other or over your answer.</p></li>
+        <li><h3 class="h4">Give them jobs by voice</h3><p>Press <kbd class="kbd">F8</kbd> and say “Ask OpenCode why the build fails.” The agent works in the background, and Fono tells you what it found.</p></li>
+      </ul>
+      <p class="more-link"><a class="link-arrow" href="/voice-coding-agents/">Voice for coding agents, in detail</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ home ============ -->
+<section class="section feature" id="home">
+  <div class="wrap">
+    <div class="feature-head">
+      <h2 class="h2">A voice for your whole home.</h2>
+      <p class="lead">Install Fono as a Home Assistant app and it becomes your speech-to-text, your voices, your wake word and <strong>an assistant that controls the devices you choose</strong>. Everything stays on your network.</p>
+      <div class="ha-cta">
+        <a class="btn btn-secondary" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>
+          Add to Home Assistant
         </a>
+        <a class="link-arrow" href="/home-assistant/">How it works with Home Assistant</a>
       </div>
     </div>
-  </section>
 
-  <footer>
-    <div class="wrap row">
-      <div class="sig">Fono · an open-source affair</div>
-      <div class="links">
-        <a href="https://github.com/bogdanr/fono" rel="me noopener">GitHub</a>
-        <a href="https://github.com/bogdanr/fono/tree/main/docs">Docs</a>
-        <a href="https://github.com/bogdanr/fono/issues">Issues</a>
-        <a href="https://github.com/bogdanr/fono/blob/main/LICENSE">GPL-3.0</a>
-        <a href="/setup-demo/">Demo</a>
-        <a href="#install">Install</a>
-        <a href="#faq">FAQ</a>
+    <div class="home-cards">
+      <article class="home-card">
+        <div class="hc-fig">
+          <div class="voice-line"><span class="vl-who">You</span><span class="vl-said">Turn on the kitchen lights.</span></div>
+          <div class="voice-line fono"><span class="vl-who">Fono</span><span class="vl-said">The kitchen lights are on.</span></div>
+          <div class="hc-note">Learned after two uses. Now it runs without waiting for the model.</div>
+        </div>
+        <h3 class="h3">It does what you ask.</h3>
+        <p class="body-2">Fono uses the tools Home Assistant offers for the devices you expose. Commands you repeat get faster: once the same words have worked twice, they run immediately.</p>
+      </article>
+      <article class="home-card">
+        <div class="hc-fig">
+          <div class="speak-on" role="img" aria-label="The Speak on menu listing network speakers">
+            <div class="so-h">Speak on</div>
+            <div class="so-row"><span>This computer</span></div>
+            <div class="so-row sel"><span>Kitchen display</span><span class="so-k">Cast</span></div>
+            <div class="so-row"><span>Whole house</span><span class="so-k">Speaker group</span></div>
+            <div class="so-row"><span>Living room receiver</span><span class="so-k">UPnP</span></div>
+            <div class="so-row"><span>Office satellite</span><span class="so-k">ESPHome</span></div>
+          </div>
+        </div>
+        <h3 class="h3">Hear it in any room.</h3>
+        <p class="body-2">Replies and agent updates can play on a Nest Hub, a Cast speaker group, an AV receiver or an ESPHome voice satellite, at a volume of their own.</p>
+      </article>
+      <article class="home-card">
+        <div class="hc-fig">
+          <div class="serves">
+            <div class="sv-row"><span class="sv-k">Home Assistant</span><span class="sv-v">Speech-to-text, voices, wake word</span></div>
+            <div class="sv-row"><span class="sv-k">Editors, Open WebUI</span><span class="sv-v">OpenAI and Ollama compatible API</span></div>
+            <div class="sv-row"><span class="sv-k">Other computers</span><span class="sv-v">Dictation through this one</span></div>
+          </div>
+        </div>
+        <h3 class="h3">One box serves the house.</h3>
+        <p class="body-2">Run Fono on your fastest machine and everything on the network can use it. Devices find it on their own.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ overlay gallery ============ -->
+<section class="section visuals" id="visuals">
+  <div class="wrap">
+    <div class="feature-head center">
+      <h2 class="h2">See what it hears.</h2>
+      <p class="lead">While you talk, a small panel shows what the microphone picks up, so you always know Fono is listening. <strong>Pick the look you like.</strong></p>
+    </div>
+    <div class="gallery">
+      <div class="gallery-stage">
+        <canvas class="gallery-canvas" id="gallery-canvas" width="640" height="100"></canvas>
+      </div>
+      <div class="gallery-controls">
+        <div class="seg" role="tablist" aria-label="Overlay style" id="gallery-styles"></div>
+        <p class="gallery-blurb" id="gallery-blurb" aria-live="polite"></p>
+        <div class="gallery-actions">
+          <button class="btn btn-secondary btn-sm" type="button" id="gallery-mic">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+            <span>Try it with your voice</span>
+          </button>
+          <span class="small faint" id="gallery-mic-note">Your audio stays in this browser tab.</span>
+        </div>
+        <p class="small faint gallery-more">The Cortex style shows the language model working. <a href="/how-it-thinks.html">See how it thinks</a></p>
       </div>
     </div>
-  </footer>
+  </div>
+</section>
+
+<!-- ============ local or cloud ============ -->
+<section class="section" id="local">
+  <div class="wrap">
+    <div class="feature-head">
+      <h2 class="h2">On your computer by default. Cloud if you want it.</h2>
+      <p class="lead">Speech recognition, a language model and natural voices all ship inside Fono. <strong>Any part can use a cloud provider instead</strong>, independently, and switching takes one command.</p>
+    </div>
+
+    <div class="facts">
+      <div class="fact"><span class="fact-n tnum">&lt;25 MB</span><span class="fact-t">One native program with no browser engine, Python or Node inside, so your memory and processor stay free for your work. About 60 MB with GPU support.</span></div>
+      <div class="fact"><span class="fact-n tnum">⅓ s</span><span class="fact-t">Until the built-in assistant starts its answer, on a laptop processor. <a href="https://bogdan.nimblex.net/programming/2026/06/10/making-local-llm-fast.html">How it's done</a></span></div>
+      <div class="fact"><span class="fact-n tnum">900+</span><span class="fact-t">Benchmark runs behind the speech model setup picks for your hardware. <a href="/calibration/">See the 629 with the current method</a></span></div>
+      <div class="fact"><span class="fact-n">None</span><span class="fact-t">Telemetry, accounts or sign-ups. Audio leaves your computer only for a provider you chose.</span></div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="table stack-table">
+        <thead><tr><th scope="col">Part</th><th scope="col">Built in</th><th scope="col">Cloud providers</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Speech-to-text</th><td><strong>Whisper</strong></td><td>Groq, OpenAI, Gemini, Deepgram, ElevenLabs, Cartesia, AssemblyAI, Speechmatics</td></tr>
+          <tr><th scope="row">Cleanup and assistant</th><td><strong>llama.cpp</strong> with Gemma 4 E2B, or Ollama</td><td>OpenAI, Anthropic, Gemini, Groq, Cerebras, OpenRouter</td></tr>
+          <tr><th scope="row">Voices</th><td><strong>Supertonic</strong>, Kokoro, Piper</td><td>Gemini, OpenAI, ElevenLabs, Cartesia, Deepgram, Groq, OpenRouter</td></tr>
+          <tr><th scope="row">Conversation mode</th><td class="faint">—</td><td>Gemini Live</td></tr>
+          <tr><th scope="row">Wake word, speaker recognition</th><td><strong>Built in</strong></td><td class="faint">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="code-card">
+      <pre><code><span class="c-p">$</span> fono use cloud groq     <span class="c-c"># one key for speech, cleanup, assistant and voice</span>
+<span class="c-p">$</span> fono use stt deepgram   <span class="c-c"># or change one part</span>
+<span class="c-p">$</span> fono use local          <span class="c-c"># everything back on this computer</span></code></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============ settings ============ -->
+<section class="section settings-sec" id="settings">
+  <div class="wrap">
+    <div class="feature-head center">
+      <h2 class="h2">Every setting on one page.</h2>
+      <p class="lead">Settings open in your browser, served by Fono itself. Search for what you need, change it, save. <strong>No restart, no config file to learn.</strong></p>
+    </div>
+    <div class="browser">
+      <div class="browser-bar"><span class="browser-url">localhost:10808</span></div>
+      <iframe class="browser-frame" src="/setup-demo/?embed=1" title="Fono settings page, demo" loading="lazy"></iframe>
+    </div>
+    <p class="center small faint browser-note">This is the real page with sample data. <a href="/setup-demo/">Open it full size</a></p>
+  </div>
+</section>
+
+<!-- ============ compare ============ -->
+<section class="section" id="compare">
+  <div class="wrap">
+    <div class="feature-head">
+      <h2 class="h2">How Fono compares.</h2>
+      <p class="lead">Next to the dictation apps people use most, <strong>Fono is the only one that is free, works offline, answers out loud and gives your coding agents and your home a voice.</strong> It is also the smallest download on Linux.</p>
+    </div>
+    <div class="table-wrap vs-wrap">
+      <table class="table vs" aria-label="Fono compared with Wispr Flow, Superwhisper, OpenWhispr and Handy">
+        <thead><tr><th scope="col"><span class="sr-only">Feature</span></th><th scope="col" class="us">Fono</th><th scope="col">Wispr Flow</th><th scope="col">Superwhisper</th><th scope="col">OpenWhispr</th><th scope="col">Handy</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Free and open source</th><td class="us"><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td></tr>
+          <tr><th scope="row">Works offline</th><td class="us"><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td></tr>
+          <tr><th scope="row">Linux, macOS and Windows</th><td class="us"><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><span class="part">Partly</span></td><td><span class="part">Partly</span></td><td><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><span class="part">Partly</span></td></tr>
+          <tr><th scope="row">Spoken answers</th><td class="us"><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><span class="part">Partly</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td></tr>
+          <tr><th scope="row">Voice for coding agents</th><td class="us"><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><span class="part">Partly</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td></tr>
+          <tr><th scope="row">Home Assistant voice</th><td class="us"><svg class="mk" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Yes</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td><td><span class="no" aria-hidden="true">–</span><span class="sr-only">No</span></td></tr>
+          <tr><th scope="row">Download size</th><td class="us"><span class="size">24 MB</span></td><td><span class="size">318 MB</span></td><td><span class="size">44 MB</span></td><td><span class="size">464 MB</span></td><td><span class="size">33 MB</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="vs-note">Partly means with limits, explained in the full comparison. Fono on macOS needs Apple silicon. Download sizes are for Linux; Wispr Flow has no Linux version, so its macOS download is shown. Checked December 2026 against each project's own site.</p>
+    <p class="more-link"><a class="link-arrow" href="/compare/">See the full comparison</a></p>
+  </div>
+</section>
+
+<!-- ============ what's new ============ -->
+<section class="section news" id="news">
+  <div class="wrap news-row">
+    <div class="news-head">
+      <p class="news-ver tnum" id="news-ver">Version 0.22 · December 6, 2026</p>
+      <h2 class="h3" id="news-title">Fono speaks through your network speakers.</h2>
+    </div>
+    <div class="news-body" id="news-body">
+      <ul class="news-list">
+        <li>Nest Hubs, Cast speaker groups, UPnP receivers and ESPHome satellites, with a volume of their own.</li>
+        <li>If a speaker is busy or off, the speech plays on your computer instead.</li>
+        <li>On a supported ESPHome satellite, Fono also listens for your answer there.</li>
+      </ul>
+      <p class="news-links"><a class="link-arrow" id="news-link" href="https://github.com/bogdanr/fono/releases/latest">Release notes</a><a class="link-arrow" href="https://github.com/bogdanr/fono/blob/main/ROADMAP.md">What's next</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ install ============ -->
+<section class="section install" id="install">
+  <div class="wrap-text">
+    <div class="feature-head center">
+      <h2 class="h2">Install Fono.</h2>
+      <p class="lead">One command. It picks the right build for your machine, including GPU support if you have a graphics card, and <strong>walks you through setup in the same terminal</strong>.</p>
+    </div>
+    <div class="install-cmd">
+      <div class="cmd cmd-lg" role="group" aria-label="Install command">
+        <span class="prompt" aria-hidden="true">$</span>
+        <span class="text">curl -fsSL https://fono.page/install | sh</span>
+        <button class="copy" type="button" data-copy="curl -fsSL https://fono.page/install | sh">Copy</button>
+      </div>
+      <p class="small faint">Linux, macOS on Apple silicon, and Windows from Git Bash. <a href="/install">Read the script</a> before you run it.</p>
+    </div>
+
+    <dl class="ways">
+      <div><dt>Home Assistant</dt><dd>Add the app from <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio">the Fono repository</a>, or run the container below and add it with the Wyoming integration.</dd></div>
+      <div><dt>Docker</dt><dd><code>docker run -d -p 10300:10300 -v fono-data:/data ghcr.io/bogdanr/fono</code></dd></div>
+      <div><dt>Packages</dt><dd><code>.deb</code>, <code>.pkg.tar.zst</code> and Slackware <code>.txz</code> on the <a href="https://github.com/bogdanr/fono/releases/latest">releases page</a>.</dd></div>
+      <div><dt>macOS and Windows</dt><dd>Newer than Linux, so expect rough edges. <a href="https://github.com/bogdanr/fono/issues">Reports</a> help a lot.</dd></div>
+      <div><dt>Updating</dt><dd><code>fono update</code> keeps you on the latest release and switches to the GPU build when your machine can use it.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="section" id="faq">
+  <div class="wrap-text faq-wrap">
+    <h2 class="h2">Questions</h2>
+    <div class="faq">
+      <details>
+        <summary>Does it work without an internet connection?</summary>
+        <div><p>Yes. With the default setup, speech recognition, the assistant and the voice all run on your computer. Fono goes online to download models, to check for updates, and to reach a cloud provider if you choose one.</p></div>
+      </details>
+      <details>
+        <summary>Is my voice sent anywhere?</summary>
+        <div><p>Not with the default setup: audio, text and your voiceprint stay on your computer, and history is stored there too. If you choose a cloud provider for a part, only that part's audio or text goes to that provider. There is no telemetry.</p></div>
+      </details>
+      <details>
+        <summary>What does it cost?</summary>
+        <div><p>Fono is free. If you choose a cloud provider, that provider may bill you; Groq and Gemini both have free tiers, and the first-start screen can connect either from one key.</p></div>
+      </details>
+      <details>
+        <summary>Which desktops does it work on?</summary>
+        <div><p>Linux on X11 and Wayland, including GNOME, KDE Plasma, sway and Hyprland. macOS on Apple silicon and Windows are supported too; they are newer and less tested than Linux.</p></div>
+      </details>
+      <details>
+        <summary>Is there an open-source alternative to Wispr Flow or Superwhisper?</summary>
+        <div><p>Fono is one. It is open source (GPL-3.0), dictates into any app on Linux, macOS and Windows, cleans up the text, and can run fully offline. <a href="/compare/">See how Fono compares</a>.</p></div>
+      </details>
+      <details>
+        <summary>Can I use it with Home Assistant?</summary>
+        <div><p>Yes. Install the Fono app in Home Assistant and it provides speech-to-text, voices, a wake word and a conversation agent that controls the devices you expose. <a href="/home-assistant/">How it works</a>.</p></div>
+      </details>
+      <details>
+        <summary>Can I talk to Claude Code or other coding agents by voice?</summary>
+        <div><p>Yes. Fono adds voice tools to Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Goose, Forge and Crush over MCP. The agent speaks when it's done or needs you, and you answer by voice. It works the other way too: say “Ask OpenCode why the build fails”, and Fono hands the job to the agent over ACP and tells you what it found. <a href="/voice-coding-agents/">How it works</a>.</p></div>
+      </details>
+      <details>
+        <summary>Which languages does it understand?</summary>
+        <div><p>Whisper recognises dozens of languages, and Fono detects which of your languages you're speaking. The built-in voice speaks many languages, and cloud voices such as Gemini cover more than 130.</p></div>
+      </details>
+      <details>
+        <summary>Does it use my graphics card?</summary>
+        <div><p>Yes, if you have one. The GPU build uses Vulkan, which covers most NVIDIA, AMD and Intel graphics from the last several years, and Metal on Macs. The installer picks it for you.</p></div>
+      </details>
+      <details>
+        <summary>Can other devices use it?</summary>
+        <div><p>Yes. Fono speaks the Wyoming protocol, so Home Assistant can use it for speech-to-text, voices and the wake word, and it offers an OpenAI- and Ollama-compatible API for editors and tools like Open WebUI. Access from other machines is protected by keys you create.</p></div>
+      </details>
+      <details>
+        <summary>Where does the name come from?</summary>
+        <div><p>From the Greek root <i lang="grc">φων-</i>, for voice or sound, as in phonetics and telephone. The φ is in the logo.</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ============ star ask ============ -->
+<section class="section closing">
+  <div class="wrap-text center">
+    <h2 class="h1">Made in the open.</h2>
+    <p class="lead">The code, the roadmap and the reasons behind each decision are all on GitHub. <strong>If Fono is useful to you, a star helps other people find it.</strong></p>
+    <div class="hero-cta">
+      <a class="btn btn-primary" href="https://github.com/bogdanr/fono">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"/></svg>
+        Star on GitHub<span class="count" data-stars></span>
+      </a>
+      <a class="btn btn-secondary" href="#install">Install</a>
+    </div>
+  </div>
+</section>
+
 </main>
 
-<script src="shared/typed-terminal.js" defer></script>
-<script defer>
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="grid">
+      <div class="about">
+        <a class="logo" href="/" aria-label="Fono home">
+          <svg viewBox="0 -106 548 126" aria-hidden="true"><rect x="0" y="-99.6" width="113" height="113" rx="24.9" fill="#d9342f"/><circle cx="56.5" cy="-40.8" r="26.6" fill="none" stroke="#fff" stroke-width="9.6"/><rect x="51.4" y="-82.1" width="10.2" height="78" rx="5.1" fill="#fff"/><path d="M202.8 13.2h-33.6V-99.6h33.6v13.8h-18.6v85.2h18.6zM545.6 13.2H512V-.6h18.6v-85.2H512v-13.8h33.6z" fill="#d9342f"/><path fill="currentColor" d="M259.60 0L244.60 0L244.60-43.44L226.48-43.44L226.48-57L244.60-57L244.60-68.64Q244.60-77.28 250.36-82.44Q256.12-87.60 265.60-87.60L284.92-87.60L284.92-74.40L265.96-74.40Q263.08-74.40 261.34-72.78Q259.60-71.16 259.60-68.40L259.60-57L284.92-57L284.92-43.44L259.60-43.44L259.60 0Z M323.80 1.08Q311.08 1.08 303.64-6.06Q296.20-13.20 296.20-25.32L296.20-40.68Q296.20-52.92 303.64-60Q311.08-67.08 323.80-67.08Q336.52-67.08 343.96-60Q351.40-52.92 351.40-40.68L351.40-25.32Q351.40-13.20 343.96-6.06Q336.52 1.08 323.80 1.08ZM323.80-12Q329.80-12 333.10-15.30Q336.40-18.60 336.40-24.84L336.40-41.16Q336.40-47.40 333.10-50.70Q329.80-54 323.80-54Q317.80-54 314.50-50.70Q311.20-47.40 311.20-41.16L311.20-24.84Q311.20-18.60 314.50-15.30Q317.80-12 323.80-12Z M379.24 0L364.24 0L364.24-66L378.88-66L378.88-53.64Q380.08-59.88 384.76-63.54Q389.44-67.20 396.64-67.20Q406.36-67.20 412.18-60.72Q418-54.24 418-43.32L418 0L403 0L403-41.52Q403-47.64 399.82-50.94Q396.64-54.24 391.24-54.24Q385.60-54.24 382.42-50.88Q379.24-47.52 379.24-41.28L379.24 0Z M458.20 1.08Q445.48 1.08 438.04-6.06Q430.60-13.20 430.60-25.32L430.60-40.68Q430.60-52.92 438.04-60Q445.48-67.08 458.20-67.08Q470.92-67.08 478.36-60Q485.80-52.92 485.80-40.68L485.80-25.32Q485.80-13.20 478.36-6.06Q470.92 1.08 458.20 1.08ZM458.20-12Q464.20-12 467.50-15.30Q470.80-18.60 470.80-24.84L470.80-41.16Q470.80-47.40 467.50-50.70Q464.20-54 458.20-54Q452.20-54 448.90-50.70Q445.60-47.40 445.60-41.16L445.60-24.84Q445.60-18.60 448.90-15.30Q452.20-12 458.20-12Z"/></svg>
+        </a>
+        <p>Voice for your computer: dictation, an assistant, coding agents and your home. Free and open source.</p>
+      </div>
+      <div>
+        <h4>Use cases</h4>
+        <ul>
+          <li><a href="/linux-voice-dictation/">Dictation on Linux</a></li>
+          <li><a href="/home-assistant/">Home Assistant voice</a></li>
+          <li><a href="/voice-coding-agents/">Coding agents by voice</a></li>
+          <li><a href="/offline-voice-assistant/">Offline voice assistant</a></li>
+          <li><a href="/compare/">Fono compared</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Product</h4>
+        <ul>
+          <li><a href="#install">Install</a></li>
+          <li><a href="/setup-demo/">Settings demo</a></li>
+          <li><a href="/how-it-thinks.html">How it thinks</a></li>
+          <li><a href="/calibration/">Model benchmarks</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Project</h4>
+        <ul>
+          <li><a href="https://github.com/bogdanr/fono">Source code</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/ROADMAP.md">Roadmap</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/CHANGELOG.md">Changelog</a></li>
+          <li><a href="https://github.com/bogdanr/fono/issues">Report an issue</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Docs</h4>
+        <ul>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/quickstart.md">Quickstart</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/home-assistant.md">Home Assistant</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/coding-agents.md">Coding agents</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/privacy.md">Privacy</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="legal">
+      <span>GPL-3.0. No telemetry, no account.</span>
+    </div>
+  </div>
+</footer>
 
-  const wv = document.getElementById('wave');
-  const heights = [22, 38, 65, 48, 80, 92, 55, 70, 88, 45, 60, 95, 72, 50, 38, 68, 84, 58, 42, 76, 90, 48, 62, 35, 80, 92, 65, 48, 70, 55, 82, 38, 60, 88, 50, 72, 95, 58, 42, 65];
-  heights.forEach((h, i) => {
-    const s = document.createElement('span');
-    s.style.setProperty('--h', h + '%');
-    s.style.animationDelay = (i * 0.04) + 's';
-    s.style.animationDuration = (1 + Math.random() * 0.6) + 's';
-    wv.appendChild(s);
-  });
-
-  const swapTargets = document.querySelectorAll('[data-fono-kind-swap]');
-  const demoEl      = document.getElementById('fono-demo');
-  if (demoEl) {
-    demoEl.addEventListener('fono-demo-turn', (e) => {
-      const kind = e.detail && e.detail.kind;
-      if (!kind) return;
-      swapTargets.forEach(el => { el.dataset.kind = kind; });
-    });
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Fono",
+  "url": "https://fono.page/",
+  "description": "Open-source voice app: dictation into any app, a spoken assistant, voice for coding agents, and a Home Assistant voice server. Runs locally; cloud providers optional.",
+  "applicationCategory": "UtilitiesApplication",
+  "applicationSubCategory": "Speech recognition and voice assistant",
+  "operatingSystem": "Linux, macOS, Windows",
+  "softwareVersion": "0.22.0",
+  "dateModified": "2026-12-06",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "downloadUrl": "https://github.com/bogdanr/fono/releases/latest",
+  "installUrl": "https://fono.page/install",
+  "screenshot": "https://fono.page/assets/og.png",
+  "codeRepository": "https://github.com/bogdanr/fono",
+  "sameAs": [
+    "https://github.com/bogdanr/fono"
+  ],
+  "featureList": [
+    "Push-to-talk dictation into any app on X11 and Wayland",
+    "Offline speech recognition with Whisper",
+    "Spoken voice assistant with a local or cloud language model",
+    "Wake word detected on your computer",
+    "Speaker recognition",
+    "Voice tools for coding agents over MCP (Claude Code, Codex, OpenCode, Cursor, Gemini CLI)",
+    "Hands spoken jobs to coding agents over ACP (OpenCode, Goose, Gemini CLI, Claude Code, Codex)",
+    "Assistant uses tools from MCP servers such as Home Assistant",
+    "Home Assistant app: speech-to-text, text-to-speech, wake word and conversation agent",
+    "Replies on Cast, UPnP and ESPHome speakers",
+    "OpenAI- and Ollama-compatible API and Wyoming server"
+  ],
+  "author": {
+    "@type": "Person",
+    "name": "Bogdan Radulescu",
+    "url": "https://github.com/bogdanr"
   }
-
-  const themeBtn = document.getElementById('theme-toggle');
-  const stored = localStorage.getItem('fono-theme');
-  if (stored === 'light' || stored === 'dark') {
-    document.body.setAttribute('data-theme', stored);
-  }
-  themeBtn.addEventListener('click', () => {
-    const cur = document.body.getAttribute('data-theme');
-    const next = cur === 'light' ? 'dark' : 'light';
-    document.body.setAttribute('data-theme', next);
-    try { localStorage.setItem('fono-theme', next); } catch (_) {}
-  });
-
-  document.querySelectorAll('[data-copy]').forEach(b => {
-    b.addEventListener('click', () => {
-      navigator.clipboard.writeText(b.dataset.copy).catch(() => {});
-      b.textContent = '✓ copied';
-      b.classList.add('copied');
-      setTimeout(() => { b.textContent = 'copy'; b.classList.remove('copied'); }, 1300);
-    });
-  });
-
-  const ebDate = document.getElementById('eb-date');
-  if (ebDate) {
-    ebDate.textContent = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  }
-
-  (function () {
-    const KEY = 'fono-latest-tag';
-    const TTL = 86_400_000; 
-    const apply = (tag) => {
-      if (!tag) return;
-      const ebTag = document.getElementById('eb-tag');
-      if (ebTag) ebTag.textContent = `Issue ${tag}`;
-      const ver = tag.replace(/^v/, '');
-      document.querySelectorAll('.pkg-ver').forEach(el => { el.textContent = ver; });
-    };
-    try {
-      const cached = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (cached && Date.now() - cached.t < TTL) { apply(cached.v); return; }
-    } catch (_) {}
-    const fire = () => {
-      fetch('https://api.github.com/repos/bogdanr/fono/releases/latest')
-        .then(r => r.ok ? r.json() : null)
-        .then(d => {
-          if (!d || !d.tag_name) return;
-          apply(d.tag_name);
-          try { localStorage.setItem(KEY, JSON.stringify({ v: d.tag_name, t: Date.now() })); } catch (_) {}
-        })
-        .catch(() => {});
-    };
-    const schedule = () => {
-      if ('requestIdleCallback' in window) requestIdleCallback(fire, { timeout: 3000 });
-      else setTimeout(fire, 0);
-    };
-    if (document.readyState === 'complete') schedule();
-    else window.addEventListener('load', schedule, { once: true });
-  })();
-
-  document.addEventListener('DOMContentLoaded', () => {
-    window.typeSequence(document.getElementById('typed'), [
-      { type: 'pause', delay: 600 },
-      { type: 'line', text: '"Hey, anyone up for ramen Friday? That place near the park, 7-ish? Don\'t bring Sam."' },
-      { type: 'pause', delay: 1500 },
-      { type: 'clear', delay: 200 },
-      { type: 'line', text: '"Refactor the audio capture loop to use a ring buffer instead of a Vec, and keep the existing API surface intact."' },
-      { type: 'pause', delay: 1500 },
-      { type: 'clear', delay: 200 },
-    ], { charDelay: 32, wordPause: 80, linePause: 700 });
-  });
+}
 </script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "SoftwareApplication",
-      "@id": "https://fono.page/#software",
-      "name": "Fono",
-      "alternateName": "fono",
-      "description": "Fono is an open-source, complete voice-AI stack — speech-to-text, natural voices, a local LLM, wake word, and speaker ID — in one small binary. Press a key and speak: it types into any app, answers out loud, or drives your coding agent. Local by default; cloud per stage when you choose. Serves Wyoming and OpenAI/Ollama-compatible APIs.",
-      "url": "https://fono.page/",
-      "applicationCategory": ["UtilitiesApplication", "DeveloperApplication", "CommunicationApplication"],
-      "applicationSubCategory": ["Voice Dictation", "Voice Assistant", "Speech Recognition", "Text to Speech"],
-      "operatingSystem": "Linux (X11, Wayland), macOS, Windows",
-      "downloadUrl": "https://github.com/bogdanr/fono/releases/latest",
-      "installUrl": "https://fono.page/install",
-      "softwareVersion": "0.17.0",
-      "releaseNotes": "https://github.com/bogdanr/fono/releases",
-      "license": "https://www.gnu.org/licenses/gpl-3.0.en.html",
-      "isAccessibleForFree": true,
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      },
-      "programmingLanguage": "Rust",
-      "keywords": "voice dictation, speech to text, text to speech, voice assistant, wake word, speaker recognition, Linux, macOS, Windows, Whisper, Wayland, X11, local-first, open source, home assistant, ollama api",
-      "featureList": [
-        "Local Whisper transcription (whisper.cpp)",
-        "Built-in local LLM (llama.cpp), no extra installs",
-        "On-device text-to-speech via Kokoro, Piper, or Supertonic",
-        "Voice assistant mode with local or cloud LLM",
-        "Wake word for hands-free start",
-        "On-device speaker recognition",
-        "Drive coding agents by voice over MCP",
-        "Cloud providers per stage: Groq, OpenAI, Gemini, Anthropic, Cerebras, Deepgram, ElevenLabs, Cartesia, AssemblyAI, Speechmatics, OpenRouter",
-        "GPU acceleration via Vulkan (NVIDIA, AMD, Intel)",
-        "Serves Wyoming and OpenAI/Ollama-compatible APIs",
-        "LAN server mode with mDNS discovery",
-        "Home Assistant integration",
-        "Settings in your browser",
-        "Runs on Linux, macOS, and Windows",
-        "Zero telemetry"
-      ],
-      "author": { "@id": "https://fono.page/#author" },
-      "publisher": { "@id": "https://fono.page/#author" },
-      "sameAs": [
-        "https://github.com/bogdanr/fono"
-      ],
-      "codeRepository": "https://github.com/bogdanr/fono"
-    },
-    {
-      "@type": "Person",
-      "@id": "https://fono.page/#author",
-      "name": "Bogdan Radulescu",
-      "url": "https://github.com/bogdanr",
-      "sameAs": ["https://github.com/bogdanr"]
-    },
-    {
-      "@type": "WebSite",
-      "@id": "https://fono.page/#website",
-      "url": "https://fono.page/",
-      "name": "Fono",
-      "description": "Talk to your computer. An open-source, complete voice-AI stack in one small binary.",
-      "publisher": { "@id": "https://fono.page/#author" },
-      "inLanguage": "en"
-    },
-    {
-      "@type": "WebPage",
-      "@id": "https://fono.page/#webpage",
-      "url": "https://fono.page/",
-      "name": "Fono — Talk to your computer",
-      "isPartOf": { "@id": "https://fono.page/#website" },
-      "about": { "@id": "https://fono.page/#software" },
-      "primaryImageOfPage": "https://fono.page/assets/og.png",
-      "inLanguage": "en"
-    }
-  ]
+  "@type": "WebSite",
+  "name": "Fono",
+  "url": "https://fono.page/",
+  "description": "The website of Fono, an open-source voice app."
 }
 </script>
-
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -1187,122 +713,90 @@
   "mainEntity": [
     {
       "@type": "Question",
-      "name": "Does Fono work offline?",
+      "name": "Does it work without an internet connection?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. The default configuration runs whisper.cpp on your machine. Audio never leaves the box unless you explicitly opt into a cloud provider."
+        "text": "Yes. With the default setup, speech recognition, the assistant and the voice all run on your computer. Fono goes online to download models, to check for updates, and to reach a cloud provider if you choose one."
       }
     },
     {
       "@type": "Question",
-      "name": "Can Fono answer questions, or is it dictation-only?",
+      "name": "Is my voice sent anywhere?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Both. F7 is dictation — your words land in the focused window. F8 is the voice assistant — Fono transcribes your question, runs it through its built-in local LLM (llama.cpp compiled in, no extra installs) or a cloud LLM, and speaks the reply through Kokoro, Piper, or Supertonic on-device, or a cloud voice. Same daemon, same hotkey muscle memory, different brain."
+        "text": "Not with the default setup: audio, text and your voiceprint stay on your computer, and history is stored there too. If you choose a cloud provider for a part, only that part's audio or text goes to that provider. There is no telemetry."
       }
     },
     {
       "@type": "Question",
-      "name": "Does Fono work on Wayland?",
+      "name": "What does it cost?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Both X11 and Wayland are supported as first-class targets. Paste injection is universal on X11; on Wayland Fono uses the standard portals."
+        "text": "Fono is free. If you choose a cloud provider, that provider may bill you; Groq and Gemini both have free tiers, and the first-start screen can connect either from one key."
       }
     },
     {
       "@type": "Question",
-      "name": "Which Linux distributions are supported?",
+      "name": "Which desktops does it work on?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Any glibc Linux. Native packages exist for Debian/Ubuntu, Slackware/NimbleX, and Arch/Manjaro. Everything else uses the bare static binary from GitHub Releases."
+        "text": "Linux on X11 and Wayland, including GNOME, KDE Plasma, sway and Hyprland. macOS on Apple silicon and Windows are supported too; they are newer and less tested than Linux."
       }
     },
     {
       "@type": "Question",
-      "name": "Is there telemetry or analytics?",
+      "name": "Is there an open-source alternative to Wispr Flow or Superwhisper?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. None. The daemon makes no analytics calls. The only outbound traffic is to the cloud STT, LLM, or TTS provider that you explicitly configured."
+        "text": "Fono is one. It is open source (GPL-3.0), dictates into any app on Linux, macOS and Windows, cleans up the text, and can run fully offline. See how Fono compares."
       }
     },
     {
       "@type": "Question",
-      "name": "Can it start hands-free, without a hotkey?",
+      "name": "Can I use it with Home Assistant?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Fono can idle and listen for a spoken wake phrase; detection runs locally and is off until you enable it. There's also a realtime mode for back-and-forth conversation — just keep talking."
+        "text": "Yes. Install the Fono app in Home Assistant and it provides speech-to-text, voices, a wake word and a conversation agent that controls the devices you expose. How it works."
       }
     },
     {
       "@type": "Question",
-      "name": "Can Fono tell who is speaking?",
+      "name": "Can I talk to Claude Code or other coding agents by voice?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Enrol a voice once and Fono recognises it on-device, tagging each history entry with the speaker's name. The voiceprint never leaves your machine — only the recognised name is saved."
+        "text": "Yes. Fono adds voice tools to Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Goose, Forge and Crush over MCP. The agent speaks when it's done or needs you, and you answer by voice. It works the other way too: say “Ask OpenCode why the build fails”, and Fono hands the job to the agent over ACP and tells you what it found. How it works."
       }
     },
     {
       "@type": "Question",
-      "name": "Can I drive coding agents by voice?",
+      "name": "Which languages does it understand?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes — early preview. Fono exposes an MCP voice loop: Claude Code, Cursor, Forge, and other MCP-capable agents can take your spoken instructions and talk back when they need input or finish a task."
+        "text": "Whisper recognises dozens of languages, and Fono detects which of your languages you're speaking. The built-in voice speaks many languages, and cloud voices such as Gemini cover more than 130."
       }
     },
     {
       "@type": "Question",
-      "name": "Can other apps and machines use Fono?",
+      "name": "Does it use my graphics card?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Fono serves the Wyoming protocol (Home Assistant discovers it over mDNS as a speech-to-text, text-to-speech, and wake-word provider) and an OpenAI- and Ollama-compatible API on port 11434 for editors, Open WebUI, and anything that speaks those APIs. Inbound API keys gate LAN access."
+        "text": "Yes, if you have one. The GPU build uses Vulkan, which covers most NVIDIA, AMD and Intel graphics from the last several years, and Metal on Macs. The installer picks it for you."
       }
     },
     {
       "@type": "Question",
-      "name": "How fast is local, really?",
+      "name": "Can other devices use it?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "On a laptop CPU the local assistant's first spoken word lands in about a third of a second, and the engine runs 2-4x ahead of Ollama on identical weights. The model picker is backed by 900+ benchmark runs, not guesses."
+        "text": "Yes. Fono speaks the Wyoming protocol, so Home Assistant can use it for speech-to-text, voices and the wake word, and it offers an OpenAI- and Ollama-compatible API for editors and tools like Open WebUI. Access from other machines is protected by keys you create."
       }
     },
     {
       "@type": "Question",
-      "name": "How do I switch from local Whisper to a cloud provider?",
+      "name": "Where does the name come from?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Run 'fono use cloud groq' — one key covers STT, polish, assistant, and TTS — or swap a single stage with 'fono use stt deepgram'. Add your API key with 'fono keys add PROVIDER_API_KEY'. No restart needed; 'fono use local' brings everything back home."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Are macOS and Windows supported?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Yes, as experimental ports. Each release ships a Metal-accelerated Apple Silicon binary and a Windows .exe that uses the GPU when a driver is present. Linux remains the daily-driven primary; issue reports on the new ports are genuinely useful."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Can I self-host Fono on my LAN?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Yes. Run Fono in server mode on the fastest machine on your network. Other clients, including Home Assistant, discover the server automatically over mDNS."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Does Fono use the GPU?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Yes. The GPU build uses Vulkan and works on nearly all NVIDIA, AMD, and Intel GPUs from the last few years — the installer picks it automatically when it detects one. With a mid-range card, larger Whisper models transcribe your speech almost instantly."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "What's the φ in the favicon?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "The Greek letter phi (φ). 'Fono' comes from the Greek root φων- meaning voice or sound — the same root in phonetics, phonograph, telephone, and symphony."
+        "text": "From the Greek root φων-, for voice or sound, as in phonetics and telephone. The φ is in the logo."
       }
     }
   ]

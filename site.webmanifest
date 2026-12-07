@@ -1,12 +1,12 @@
 {
   "name": "Fono",
   "short_name": "Fono",
-  "description": "Local-first voice dictation and voice assistant for Linux. Press a hotkey, speak, see your words on screen.",
+  "description": "Talk to your computer. Open-source voice dictation, assistant, coding-agent voice and Home Assistant voice server. Runs on your computer.",
   "start_url": "/",
   "scope": "/",
   "display": "minimal-ui",
-  "background_color": "#0e0d0c",
-  "theme_color": "#0e0d0c",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
   "icons": [
     {
       "src": "/favicon.svg",

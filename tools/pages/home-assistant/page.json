@@ -1,0 +1,22 @@
+{
+  "title": "Local voice assistant for Home Assistant, offline via Wyoming — Fono",
+  "og_title": "A local voice assistant for Home Assistant — Fono",
+  "description": "Fono gives Home Assistant local speech-to-text, voices, a wake word and a conversation agent that controls your devices, over Wyoming. Free and open source.",
+  "path": "/home-assistant/",
+  "breadcrumb": "Voice assistant for Home Assistant",
+  "css": ["/shared/topic.css"],
+  "jsonld": [
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {"@type": "Question", "name": "Can I run a Home Assistant voice assistant locally, without the cloud?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. With the Fono app, speech-to-text, the voice and the wake word run on your Home Assistant machine, and nothing leaves your network. The conversation agent can use a local language model too. Cloud providers are optional."}},
+        {"@type": "Question", "name": "Is Fono an alternative to the Whisper and Piper apps?", "acceptedAnswer": {"@type": "Answer", "text": "It can replace both. Fono uses Whisper for speech-to-text and has its own local voices, and it adds a wake word and a conversation agent in the same app. You can also mix: use Fono for speech-to-text and keep Piper for the voice."}},
+        {"@type": "Question", "name": "Which wake word does Fono use?", "acceptedAnswer": {"@type": "Answer", "text": "Fono detects the wake word on its own machine, so the audio stays there. Fono's own “Hey Fono” model is not published yet. Until it is, Fono offers Home Assistant “Hey Jarvis”, a community openWakeWord model licensed for non-commercial use."}},
+        {"@type": "Question", "name": "Can it turn on my lights and control other devices?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The app sets up Home Assistant's Model Context Protocol Server integration, and the conversation agent can then control the devices you expose to Assist. Commands that have worked twice run straight away the next time."}},
+        {"@type": "Question", "name": "How do I add Fono to Home Assistant Container or Core?", "acceptedAnswer": {"@type": "Answer", "text": "Run the Fono Docker image (ghcr.io/bogdanr/fono) with port 10300 published, then add it in Home Assistant with the Wyoming Protocol integration, using the host's address and port 10300."}},
+        {"@type": "Question", "name": "Does it run on a Raspberry Pi?", "acceptedAnswer": {"@type": "Answer", "text": "The app and the Docker image are built for amd64 and ARM64, and the image runs on ARM64 boards such as the Raspberry Pi 5. How fast local speech-to-text runs depends on the board; any part can use a cloud provider instead."}}
+      ]
+    }
+  ]
+}

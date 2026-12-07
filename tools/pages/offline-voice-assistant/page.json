@@ -1,0 +1,23 @@
+{
+  "title": "Offline voice assistant for Linux with Whisper and llama.cpp — Fono",
+  "og_title": "A voice assistant that runs on your computer — Fono",
+  "description": "A private, open-source voice assistant that runs on your computer: Whisper speech-to-text, a llama.cpp model and local voices. No account, no telemetry.",
+  "path": "/offline-voice-assistant/",
+  "breadcrumb": "Offline voice assistant",
+  "css": ["/shared/topic.css"],
+  "jsonld": [
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {"@type": "Question", "name": "Can I run a voice assistant completely offline on Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. With the default setup, speech-to-text, the language model and the voice all run on your computer, so the assistant works without an internet connection once its models are downloaded."}},
+        {"@type": "Question", "name": "Which local language model does it use?", "acceptedAnswer": {"@type": "Answer", "text": "Gemma 4 E2B, 4-bit, about 3.2 GB, under Apache-2.0, running in llama.cpp inside Fono. You can install smaller Qwen3.5 models, pick a larger model, or point Fono at an Ollama server instead."}},
+        {"@type": "Question", "name": "Do I need a GPU for a local LLM voice assistant?", "acceptedAnswer": {"@type": "Answer", "text": "No. On a laptop processor without a graphics card, the built-in model starts answering in about a third of a second. If you have a graphics card and the model fits in its free memory, Fono runs the model there."}},
+        {"@type": "Question", "name": "Does it work with Ollama?", "acceptedAnswer": {"@type": "Answer", "text": "Both ways. Fono can use an Ollama server for cleanup and the assistant, and it can serve its own model over an Ollama- and OpenAI-compatible API on port 11434 for other apps."}},
+        {"@type": "Question", "name": "Which languages can it understand and speak?", "acceptedAnswer": {"@type": "Answer", "text": "Whisper recognises dozens of languages. The default voice, Supertonic, speaks 31, and Piper adds voices for 38. The wake word phrases are English."}},
+        {"@type": "Question", "name": "Does Fono collect telemetry?", "acceptedAnswer": {"@type": "Answer", "text": "No. Fono makes no analytics calls. It goes online to download models, to check for updates, which you can turn off, and to reach a cloud provider only if you choose one."}},
+        {"@type": "Question", "name": "Can it tell who is speaking?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, if you turn it on. Enrol a voice once and Fono tags each dictation and question with the person it recognises. The voiceprint stays on your computer. It is identification, not a password: a recording of your voice can pass it."}}
+      ]
+    }
+  ]
+}

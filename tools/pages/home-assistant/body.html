@@ -1,0 +1,137 @@
+<main id="main">
+  <nav class="crumbs wrap" aria-label="Breadcrumb"><ol><li><a href="/">Fono</a></li><li aria-current="page">Voice assistant for Home Assistant</li></ol></nav>
+
+  <section class="topic-hero">
+    <div class="wrap">
+      <h1 class="h1">A local voice assistant for Home Assistant.</h1>
+      <p class="lead">The Fono app gives Home Assistant speech-to-text, natural voices, a wake word and a conversation agent that controls the devices you choose. <strong>Out of the box it runs on your own machine, and nothing leaves your network.</strong></p>
+      <div class="topic-cta">
+        <a class="btn btn-primary" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>
+          Add to Home Assistant
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/bogdanr/fono-hassio">App source on GitHub</a>
+      </div>
+      <ul class="topic-facts">
+        <li>Home Assistant OS and Supervised</li>
+        <li>Docker image for Container and Core</li>
+        <li>amd64 and ARM64</li>
+        <li>GPL-3.0, no account</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="how">
+    <div class="wrap">
+      <h2 class="h2" id="how">How to set it up</h2>
+      <ol class="steps">
+        <li><h3 class="h4">Add the repository and install</h3><p>Use the button above, or go to Settings → Apps → App store, open the ⋮ menu, choose Repositories and add <code>https://github.com/bogdanr/fono-hassio</code>. Install Fono and start it.</p></li>
+        <li><h3 class="h4">Add the device it finds</h3><p>Home Assistant finds Fono on its own. Under Settings → Devices &amp; services, click Add on the Fono card.</p></li>
+        <li><h3 class="h4">Pick Fono in a voice assistant</h3><p>In Settings → Voice assistants, open a voice assistant and choose Fono for speech-to-text, text-to-speech, the conversation agent, or all three.</p></li>
+      </ol>
+      <p class="prose" style="margin-top:32px">Home Assistant lists the app as experimental. It turns on automatic updates when it first starts, and a new app version follows each Fono release.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="adds">
+    <div class="wrap">
+      <h2 class="h2" id="adds">What Fono adds to Home Assistant</h2>
+      <p class="sec-lead lead">Fono talks to Home Assistant over the Wyoming protocol, which Home Assistant supports without anything extra to install. <strong>Use all of it, or only the parts you want.</strong></p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Part</th><th scope="col">What Fono does</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Speech-to-text</th><td><strong>Whisper</strong>, on the Home Assistant machine. On first start Fono asks Home Assistant which languages your voice assistants use.</td></tr>
+            <tr><th scope="row">Text-to-speech</th><td><strong>Supertonic</strong>, a local voice that speaks 31 languages. Fono starts speaking while the reply is still being written: on a Home Assistant box, the first audio of an 18-second reply came after 0.7 seconds.</td></tr>
+            <tr><th scope="row">Wake word</th><td>Detected by Fono, so the microphone audio stays on the Fono machine. Fono's own “Hey Fono” model isn't published yet; until it is, the phrase is “Hey Jarvis”, a community openWakeWord model.</td></tr>
+            <tr><th scope="row">Conversation agent</th><td>Answers with Fono's assistant and controls the devices you expose to Assist. Choose its model in the Fono panel: a local model, or a cloud provider.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose" style="margin-top:24px">Fono's settings open in Home Assistant's sidebar. To use a cloud service for faster answers or other voices, paste its API key in the Fono panel; Fono works out which provider it belongs to and sets itself up. Groq and Gemini both have free plans. Port 11434 offers an OpenAI- and Ollama-compatible API, so other apps on your network can use the same models with a key you create in the panel.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="control">
+    <div class="wrap">
+      <h2 class="h2" id="control">Control your home by voice</h2>
+      <p class="sec-lead lead">On first start the app sets up Home Assistant's Model Context Protocol Server integration, so the conversation agent knows your areas and devices. <strong>It can use only the devices you've shared with Assist.</strong></p>
+      <div class="cols">
+        <div><h3 class="h4">Only what you expose</h3><p>Choose the devices under Settings → Voice assistants → Expose. The agent can't see or touch anything else.</p></div>
+        <div><h3 class="h4">Repeated commands get faster</h3><p>Once the same words have worked twice, Fono runs the command directly, in milliseconds instead of seconds. A command with an amount, such as “two degrees warmer”, is never learned, and one bad run sends a phrase back to the model.</p></div>
+        <div><h3 class="h4">It checks before it says done</h3><p>Home Assistant answers the same way even when a command matched nothing, so Fono reads what was actually switched and tells you when a command didn't work.</p></div>
+        <div><h3 class="h4">Simple commands can stay in Home Assistant</h3><p>With Prefer handling commands locally turned on, Home Assistant handles commands like “turn on the kitchen light” itself and passes everything else to Fono.</p></div>
+      </div>
+      <p class="prose" style="margin-top:24px">The names of your areas and devices are never sent with a speech-to-text request. With a local model they stay on your machine; with a cloud model for the agent, they go to that provider with each command.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="speakers">
+    <div class="wrap">
+      <h2 class="h2" id="speakers">Hear Fono on the speakers in your home</h2>
+      <p class="sec-lead lead">When Fono runs on your computer, its assistant replies and coding-agent updates can play on a speaker elsewhere in the house. <strong>Pick one under Speak on, in the tray or on the settings page.</strong></p>
+      <div class="cols">
+        <div><h3 class="h4">Cast devices and speaker groups</h3><p>A Google Nest Hub, Nest speaker, Chromecast, or a speaker group from the Google Home app. On a Hub the first sentence takes about 1.5 to 3 seconds; a follow-up within 30 seconds starts in about 0.2 seconds.</p></div>
+        <div><h3 class="h4">AV receivers and other UPnP devices</h3><p>UPnP (DLNA) renderers appear in the same list. A receiver in standby is woken up first. Fono can't tell that a receiver is playing another input, and will switch it.</p></div>
+        <div><h3 class="h4">ESPHome voice satellites</h3><p>Add the device's API encryption key on the settings page. Listening through the satellite's microphone as well needs a firmware change that is proposed for ESPHome but not merged yet; without it Fono listens on your computer.</p></div>
+        <div><h3 class="h4">Speech isn't lost</h3><p>If a Cast device is playing something, Fono speaks on your computer instead. If the speaker is off or can't fetch the audio, the speech plays on your computer and a notification says why.</p></div>
+      </div>
+      <p class="prose" style="margin-top:24px">Fono sets its own speech volume (the speaker's own, 30%, 50% or 70%) and gives the speaker its volume back afterwards. The audio goes from your computer to the device over your network. See the <a href="https://github.com/bogdanr/fono/blob/main/docs/network-speakers.md">network speakers guide</a>.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="docker">
+    <div class="wrap">
+      <h2 class="h2" id="docker">Home Assistant Container or Core</h2>
+      <p class="sec-lead lead">Apps need Home Assistant OS or a Supervised install. <strong>With Container or Core, run the Fono image yourself</strong> and add it with the Wyoming Protocol integration.</p>
+      <div class="code-block"><pre><code><span class="c-p">$</span> docker run -d --name fono --restart unless-stopped \
+    -p 10300:10300 -v fono-data:/data ghcr.io/bogdanr/fono:latest</code></pre></div>
+      <div class="cols">
+        <div><h3 class="h4">Connect it</h3><p>In Home Assistant, go to Settings → Devices &amp; services → Add integration → Wyoming Protocol, and enter the host's address and port 10300. Then pick Fono in a voice assistant.</p></div>
+        <div><h3 class="h4">Only the parts you want</h3><p>Set <code>FONO_SERVICES=asr</code> to use Fono for speech-to-text and keep another engine, such as Piper, for the voice. The services are <code>asr</code>, <code>tts</code>, <code>wake</code> and <code>handle</code>, the conversation agent.</p></div>
+        <div><h3 class="h4">ARM64 and graphics cards</h3><p>The same image runs on Intel and AMD machines and on ARM64 boards such as the Raspberry Pi 5. It uses the processor by default; pass <code>/dev/dri</code> for Intel or AMD graphics, or use the NVIDIA Container Toolkit.</p></div>
+        <div><h3 class="h4">Processors without AVX2</h3><p>On a processor such as an Intel Atom, local speech-to-text and the local language model switch off and say so. Local voices and the wake word still work, and a cloud key covers the rest.</p></div>
+      </div>
+      <p class="prose" style="margin-top:24px">With Docker's default bridge network, Home Assistant can't discover the container, so add it by address. Wyoming has no authentication that Home Assistant sends, so keep port 10300 on a trusted network. The <a href="https://github.com/bogdanr/fono/blob/main/docs/home-assistant.md">Home Assistant guide</a> covers Docker Compose, settings and cloud providers.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="faq-h">
+    <div class="wrap">
+      <h2 class="h2" id="faq-h">Questions</h2>
+      <div class="faq">
+        <details><summary>Can I run a Home Assistant voice assistant locally, without the cloud?</summary><div><p>Yes. With the Fono app, speech-to-text, the voice and the wake word run on your Home Assistant machine, and nothing leaves your network. The conversation agent can use a local language model too. Cloud providers are optional.</p></div></details>
+        <details><summary>Is Fono an alternative to the Whisper and Piper apps?</summary><div><p>It can replace both. Fono uses Whisper for speech-to-text and has its own local voices, and it adds a wake word and a conversation agent in the same app. You can also mix: use Fono for speech-to-text and keep Piper for the voice.</p></div></details>
+        <details><summary>Which wake word does Fono use?</summary><div><p>Fono detects the wake word on its own machine, so the audio stays there. Fono's own “Hey Fono” model is not published yet. Until it is, Fono offers Home Assistant “Hey Jarvis”, a community openWakeWord model licensed for non-commercial use.</p></div></details>
+        <details><summary>Can it turn on my lights and control other devices?</summary><div><p>Yes. The app sets up Home Assistant's Model Context Protocol Server integration, and the conversation agent can then control the devices you expose to Assist. Commands that have worked twice run straight away the next time.</p></div></details>
+        <details><summary>How do I add Fono to Home Assistant Container or Core?</summary><div><p>Run the Fono Docker image (ghcr.io/bogdanr/fono) with port 10300 published, then add it in Home Assistant with the Wyoming Protocol integration, using the host's address and port 10300.</p></div></details>
+        <details><summary>Does it run on a Raspberry Pi?</summary><div><p>The app and the Docker image are built for amd64 and ARM64, and the image runs on ARM64 boards such as the Raspberry Pi 5. How fast local speech-to-text runs depends on the board; any part can use a cloud provider instead.</p></div></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="more">
+    <div class="wrap">
+      <h2 class="h3" id="more">More you can do with Fono</h2>
+      <div class="related">
+        <a href="/offline-voice-assistant/"><span class="h4">An offline voice assistant</span><span>Ask out loud and hear the answer, with a language model on your computer.</span></a>
+        <a href="/voice-coding-agents/"><span class="h4">Talk with your coding agents</span><span>Claude Code, Codex, OpenCode and others speak to you and listen for your answer.</span></a>
+        <a href="/compare/"><span class="h4">Fono compared</span><span>How Fono differs from other dictation and voice tools.</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-end">
+    <div class="wrap-text center">
+      <h2 class="h2">Add Fono to Home Assistant.</h2>
+      <p class="lead">One click adds the repository. <strong>If Fono is useful to you, a star on GitHub helps other people find it.</strong></p>
+      <div class="topic-cta">
+        <a class="btn btn-secondary" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbogdanr%2Ffono-hassio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>
+          Add to Home Assistant
+        </a>
+        <a class="btn btn-primary" href="https://github.com/bogdanr/fono"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"/></svg>Star on GitHub<span class="count" data-stars></span></a>
+      </div>
+    </div>
+  </section>
+</main>

@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<script>(function(){var t;try{t=localStorage.getItem('fono-theme');}catch(e){}if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.dataset.theme=t;})();</script>
+<title>Talk to your coding agent by voice: Claude Code, Codex, MCP — Fono</title>
+<meta name="description" content="Claude Code, Codex, OpenCode and other coding agents speak to you and hear your answer over MCP, and take jobs you give by voice over ACP. Free, open source." />
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+<meta name="theme-color" content="#0b0b0d" />
+<link rel="canonical" href="https://fono.page/voice-coding-agents/" />
+<link rel="alternate" type="text/markdown" href="/voice-coding-agents/index.html.md" title="This page as Markdown" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+<link rel="manifest" href="/site.webmanifest" />
+<meta property="og:title" content="Talk with your coding agents — Fono" />
+<meta property="og:description" content="Claude Code, Codex, OpenCode and other coding agents speak to you and hear your answer over MCP, and take jobs you give by voice over ACP. Free, open source." />
+<meta property="og:url" content="https://fono.page/voice-coding-agents/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Fono" />
+<meta property="og:image" content="https://fono.page/assets/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Talk with your coding agents — Fono" />
+<meta name="twitter:description" content="Claude Code, Codex, OpenCode and other coding agents speak to you and hear your answer over MCP, and take jobs you give by voice over ACP. Free, open source." />
+<meta name="twitter:image" content="https://fono.page/assets/og.png" />
+<link rel="preload" href="/assets/fonts/fono-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/shared/site.css" />
+<link rel="stylesheet" href="/shared/topic.css" />
+<script src="/shared/site.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Can I talk to Claude Code by voice?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Install Fono and it adds its voice tools to Claude Code when it starts. Claude Code then says a short summary each turn, and in Conversation mode it asks its questions out loud and hears your answer. Fono also stops Claude Code from asking permission before each of its tool calls."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I give my coding agent a job by voice?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Press the assistant key and say, for example, “Ask OpenCode why the build fails.” Fono hands the job to the agent over the Agent Client Protocol (ACP), the agent works in the background, and Fono speaks a short report when it's done. It works with OpenCode, Goose, Gemini CLI, and Claude Code and Codex through their ACP adapters."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What's the difference between MCP and ACP in Fono?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Over MCP the agent leads: it calls Fono's tools to speak to you and to hear your answer. Over ACP Fono leads: its assistant starts the agent, gives it the job you asked for and reads you its report. Fono does both, with the same agents."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I add voice input to Codex, Cursor or Gemini CLI?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Fono connects them by itself when it starts, if their config folders exist. To connect one again, run fono agent-setup codex, fono agent-setup cursor or fono agent-setup gemini. Any other MCP client can run fono mcp serve as a stdio server."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What is an MCP voice tool?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The Model Context Protocol (MCP) lets a coding agent call tools that another program provides. Fono's MCP server gives the agent tools to speak (fono.speak), to listen and get back what you said as text (fono.listen), to ask a question with a few choices (fono.confirm) and to take a screenshot (fono.screen)."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does voice coding work on Linux?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Linux is where Fono is developed and used every day, on X11 and Wayland, and it runs Whisper on your own computer. macOS and Windows builds exist too; they are newer and less tested."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can several agents talk at the same time?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. While Fono is running, agents take turns: an agent that asked a question keeps the floor until your answer is captured, and a different agent waits until 60 seconds have passed in silence. Status updates are skipped instead of queued."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does my voice go to the cloud?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not with the default setup: Whisper turns your answer into text on your computer. The text then goes to the agent, which sends it to its own model provider, as it does with anything you type."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can the agent see my screen?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Only when it calls fono.screen, and only if its model reads images. Fono captures the focused window or an area you select, and refuses when the focused window is a password manager."
+      }
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Fono",
+      "item": "https://fono.page/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Talk with your coding agents",
+      "item": "https://fono.page/voice-coding-agents/"
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip-link" href="/#main">Skip to content</a>
+<header class="site-nav">
+  <div class="wrap row">
+    <a class="logo" href="/" aria-label="Fono home">
+      <svg viewBox="0 -106 548 126" aria-hidden="true"><rect x="0" y="-99.6" width="113" height="113" rx="24.9" fill="#d9342f"/><circle cx="56.5" cy="-40.8" r="26.6" fill="none" stroke="#fff" stroke-width="9.6"/><rect x="51.4" y="-82.1" width="10.2" height="78" rx="5.1" fill="#fff"/><path d="M202.8 13.2h-33.6V-99.6h33.6v13.8h-18.6v85.2h18.6zM545.6 13.2H512V-.6h18.6v-85.2H512v-13.8h33.6z" fill="#d9342f"/><path fill="currentColor" d="M259.60 0L244.60 0L244.60-43.44L226.48-43.44L226.48-57L244.60-57L244.60-68.64Q244.60-77.28 250.36-82.44Q256.12-87.60 265.60-87.60L284.92-87.60L284.92-74.40L265.96-74.40Q263.08-74.40 261.34-72.78Q259.60-71.16 259.60-68.40L259.60-57L284.92-57L284.92-43.44L259.60-43.44L259.60 0Z M323.80 1.08Q311.08 1.08 303.64-6.06Q296.20-13.20 296.20-25.32L296.20-40.68Q296.20-52.92 303.64-60Q311.08-67.08 323.80-67.08Q336.52-67.08 343.96-60Q351.40-52.92 351.40-40.68L351.40-25.32Q351.40-13.20 343.96-6.06Q336.52 1.08 323.80 1.08ZM323.80-12Q329.80-12 333.10-15.30Q336.40-18.60 336.40-24.84L336.40-41.16Q336.40-47.40 333.10-50.70Q329.80-54 323.80-54Q317.80-54 314.50-50.70Q311.20-47.40 311.20-41.16L311.20-24.84Q311.20-18.60 314.50-15.30Q317.80-12 323.80-12Z M379.24 0L364.24 0L364.24-66L378.88-66L378.88-53.64Q380.08-59.88 384.76-63.54Q389.44-67.20 396.64-67.20Q406.36-67.20 412.18-60.72Q418-54.24 418-43.32L418 0L403 0L403-41.52Q403-47.64 399.82-50.94Q396.64-54.24 391.24-54.24Q385.60-54.24 382.42-50.88Q379.24-47.52 379.24-41.28L379.24 0Z M458.20 1.08Q445.48 1.08 438.04-6.06Q430.60-13.20 430.60-25.32L430.60-40.68Q430.60-52.92 438.04-60Q445.48-67.08 458.20-67.08Q470.92-67.08 478.36-60Q485.80-52.92 485.80-40.68L485.80-25.32Q485.80-13.20 478.36-6.06Q470.92 1.08 458.20 1.08ZM458.20-12Q464.20-12 467.50-15.30Q470.80-18.60 470.80-24.84L470.80-41.16Q470.80-47.40 467.50-50.70Q464.20-54 458.20-54Q452.20-54 448.90-50.70Q445.60-47.40 445.60-41.16L445.60-24.84Q445.60-18.60 448.90-15.30Q452.20-12 458.20-12Z"/></svg>
+    </a>
+    <ul class="links">
+      <li><a href="/#dictate">Features</a></li>
+      <li><a href="/#home">Home Assistant</a></li>
+      <li><a href="/#visuals">Overlay</a></li>
+      <li><a href="/#install">Install</a></li>
+      <li><a href="https://github.com/bogdanr/fono/tree/main/docs">Docs</a></li>
+    </ul>
+    <div class="end">
+      <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+      </button>
+      <a class="btn btn-secondary btn-sm" href="https://github.com/bogdanr/fono">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>
+        Star<span class="count" data-stars></span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <nav class="crumbs wrap" aria-label="Breadcrumb"><ol><li><a href="/">Fono</a></li><li aria-current="page">Talk with your coding agents</li></ol></nav>
+
+  <section class="topic-hero">
+    <div class="wrap">
+      <h1 class="h1">Talk with your coding agents.</h1>
+      <p class="lead">Your coding agent tells you out loud when it's done or stuck, asks its questions by voice, and hears your answer. You can also give it a job by voice and hear its report. <strong>Fono connects itself to Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Goose, Forge and Crush.</strong></p>
+      <div class="topic-cta">
+        <div class="cmd" role="group" aria-label="Install command">
+          <span class="prompt" aria-hidden="true">$</span>
+          <span class="text">curl -fsSL https://fono.page/install | sh</span>
+          <button class="copy" type="button" data-copy="curl -fsSL https://fono.page/install | sh">Copy</button>
+        </div>
+        <a class="btn btn-secondary" href="https://github.com/bogdanr/fono/blob/main/docs/coding-agents.md">Coding agents guide</a>
+      </div>
+      <ul class="topic-facts">
+        <li>Voice tools over MCP</li>
+        <li>Hands work to agents over ACP</li>
+        <li>Nothing to paste into each project</li>
+        <li>Speech recognition on your computer</li>
+        <li>GPL-3.0, no account</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="how">
+    <div class="wrap">
+      <h2 class="h2" id="how">How it works</h2>
+      <ol class="steps">
+        <li><h3 class="h4">Fono connects your agents</h3><p>When Fono starts, it adds its voice tools to every coding agent it finds on your computer and shows one notification naming them.</p></li>
+        <li><h3 class="h4">Start the agent as usual</h3><p>The next session has the tools and the instructions for using them: say a short summary each turn, and keep paths, code and lists on screen.</p></li>
+        <li><h3 class="h4">Answer out loud</h3><p>In Conversation mode, when the agent asks something, the recording panel appears. Fono waits for 10 seconds of silence before it decides you're done, then gives the agent your answer as text.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="tools">
+    <div class="wrap">
+      <h2 class="h2" id="tools">The voice tools</h2>
+      <p class="sec-lead lead">Fono has a Model Context Protocol (MCP) server built in. <strong>Each agent session starts its own copy from the same <code>fono</code> binary</strong>, and the running Fono app makes the sessions take turns.</p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Tool</th><th scope="col">What the agent can do with it</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>fono.speak</code></th><td>Say a short message and wait until it has been spoken. A progress update marked as a status is skipped while another agent is talking.</td></tr>
+            <tr><th scope="row"><code>fono.listen</code></th><td>Ask a question out loud if it wants, then record until you stop talking and get back what you said as text.</td></tr>
+            <tr><th scope="row"><code>fono.confirm</code></th><td>Read out a question with a few choices and listen for your answer, such as “A” or “B”.</td></tr>
+            <tr><th scope="row"><code>fono.screen</code></th><td>Take a screenshot of the focused window, or of an area you select, so it can see what you mean.</td></tr>
+            <tr><th scope="row"><code>fono.summarize</code></th><td>Turn a notification, chat message or alert into one or two spoken sentences, using Fono's assistant.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose" style="margin-top:24px">The agent sees your screen only when it calls <code>fono.screen</code>, and only if its model reads images. When the focused window is a password manager such as KeePassXC, Bitwarden or 1Password, Fono refuses to capture it. Screenshots need a capture tool: grim and slurp on sway or Hyprland, Spectacle on KDE, gnome-screenshot on GNOME, or scrot on X11.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="voice">
+    <div class="wrap">
+      <h2 class="h2" id="voice">You decide how much each agent talks</h2>
+      <p class="sec-lead lead">The tray has a Coding agents menu with one entry per agent. <strong>A change reaches sessions that are already running on the agent's next turn</strong>, so you never restart an agent to mute it.</p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Setting</th><th scope="col">The agent speaks</th><th scope="col">The agent opens the microphone</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Conversation</th><td>Yes</td><td>Yes, to ask you something</td></tr>
+            <tr><th scope="row">Speak only</th><td>Yes</td><td>No, questions stay on screen. New agents start here.</td></tr>
+            <tr><th scope="row">Muted</th><td>No</td><td>No</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="code-block"><pre><code><span class="c-c"># ~/.config/fono/config.toml, the same setting the tray writes</span>
+[mcp.agents.claude-code]
+voice = "two-way"     <span class="c-c"># two-way (Conversation) | one-way (Speak only) | muted</span></code></pre></div>
+      <p class="prose" style="margin-top:24px">Muting Claude Code leaves Codex talking. To silence every agent at once, untick MCP under Servers in the tray, or run <code>fono use mcp-server off</code>; that also stops screen capture.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="several">
+    <div class="wrap">
+      <h2 class="h2" id="several">Several agents, one voice at a time</h2>
+      <p class="sec-lead lead">Run agents in several terminals and Fono keeps them from talking over each other or over your answer.</p>
+      <div class="cols">
+        <div><h3 class="h4">Agents take turns</h3><p>An agent that asked a question keeps the floor until your answer is captured. After one agent speaks, a different agent waits until 60 seconds have passed in silence, which can look like a stalled agent.</p></div>
+        <div><h3 class="h4">Background speech is ignored</h3><p>Each answer is checked before it goes back to the agent. A radio, a TV, a side conversation or the agent's own question coming back through the microphone is dropped, and Fono listens again. After two rejections it returns what it heard.</p></div>
+        <div><h3 class="h4">A voice for each program</h3><p>Each program that connects gets its own voice, and keeps it across restarts, so you can tell two agents apart by ear.</p></div>
+        <div><h3 class="h4">On a speaker in another room</h3><p>Agent speech can play on a Nest Hub, a Cast speaker group, a UPnP receiver or an ESPHome voice satellite. Listening through a satellite needs a firmware change that ESPHome hasn't merged yet; without it Fono listens on your computer.</p></div>
+        <div><h3 class="h4">No permission prompts in Claude Code</h3><p>Fono adds one rule so Claude Code doesn't ask before each Fono tool call, and marks its tools read-only so plan mode doesn't ask either. To get the prompts back, untick Use Fono without asking in the tray.</p></div>
+        <div><h3 class="h4">Your answers stay on your computer</h3><p>Whisper transcribes what you say on your own computer unless you chose a cloud provider. If a cloud request fails, Fono redoes it with a local model that's already downloaded.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="handoff">
+    <div class="wrap">
+      <h2 class="h2" id="handoff">Give an agent a job by voice</h2>
+      <p class="sec-lead lead">The other way round: press <kbd class="kbd">F8</kbd> or say “Hey Fono”, and ask for something that needs files or programs. <strong>Fono's assistant hands the job to a coding agent, which works in the background while you do something else.</strong></p>
+      <div class="code-block"><pre><code><span class="c-c"># said to the assistant</span>
+“Ask OpenCode why the build fails on the release branch.”
+“Have the box agent check my email for invoices from March and tell me why they differ.”
+“What did it find?”    <span class="c-c"># the assistant reads the report back</span>
+“And April?”           <span class="c-c"># continues the same agent session</span></code></pre></div>
+      <div class="cols">
+        <div><h3 class="h4">A spoken report when it's done</h3><p>The assistant answers at once, so you aren't kept waiting. When the agent finishes, Fono says a short report, shows a notification and saves the agent's whole answer in the history. “Stop the agent” stops it.</p></div>
+        <div><h3 class="h4">The agents you already use</h3><p>OpenCode, Goose and Gemini CLI speak the Agent Client Protocol (ACP) themselves; Claude Code and Codex speak it through the ACP project's adapters. Every one that is installed is on. Say an agent's name to choose it; otherwise the default does the job.</p></div>
+        <div><h3 class="h4">Several jobs at once</h3><p>Each agent does one job at a time, and different agents can work at the same time. Follow-ups carry on the same agent session, so the agent keeps what it already read.</p></div>
+        <div><h3 class="h4">On another machine or in a container</h3><p>An agent is any command that speaks ACP, so put <code>ssh</code>, <code>sudo -u</code> or <code>podman exec</code> in front of it. <code>fono agent test</code> names the step that failed and what to do about it.</p></div>
+        <div><h3 class="h4">It asks you nothing, and gets no extra rights</h3><p>Fono answers every permission request the agent sends with no, because nobody is at a screen to answer it, and the report says what was refused. What the agent may do on its own stays in the agent's own settings.</p></div>
+        <div><h3 class="h4">Only the voices you allow</h3><p>A press of the assistant key always may hand work over. After the wake word, only voices you enrolled may, unless you allow any voice. A voice match is not a password, so decide what an agent may do on its own with that in mind.</p></div>
+      </div>
+      <div class="code-block" style="margin-top:32px"><pre><code><span class="c-p">$</span> fono agent list                <span class="c-c"># the agents that can take work, and the default</span>
+<span class="c-p">$</span> fono agent on box --workdir /home/me/Work -- ssh -o BatchMode=yes box opencode acp
+<span class="c-p">$</span> fono agent test box --prompt   <span class="c-c"># start it, send a test job, explain any failure</span></code></pre></div>
+      <p class="prose" style="margin-top:24px">Forge and Crush have no ACP mode, so they can talk to you but can't be handed work. The same switches are in the tray under Coding agents and in the Coding agents section of the settings page.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="setup">
+    <div class="wrap">
+      <h2 class="h2" id="setup">Connect an agent again, or by hand</h2>
+      <p class="sec-lead lead">Fono connects each agent once. <strong>If you remove it from an agent, it stays removed</strong> until you run <code>fono agent-setup</code> for that agent.</p>
+      <div class="code-block"><pre><code><span class="c-p">$</span> fono agent-setup claude-code   <span class="c-c"># or codex, opencode, goose, forge, crush, cursor, gemini</span>
+<span class="c-p">$</span> fono agent-setup --list        <span class="c-c"># the agents Fono knows and their config files</span>
+<span class="c-p">$</span> fono use mcp-server off        <span class="c-c"># silence every agent at once</span></code></pre></div>
+      <p class="prose" style="margin-top:24px"><code>fono agent-setup</code> can also add the voice instructions to a project's <code>AGENTS.md</code> or <code>CLAUDE.md</code>, for an agent that ignores the ones the server sends. Other MCP clients, such as Cline, Continue or Windsurf, can run <code>fono mcp serve</code> as a stdio server. Because <code>fono.listen</code> waits while you talk, give the agent's MCP tool timeout at least 120 seconds; Fono sets 300 for Codex and Goose. The integration is an early preview, so tools and defaults can still change between releases.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="faq-h">
+    <div class="wrap">
+      <h2 class="h2" id="faq-h">Questions</h2>
+      <div class="faq">
+        <details><summary>Can I talk to Claude Code by voice?</summary><div><p>Yes. Install Fono and it adds its voice tools to Claude Code when it starts. Claude Code then says a short summary each turn, and in Conversation mode it asks its questions out loud and hears your answer. Fono also stops Claude Code from asking permission before each of its tool calls.</p></div></details>
+        <details><summary>Can I give my coding agent a job by voice?</summary><div><p>Yes. Press the assistant key and say, for example, “Ask OpenCode why the build fails.” Fono hands the job to the agent over the Agent Client Protocol (ACP), the agent works in the background, and Fono speaks a short report when it's done. It works with OpenCode, Goose, Gemini CLI, and Claude Code and Codex through their ACP adapters.</p></div></details>
+        <details><summary>What's the difference between MCP and ACP in Fono?</summary><div><p>Over MCP the agent leads: it calls Fono's tools to speak to you and to hear your answer. Over ACP Fono leads: its assistant starts the agent, gives it the job you asked for and reads you its report. Fono does both, with the same agents.</p></div></details>
+        <details><summary>How do I add voice input to Codex, Cursor or Gemini CLI?</summary><div><p>Fono connects them by itself when it starts, if their config folders exist. To connect one again, run fono agent-setup codex, fono agent-setup cursor or fono agent-setup gemini. Any other MCP client can run fono mcp serve as a stdio server.</p></div></details>
+        <details><summary>What is an MCP voice tool?</summary><div><p>The Model Context Protocol (MCP) lets a coding agent call tools that another program provides. Fono's MCP server gives the agent tools to speak (fono.speak), to listen and get back what you said as text (fono.listen), to ask a question with a few choices (fono.confirm) and to take a screenshot (fono.screen).</p></div></details>
+        <details><summary>Does voice coding work on Linux?</summary><div><p>Yes. Linux is where Fono is developed and used every day, on X11 and Wayland, and it runs Whisper on your own computer. macOS and Windows builds exist too; they are newer and less tested.</p></div></details>
+        <details><summary>Can several agents talk at the same time?</summary><div><p>No. While Fono is running, agents take turns: an agent that asked a question keeps the floor until your answer is captured, and a different agent waits until 60 seconds have passed in silence. Status updates are skipped instead of queued.</p></div></details>
+        <details><summary>Does my voice go to the cloud?</summary><div><p>Not with the default setup: Whisper turns your answer into text on your computer. The text then goes to the agent, which sends it to its own model provider, as it does with anything you type.</p></div></details>
+        <details><summary>Can the agent see my screen?</summary><div><p>Only when it calls fono.screen, and only if its model reads images. Fono captures the focused window or an area you select, and refuses when the focused window is a password manager.</p></div></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="more">
+    <div class="wrap">
+      <h2 class="h3" id="more">More you can do with Fono</h2>
+      <div class="related">
+        <a href="/linux-voice-dictation/"><span class="h4">Voice dictation for Linux</span><span>Press a key, speak, and Fono types into any app, on X11 and Wayland.</span></a>
+        <a href="/home-assistant/"><span class="h4">Home Assistant voice</span><span>Local speech-to-text, voices, a wake word and an agent that controls your home.</span></a>
+        <a href="/compare/"><span class="h4">Fono compared</span><span>How Fono differs from other dictation and voice tools.</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-end">
+    <div class="wrap-text center">
+      <h2 class="h2">Try it in a minute.</h2>
+      <p class="lead">One command installs Fono, and it connects your agents when it starts. <strong>If it's useful to you, a star on GitHub helps other people find it.</strong></p>
+      <div class="topic-cta">
+        <div class="cmd" role="group" aria-label="Install command">
+          <span class="prompt" aria-hidden="true">$</span>
+          <span class="text">curl -fsSL https://fono.page/install | sh</span>
+          <button class="copy" type="button" data-copy="curl -fsSL https://fono.page/install | sh">Copy</button>
+        </div>
+        <a class="btn btn-primary" href="https://github.com/bogdanr/fono"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"/></svg>Star on GitHub<span class="count" data-stars></span></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="grid">
+      <div class="about">
+        <a class="logo" href="/" aria-label="Fono home">
+          <svg viewBox="0 -106 548 126" aria-hidden="true"><rect x="0" y="-99.6" width="113" height="113" rx="24.9" fill="#d9342f"/><circle cx="56.5" cy="-40.8" r="26.6" fill="none" stroke="#fff" stroke-width="9.6"/><rect x="51.4" y="-82.1" width="10.2" height="78" rx="5.1" fill="#fff"/><path d="M202.8 13.2h-33.6V-99.6h33.6v13.8h-18.6v85.2h18.6zM545.6 13.2H512V-.6h18.6v-85.2H512v-13.8h33.6z" fill="#d9342f"/><path fill="currentColor" d="M259.60 0L244.60 0L244.60-43.44L226.48-43.44L226.48-57L244.60-57L244.60-68.64Q244.60-77.28 250.36-82.44Q256.12-87.60 265.60-87.60L284.92-87.60L284.92-74.40L265.96-74.40Q263.08-74.40 261.34-72.78Q259.60-71.16 259.60-68.40L259.60-57L284.92-57L284.92-43.44L259.60-43.44L259.60 0Z M323.80 1.08Q311.08 1.08 303.64-6.06Q296.20-13.20 296.20-25.32L296.20-40.68Q296.20-52.92 303.64-60Q311.08-67.08 323.80-67.08Q336.52-67.08 343.96-60Q351.40-52.92 351.40-40.68L351.40-25.32Q351.40-13.20 343.96-6.06Q336.52 1.08 323.80 1.08ZM323.80-12Q329.80-12 333.10-15.30Q336.40-18.60 336.40-24.84L336.40-41.16Q336.40-47.40 333.10-50.70Q329.80-54 323.80-54Q317.80-54 314.50-50.70Q311.20-47.40 311.20-41.16L311.20-24.84Q311.20-18.60 314.50-15.30Q317.80-12 323.80-12Z M379.24 0L364.24 0L364.24-66L378.88-66L378.88-53.64Q380.08-59.88 384.76-63.54Q389.44-67.20 396.64-67.20Q406.36-67.20 412.18-60.72Q418-54.24 418-43.32L418 0L403 0L403-41.52Q403-47.64 399.82-50.94Q396.64-54.24 391.24-54.24Q385.60-54.24 382.42-50.88Q379.24-47.52 379.24-41.28L379.24 0Z M458.20 1.08Q445.48 1.08 438.04-6.06Q430.60-13.20 430.60-25.32L430.60-40.68Q430.60-52.92 438.04-60Q445.48-67.08 458.20-67.08Q470.92-67.08 478.36-60Q485.80-52.92 485.80-40.68L485.80-25.32Q485.80-13.20 478.36-6.06Q470.92 1.08 458.20 1.08ZM458.20-12Q464.20-12 467.50-15.30Q470.80-18.60 470.80-24.84L470.80-41.16Q470.80-47.40 467.50-50.70Q464.20-54 458.20-54Q452.20-54 448.90-50.70Q445.60-47.40 445.60-41.16L445.60-24.84Q445.60-18.60 448.90-15.30Q452.20-12 458.20-12Z"/></svg>
+        </a>
+        <p>Voice for your computer: dictation, an assistant, coding agents and your home. Free and open source.</p>
+      </div>
+      <div>
+        <h4>Use cases</h4>
+        <ul>
+          <li><a href="/linux-voice-dictation/">Dictation on Linux</a></li>
+          <li><a href="/home-assistant/">Home Assistant voice</a></li>
+          <li><a href="/voice-coding-agents/">Coding agents by voice</a></li>
+          <li><a href="/offline-voice-assistant/">Offline voice assistant</a></li>
+          <li><a href="/compare/">Fono compared</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Product</h4>
+        <ul>
+          <li><a href="/#install">Install</a></li>
+          <li><a href="/setup-demo/">Settings demo</a></li>
+          <li><a href="/how-it-thinks.html">How it thinks</a></li>
+          <li><a href="/calibration/">Model benchmarks</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Project</h4>
+        <ul>
+          <li><a href="https://github.com/bogdanr/fono">Source code</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/ROADMAP.md">Roadmap</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/CHANGELOG.md">Changelog</a></li>
+          <li><a href="https://github.com/bogdanr/fono/issues">Report an issue</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Docs</h4>
+        <ul>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/quickstart.md">Quickstart</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/home-assistant.md">Home Assistant</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/coding-agents.md">Coding agents</a></li>
+          <li><a href="https://github.com/bogdanr/fono/blob/main/docs/privacy.md">Privacy</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="legal">
+      <span>GPL-3.0. No telemetry, no account.</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

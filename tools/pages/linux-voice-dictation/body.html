@@ -1,0 +1,126 @@
+<main id="main">
+  <nav class="crumbs wrap" aria-label="Breadcrumb"><ol><li><a href="/">Fono</a></li><li aria-current="page">Voice dictation for Linux</li></ol></nav>
+
+  <section class="topic-hero">
+    <div class="wrap">
+      <h1 class="h1">Voice dictation for Linux.</h1>
+      <p class="lead">Press <kbd class="kbd">F7</kbd>, speak, and Fono types what you said into the window you're using: a browser, an editor, a terminal or a chat. <strong>It works on X11 and Wayland, runs Whisper on your own computer, and is free and open source.</strong></p>
+      <div class="topic-cta">
+        <div class="cmd" role="group" aria-label="Install command">
+          <span class="prompt" aria-hidden="true">$</span>
+          <span class="text">curl -fsSL https://fono.page/install | sh</span>
+          <button class="copy" type="button" data-copy="curl -fsSL https://fono.page/install | sh">Copy</button>
+        </div>
+        <a class="btn btn-secondary" href="https://github.com/bogdanr/fono">Source on GitHub</a>
+      </div>
+      <ul class="topic-facts">
+        <li>GNOME, KDE Plasma, sway, Hyprland, COSMIC and X11</li>
+        <li>Works offline</li>
+        <li>One download under 25 MB</li>
+        <li>GPL-3.0, no account</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="how">
+    <div class="wrap">
+      <h2 class="h2" id="how">How it works</h2>
+      <ol class="steps">
+        <li><h3 class="h4">Press the key and talk</h3><p>Tap <kbd class="kbd">F7</kbd> to start and again to stop, or hold it and let go when you're done. A small panel at the bottom of the screen shows that Fono is listening.</p></li>
+        <li><h3 class="h4">Whisper turns speech into text</h3><p>Whisper runs on your processor, or on your graphics card through Vulkan. An optional language model removes filler words and fixes punctuation.</p></li>
+        <li><h3 class="h4">The text appears at your cursor</h3><p>Fono types into the focused window. If typing fails, the text goes to the clipboard, so nothing is lost.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="desktops">
+    <div class="wrap">
+      <h2 class="h2" id="desktops">Works with your desktop</h2>
+      <p class="sec-lead lead">Fono picks the right way to show its panel, register the hotkey and type text for each desktop. <code>fono doctor</code> tells you what it chose.</p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Desktop</th><th scope="col">Hotkey</th><th scope="col">Typing</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">GNOME on Wayland</th><td>Global shortcuts portal (GNOME 47 and later)</td><td>Clipboard, then <kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">V</kbd>, because GNOME asks permission before an app may type. <code>fono use inject ydotool</code> types instead.</td></tr>
+            <tr><th scope="row">KDE Plasma on Wayland</th><td>Global shortcuts portal, one consent dialog</td><td><code>wtype</code> where KWin allows it, otherwise <code>ydotool</code>, or <code>xdotool</code> for Xwayland apps</td></tr>
+            <tr><th scope="row">sway, Hyprland, river, niri, COSMIC</th><td>Global shortcuts portal or your compositor's bindings</td><td><code>wtype</code></td></tr>
+            <tr><th scope="row">X11 (any window manager)</th><td>Built in</td><td>Built-in XTEST typing, or <code>xdotool</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose" style="margin-top:24px">If typing fails, the text goes to the clipboard and a notification tells you to paste it. Audio comes from PipeWire, PulseAudio or ALSA. Fono runs on any glibc-based distribution from Ubuntu 22.04, Debian 12 and Fedora 36 on, on x86-64 and ARM64. See the <a href="https://github.com/bogdanr/fono/blob/main/docs/wayland.md">Wayland guide</a> and <a href="https://github.com/bogdanr/fono/blob/main/docs/inject.md">how typing works</a> for details.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="offline">
+    <div class="wrap">
+      <h2 class="h2" id="offline">Speech recognition on your own computer</h2>
+      <p class="sec-lead lead">Fono ships whisper.cpp inside the binary. <strong>Setup measures your machine and picks the largest Whisper model it can run comfortably</strong>, based on more than 900 benchmark runs.</p>
+      <div class="cols">
+        <div><h3 class="h4">The right model for your hardware</h3><p>From Whisper Small (182 MB, many languages) up to Large v3 Turbo (834 MB), with 8-bit versions where they're as accurate and faster. <a href="/calibration/">See the measurements</a>.</p></div>
+        <div><h3 class="h4">Your graphics card, if you have one</h3><p>The GPU build uses Vulkan, which covers most NVIDIA, AMD and Intel graphics from recent years. The installer picks it for you.</p></div>
+        <div><h3 class="h4">Cloud only if you choose it</h3><p>Groq, OpenAI, Deepgram and others are one command away, for example <code>fono use stt groq</code>. With the default setup, audio never leaves your computer.</p></div>
+        <div><h3 class="h4">Words as you speak</h3><p>Live mode shows the text in the panel while you're still talking, then types the final version when you stop.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="context">
+    <div class="wrap">
+      <h2 class="h2" id="context">It writes for the app you're in</h2>
+      <p class="sec-lead lead">Fono looks at which window has focus and adjusts how it writes. <strong>In a terminal it expects shell commands; in a chat it writes sentences.</strong> Password managers are never saved to history.</p>
+      <div class="code-block"><pre><code><span class="c-c"># You say: "git commit dash m fix audio capture on pipewire"</span>
+<span class="c-p">$</span> git commit -m "Fix audio capture on PipeWire"</code></pre></div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="start">
+    <div class="wrap">
+      <h2 class="h2" id="start">Get started</h2>
+      <p class="sec-lead lead">The install command downloads the right build, starts Fono and runs setup in the same terminal. Setup offers free cloud services or a fully local install.</p>
+      <div class="code-block"><pre><code><span class="c-p">$</span> curl -fsSL https://fono.page/install | sh
+<span class="c-p">$</span> fono doctor        <span class="c-c"># what Fono found on this machine</span>
+<span class="c-p">$</span> fono use local     <span class="c-c"># everything on this computer</span></code></pre></div>
+      <p class="prose" style="margin-top:24px">Prefer packages? Each release has <code>.deb</code>, <code>.pkg.tar.zst</code> and Slackware <code>.txz</code> files on the <a href="https://github.com/bogdanr/fono/releases/latest">releases page</a>. <code>fono update</code> keeps you current.</p>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="faq-h">
+    <div class="wrap">
+      <h2 class="h2" id="faq-h">Questions</h2>
+      <div class="faq">
+        <details><summary>Does voice dictation work on Wayland?</summary><div><p>Yes. Fono supports GNOME, KDE Plasma, sway, Hyprland, COSMIC and other Wayland compositors. It registers its hotkey through the global shortcuts portal where available and types with the method each compositor supports. On GNOME, which asks permission before an app may type, it puts the text on the clipboard for you to paste unless you turn typing on.</p></div></details>
+        <details><summary>Does it work offline?</summary><div><p>Yes. Whisper runs on your computer, so dictation works without an internet connection once the model is downloaded.</p></div></details>
+        <details><summary>Which languages can I dictate in?</summary><div><p>Whisper recognises dozens of languages. Tell Fono which ones you speak and it detects which one you're using, including accented speech.</p></div></details>
+        <details><summary>Do I need a graphics card?</summary><div><p>No. On a recent laptop processor, Whisper Small runs faster than real time. A graphics card lets setup pick a larger, more accurate model.</p></div></details>
+        <details><summary>Is it free?</summary><div><p>Yes. Fono is open source under GPL-3.0, with no account and no telemetry. Cloud providers bill you only if you choose to use one.</p></div></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-sec" aria-labelledby="more">
+    <div class="wrap">
+      <h2 class="h3" id="more">More you can do with Fono</h2>
+      <div class="related">
+        <a href="/offline-voice-assistant/"><span class="h4">An offline voice assistant</span><span>Ask out loud and hear the answer, with a language model on your computer.</span></a>
+        <a href="/voice-coding-agents/"><span class="h4">Talk with your coding agents</span><span>Claude Code, Codex, OpenCode and others speak to you and listen for your answer.</span></a>
+        <a href="/compare/"><span class="h4">Fono compared</span><span>How Fono differs from other dictation and voice tools.</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic-end">
+    <div class="wrap-text center">
+      <h2 class="h2">Try it in a minute.</h2>
+      <p class="lead">One command installs Fono. <strong>If it's useful to you, a star on GitHub helps other people find it.</strong></p>
+      <div class="topic-cta">
+        <div class="cmd" role="group" aria-label="Install command">
+          <span class="prompt" aria-hidden="true">$</span>
+          <span class="text">curl -fsSL https://fono.page/install | sh</span>
+          <button class="copy" type="button" data-copy="curl -fsSL https://fono.page/install | sh">Copy</button>
+        </div>
+        <a class="btn btn-primary" href="https://github.com/bogdanr/fono"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"/></svg>Star on GitHub<span class="count" data-stars></span></a>
+      </div>
+    </div>
+  </section>
+</main>

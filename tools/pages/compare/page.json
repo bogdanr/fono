@@ -1,0 +1,23 @@
+{
+  "title": "Fono vs Wispr Flow, Superwhisper, Talon: free, offline, open — Fono",
+  "og_title": "Fono vs Wispr Flow, Superwhisper and Talon",
+  "description": "Fono: dictation, spoken answers, AI agents and Home Assistant in one free, open-source app under 25 MB that runs offline on Linux, macOS and Windows.",
+  "path": "/compare/",
+  "breadcrumb": "Fono compared",
+  "css": ["/shared/topic.css", "/compare/compare.css"],
+  "jsonld": [
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {"@type": "Question", "name": "Is there a free alternative to Wispr Flow?", "acceptedAnswer": {"@type": "Answer", "text": "Yes: Fono is free and open source, with no account, no subscription and no word limit. Like Wispr Flow it types what you say into any app and can tidy the text with a language model, but speech recognition runs on your own computer. It works on Linux, macOS and Windows."}},
+        {"@type": "Question", "name": "Is there a Wispr Flow for Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Yes: Fono types what you say into any Linux app, on X11 and on Wayland under GNOME, KDE Plasma, sway, Hyprland and COSMIC. Wispr Flow has no Linux version. Fono runs Whisper on your computer, so dictation works offline."}},
+        {"@type": "Question", "name": "What's an open-source alternative to Superwhisper?", "acceptedAnswer": {"@type": "Answer", "text": "Fono is one: it is GPL-3.0, and everything in it is free, including using your own API keys for cloud providers. It dictates into any app, adapts the text to the app you're in, and runs on X11 as well as Wayland. It also speaks answers out loud and lets your coding agents talk to you."}},
+        {"@type": "Question", "name": "Is there a Talon alternative that works on Wayland?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, for dictation: Fono types into any app on Wayland under GNOME, KDE Plasma, sway, Hyprland and COSMIC, and on X11. Talon needs an X11 session. Fono does not move the mouse or click by voice; it dictates, answers out loud, and talks with your coding agents and your smart home."}},
+        {"@type": "Question", "name": "Is there a Dragon alternative for Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Yes: Fono dictates into any Linux app on X11 and Wayland, with speech recognition running on your own computer. Dragon Professional runs on Windows only. Fono is free and open source; it covers dictation and spoken answers, not Dragon's voice macros."}},
+        {"@type": "Question", "name": "Can a voice assistant hand work to Claude Code or Codex?", "acceptedAnswer": {"@type": "Answer", "text": "Yes: say “ask Codex why the tests fail” and Fono's assistant hands the job to the agent over ACP. The agent works in the background, and Fono tells you out loud what it found. It works with OpenCode, Goose, Gemini CLI, and Claude Code and Codex through their ACP adapters, including agents on another machine over ssh."}},
+        {"@type": "Question", "name": "Can I dictate offline, without sending audio to the cloud?", "acceptedAnswer": {"@type": "Answer", "text": "Yes: Fono's default setup runs Whisper, the language model and the voices on your computer, so dictation and spoken answers work offline once the models are downloaded. Setup picks the Whisper model your hardware can run comfortably. A cloud provider is used only for a part you choose."}}
+      ]
+    }
+  ]
+}
