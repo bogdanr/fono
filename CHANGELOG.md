@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-08
+
 ### Added
 
 - **The assistant can hand work to coding agents.** Ask for something that
@@ -17,11 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing else is speaking or recording, or shows it as a notification when it
   cannot be said. The conversation history lists the commands the agent ran
   and the files it read, what failed or was refused, and how to open the
-  agent's session to see everything. "What did it find?" reads the report back, and a
-  follow-up continues the same agent session. This
-  works with OpenCode, Goose and Gemini CLI, with Claude Code and Codex
-  through their ACP adapters, and with any command that speaks ACP, such as an
-  agent on another machine reached over `ssh`. See `docs/coding-agents.md`.
+  agent's session to see everything. "What did it find?" reads the report
+  back, and a follow-up continues the same agent session. This works with
+  OpenCode, Goose and Gemini CLI, with Claude Code and Codex through their ACP
+  adapters, and with any command that speaks ACP, such as an agent on another
+  machine reached over `ssh`. See `docs/coding-agents.md`.
 - **Installed agents are on with no setup.** The first agent on is the
   default; say an agent's name to choose another. Switch one off in the tray
   (Coding agents → an agent → Assistant can hand it work), on the settings

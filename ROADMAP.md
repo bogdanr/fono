@@ -14,12 +14,17 @@ The home page is [fono.page](https://fono.page).
 
 <table width="100%">
 <tr>
-<td valign="top" width="50%"><img src="https://img.shields.io/badge/Up_next-2ea44f?style=for-the-badge" alt="Up next"><br><br><strong><a href="#hand-work-to-coding-agents">Hand work to coding agents</a></strong><br>Say "ask OpenCode why the tests fail" and the assistant hands the job to a coding agent, then tells you what it found.<br><br><strong><a href="#hey-fono-a-wake-word-of-fonos-own">“Hey Fono”</a></strong><br>A wake word of Fono's own, under Apache-2.0, so it can be the default.<br><br><strong><a href="#automatic-translation">Automatic translation</a></strong><br>Speak in any language, type in another — any pair, per-app rules, batch and live parity.<br><br><strong><a href="#talk-over-the-assistant">Talk over the assistant</a></strong><br>Just start speaking — Fono hears you over its own voice and hands the turn back. No hotkey, no escape, no awkward "stop, stop, stop".<br><br><strong><a href="#larger-than-ram-local-models">Faster larger-than-RAM models</a></strong><br>Big mixture-of-experts models at interactive speed — the hot parts stay in memory, the rarely used experts stream from your SSD.</td>
+<td valign="top" width="50%"><img src="https://img.shields.io/badge/Up_next-2ea44f?style=for-the-badge" alt="Up next"><br><br><strong><a href="#hey-fono-a-wake-word-of-fonos-own">“Hey Fono”</a></strong><br>A wake word of Fono's own, under Apache-2.0, so it can be the default.<br><br><strong><a href="#automatic-translation">Automatic translation</a></strong><br>Speak in any language, type in another — any pair, per-app rules, batch and live parity.<br><br><strong><a href="#talk-over-the-assistant">Talk over the assistant</a></strong><br>Just start speaking — Fono hears you over its own voice and hands the turn back. No hotkey, no escape, no awkward "stop, stop, stop".<br><br><strong><a href="#larger-than-ram-local-models">Faster larger-than-RAM models</a></strong><br>Big mixture-of-experts models at interactive speed — the hot parts stay in memory, the rarely used experts stream from your SSD.</td>
 <td valign="top" width="50%"><img src="https://img.shields.io/badge/On_the_horizon-0075ca?style=for-the-badge" alt="On the horizon"><br><br><strong><a href="#self-hosted-modelship-backend">Self-hosted Modelship backend</a></strong><br>One box on your LAN runs the LLM, speech-to-text, text-to-speech, and embeddings — every Fono desktop points at it, fully local.<br><br><strong><a href="#local-rest-api">Local REST API</a></strong><br>Every CLI verb over plain HTTP, so scripts and editor plugins can drive the daemon you already run — no MCP, no special tooling.<br><br><strong><a href="#openai-realtime-backend">OpenAI Realtime backend</a></strong><br>The same hands-free conversation, now on OpenAI's voice models.</td>
 </tr>
 </table>
 
 ![Recently shipped](https://img.shields.io/badge/Recently_shipped-6e7681?style=for-the-badge)
+
+**[v0.23.0 — The assistant hands work to coding agents](#shipped)**  
+Say "turn the volume up" or "ask OpenCode why the tests fail" and the assistant
+hands the job to OpenCode, Goose, Gemini CLI, Claude Code or Codex, then says
+the result. The settings page has a new look. *(2026-12-08)*
 
 **[v0.22.0 — Fono speaks through your network speakers](#shipped)**  
 Nest Hubs and other Cast devices, Google Home speaker groups, UPnP receivers and
@@ -31,38 +36,11 @@ Fono adds its voice tools to every coding agent it finds, the tray sets how much
 each one talks, and agents no longer talk over each other. A failed cloud speech
 request is redone by a local model that is already downloaded. *(2026-12-02)*
 
-**[v0.20.0 — Fono as a Home Assistant voice app](#shipped)**  
-One app serves speech-to-text, text-to-speech, the wake word and a conversation
-agent that controls the devices you expose, with its settings in Home
-Assistant's sidebar. Replies start speaking after about 0.7 s instead of 2.8 s.
-*(2026-11-06)*
-
 [Full changelog ↓](#shipped)
 
 ---
 
 ## Up next
-
-### Hand work to coding agents
-
-*Done on `main`; ships in the next release.*
-
-> "Ask OpenCode why the tests fail." The assistant hands the job over and tells
-> you what the agent found.
-
-Fono already gives coding agents a voice over MCP: they speak to you and hear
-your answer. This is the other direction, over ACP (Agent Client Protocol): you
-ask the assistant for something that needs files or programs, and it hands the
-job to a coding agent, which works in the background. When it is done, Fono
-says a short report, shows a notification and saves the agent's whole answer in
-the conversation history. Follow-ups continue the same agent session.
-
-It works with OpenCode, Goose and Gemini CLI, with Claude Code and Codex through
-their ACP adapters, and with any command that speaks ACP, so an agent on another
-machine or in a container is one `ssh` or `podman exec` away. Every installed
-agent is on with no setup. Fono refuses every permission request the agent sends,
-and after the wake word only enrolled voices may hand work over. Guide:
-[`docs/coding-agents.md`](docs/coding-agents.md#handing-work-to-an-agent).
 
 ### "Hey Fono", a wake word of Fono's own
 
@@ -231,6 +209,15 @@ assistant provider.
 ## Shipped
 
 Newest first.
+
+- ![v0.23.0](https://img.shields.io/badge/v0.23.0-2026--12--08-blue?style=flat-square)
+  **The assistant hands work to coding agents.** Ask for something that needs
+  your computer and the assistant hands it to OpenCode, Goose, Gemini CLI,
+  Claude Code or Codex (or any agent that speaks ACP, also over `ssh`), says it
+  is on it, and says the result when the agent is done. Installed agents are on
+  with no setup; the history lists the commands each job ran. Also: a new look
+  for the settings page, the assistant key on GNOME 46, a voice per program
+  with Supertonic, and coding agents that speak only when it matters.
 
 - ![v0.22.0](https://img.shields.io/badge/v0.22.0-2026--12--06-blue?style=flat-square)
   **Fono speaks through your network speakers.** Nest Hubs and other Cast
