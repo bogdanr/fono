@@ -23,13 +23,20 @@ const MAX_KEY_LEN: usize = 512;
 /// cleanup, with a key Fono can test. The unwired stubs carry no key
 /// validation, so this also keeps them out.
 fn runs_full_dictation(p: &CloudProvider) -> bool {
-    p.stt.is_some() && p.polish.is_some() && p.key_validation.is_some()
+    has_stt(p) && p.polish.is_some() && p.key_validation.is_some()
+}
+
+/// Whether the provider offers speech-to-text that Fono has a client for.
+fn has_stt(p: &CloudProvider) -> bool {
+    p.stt.is_some()
+        && crate::providers::parse_stt_backend(p.id)
+            .is_some_and(|b| crate::providers::stt_backend_wired(&b))
 }
 
 /// Whether a provider is worth offering at all on the onboarding screen:
 /// it covers at least one capability and its key can be tested.
 fn offerable(p: &CloudProvider) -> bool {
-    (p.stt.is_some() || p.polish.is_some()) && p.key_validation.is_some()
+    (has_stt(p) || p.polish.is_some()) && p.key_validation.is_some()
 }
 
 /// Providers for the "free" row: an ongoing free tier that covers full

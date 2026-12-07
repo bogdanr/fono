@@ -2294,6 +2294,12 @@ async fn handle_client(
             }
             None => Response::Error("daemon is in degraded mode (no orchestrator)".into()),
         },
+        Request::AssistantToggle => {
+            // Through the state machine, as a key press is: the first press
+            // starts capture, the next ends it and runs the reply.
+            send_translated(HotkeyAction::AssistantPressed);
+            Response::Ok
+        }
         Request::AssistantForget => match orchestrator.as_ref() {
             Some(o) => {
                 o.on_assistant_forget().await;

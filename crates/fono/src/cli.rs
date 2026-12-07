@@ -501,8 +501,12 @@ pub enum Cmd {
 pub enum UseCmd {
     /// Switch the active STT backend.
     Stt {
-        /// local | groq | openai | deepgram | assemblyai | cartesia | azure | speechmatics | google | nemotron
+        /// local | groq | openai | deepgram | gemini | elevenlabs | speechmatics | cartesia | openrouter | wyoming
         backend: String,
+        /// Address of the Wyoming server, for `wyoming`: `tcp://host:10300`,
+        /// `host:port` or `host`.
+        #[arg(long)]
+        uri: Option<String>,
     },
     /// Switch the active polish backend.
     Polish {
@@ -526,7 +530,7 @@ pub enum UseCmd {
     },
     /// Switch STT + LLM to a paired cloud preset.
     Cloud {
-        /// groq | cerebras | openai | anthropic | openrouter | deepgram | assemblyai
+        /// groq | gemini | cerebras | openai | anthropic | openrouter | deepgram | elevenlabs | speechmatics | cartesia
         provider: String,
     },
     /// Switch the text-injection backend. On GNOME-Wayland Fono
@@ -730,6 +734,10 @@ pub enum ConfigCmd {
 pub enum AssistantCmd {
     /// Start assistant audio capture. Mirrors holding F8.
     Press,
+    /// Start capture, or end it and run the reply if it is running.
+    /// Mirrors a tap of F8; desktop shortcuts that run one command per
+    /// key press bind this.
+    Toggle,
     /// End capture and run the streaming reply (STT → chat → TTS).
     /// Mirrors releasing F8.
     Release,
@@ -918,6 +926,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             let req = match action {
                 AssistantCmd::Press => Request::AssistantHoldPress,
                 AssistantCmd::Release => Request::AssistantHoldRelease,
+                AssistantCmd::Toggle => Request::AssistantToggle,
             };
             ipc_simple(&paths, req).await
         }
@@ -2246,15 +2255,9 @@ fn apply_backend_overrides(
     stt: Option<&str>,
     polish: Option<&str>,
 ) -> Result<()> {
-    use fono_core::providers::{parse_llm_backend, parse_stt_backend};
+    use fono_core::providers::parse_llm_backend;
     if let Some(s) = stt {
-        let backend = parse_stt_backend(s).ok_or_else(|| {
-            anyhow::anyhow!(
-                "unknown STT backend {s:?}; valid: local, groq, openai, deepgram, \
-                 assemblyai, cartesia, azure, speechmatics, google, nemotron"
-            )
-        })?;
-        set_active_stt(cfg, backend);
+        set_active_stt(cfg, parse_usable_stt(s)?);
     }
     if let Some(l) = polish {
         let backend = parse_llm_backend(l).ok_or_else(|| {
@@ -2271,6 +2274,21 @@ fn apply_backend_overrides(
 /// Atomically swap the active STT backend in the config struct without
 /// touching unrelated fields. Provider-switching plan task S5 — never
 /// drop user customisations (hotkeys, prompts, history settings).
+/// Parse a speech-to-text backend the user asked for, refusing names Fono
+/// knows but has no client for.
+fn parse_usable_stt(s: &str) -> Result<fono_core::config::SttBackend> {
+    use fono_core::providers::{parse_stt_backend, stt_backend_str, stt_backend_wired};
+    let backend = parse_stt_backend(s)
+        .ok_or_else(|| anyhow::anyhow!("unknown STT backend {s:?}; valid: local, groq, openai, deepgram, gemini, elevenlabs, speechmatics, cartesia, openrouter, wyoming"))?;
+    if !stt_backend_wired(&backend) {
+        anyhow::bail!(
+            "{} speech-to-text isn't available in Fono yet; valid: local, groq, openai, deepgram, gemini, elevenlabs, speechmatics, cartesia, openrouter, wyoming",
+            stt_backend_str(&backend)
+        );
+    }
+    Ok(backend)
+}
+
 pub fn set_active_stt(cfg: &mut Config, backend: fono_core::config::SttBackend) {
     cfg.stt.backend = backend;
     // Clear stale cloud sub-block so the factory falls through to the
@@ -2344,17 +2362,28 @@ pub fn set_active_llm(cfg: &mut Config, backend: fono_core::config::LlmBackend) 
 async fn use_cmd(paths: &Paths, action: UseCmd) -> Result<()> {
     use fono_core::config::{LlmBackend, SttBackend};
     use fono_core::providers::{
-        cloud_pair, llm_backend_str, parse_llm_backend, parse_stt_backend, parse_tts_backend,
-        stt_backend_str, tts_backend_str,
+        cloud_pair, llm_backend_str, parse_llm_backend, parse_tts_backend, stt_backend_str,
+        tts_backend_str,
     };
 
     let path = paths.config_file();
     let mut cfg = Config::load(&path)?;
     let summary: String = match action {
-        UseCmd::Stt { backend } => {
-            let b = parse_stt_backend(&backend).ok_or_else(|| {
-                anyhow::anyhow!("unknown STT backend {backend:?}; try local, groq, openai, …")
-            })?;
+        UseCmd::Stt { backend, uri } => {
+            let b = parse_usable_stt(&backend)?;
+            if let Some(uri) = uri {
+                if b != fono_core::config::SttBackend::Wyoming {
+                    anyhow::bail!("--uri only applies to `fono use stt wyoming`");
+                }
+                cfg.stt.wyoming.get_or_insert_with(Default::default).uri = uri;
+            } else if b == fono_core::config::SttBackend::Wyoming
+                && cfg.stt.wyoming.as_ref().is_none_or(|w| w.uri.trim().is_empty())
+            {
+                anyhow::bail!(
+                    "`fono use stt wyoming` needs a server: add `--uri tcp://host:10300`, \
+                     or pick one under Discovered on LAN in the tray (`fono discover` lists them)"
+                );
+            }
             set_active_stt(&mut cfg, b.clone());
             cfg.save(&path)?;
             format!("stt = {}", stt_backend_str(&b))
@@ -2421,8 +2450,8 @@ async fn use_cmd(paths: &Paths, action: UseCmd) -> Result<()> {
         UseCmd::Cloud { provider } => {
             let (s, l) = cloud_pair(&provider).ok_or_else(|| {
                 anyhow::anyhow!(
-                    "unknown cloud preset {provider:?}; try groq, cerebras, openai, anthropic, \
-                     openrouter, deepgram, assemblyai"
+                    "unknown cloud preset {provider:?}; try groq, gemini, cerebras, openai, \
+                     anthropic, openrouter, deepgram, elevenlabs, speechmatics, cartesia"
                 )
             })?;
             set_active_stt(&mut cfg, s.clone());

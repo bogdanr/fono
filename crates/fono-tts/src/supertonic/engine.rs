@@ -442,7 +442,7 @@ impl TextToSpeech for SupertonicLocal {
     async fn synthesize(
         &self,
         text: &str,
-        _voice: Option<&str>,
+        voice: Option<&str>,
         lang: Option<&str>,
     ) -> Result<TtsAudio> {
         let sample_rate = self.cfg.sample_rate as u32;
@@ -457,7 +457,12 @@ impl TextToSpeech for SupertonicLocal {
 
         // One engine handle + RNG moved into the blocking task; inference is
         // CPU-bound and blocking, so keep it off the async runtime.
-        let engine = self.clone_handle();
+        let mut engine = self.clone_handle();
+        // A per-call voice ("3", the number a program was given) picks the
+        // speaker; without one, the configured speaker speaks.
+        if let Some(sid) = voice.and_then(super::style::speaker_id) {
+            engine.sid = sid;
+        }
         let span = current_span("tts.supertonic_synthesize", "assistant.tts", "tts");
         let n_chunks = chunks.len();
         let pcm = tokio::task::spawn_blocking(move || engine.synthesize_blocking(&chunks, &lang))

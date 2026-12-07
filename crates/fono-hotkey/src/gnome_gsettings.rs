@@ -11,7 +11,7 @@
 //! ## Permanent bindings
 //!
 //! - F7 → `fono toggle`
-//! - F8 → `fono assistant`
+//! - F8 → `fono assistant toggle`
 //!
 //! Each invokes the Fono CLI, which routes via IPC to the running
 //! daemon. The downside vs the portal listener is no press/release
@@ -101,7 +101,12 @@ pub fn spawn(
 
     // Permanent entries.
     set_entry(PATH_DICTATION, "Fono dictation", &format!("{exe_s} toggle"), dictation_key)?;
-    set_entry(PATH_ASSISTANT, "Fono assistant", &format!("{exe_s} assistant"), assistant_key)?;
+    set_entry(
+        PATH_ASSISTANT,
+        "Fono assistant",
+        &format!("{exe_s} assistant toggle"),
+        assistant_key,
+    )?;
 
     // Ensure both paths are in the array. The cancel path is *not*
     // added here — the worker thread manages it dynamically. We do

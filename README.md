@@ -105,7 +105,7 @@ Local by default, and each part can switch to a cloud provider on its own. Model
 
 | Part | On your computer | Cloud |
 |------|------------------|-------|
-| Speech-to-text | Whisper (bundled) | Groq · OpenAI · Gemini · Deepgram · Cartesia · AssemblyAI · Speechmatics · ElevenLabs |
+| Speech-to-text | Whisper (bundled) | Groq · OpenAI · Gemini · Deepgram · Cartesia · Speechmatics · ElevenLabs · OpenRouter |
 | Cleanup | llama.cpp (bundled)\* · Ollama | Cerebras · Groq · OpenAI · Anthropic · Gemini · OpenRouter |
 | Assistant | llama.cpp (bundled)\* · Ollama | OpenAI · Groq · Anthropic · Cerebras · Gemini · OpenRouter |
 | Live conversation | — | Gemini Live, hands-free back-and-forth |

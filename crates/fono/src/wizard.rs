@@ -190,15 +190,13 @@ enum PrimaryPick {
     Customize,
 }
 
-/// Whether the catalogue entry's STT capability is actually wired in
-/// `fono-stt::factory`. azure/google/nemotron exist as `SttBackend`
-/// variants (and carry catalogue `SttDefaults`) but are unwired stubs
-/// — the factory returns "not yet implemented" for them — so they are
-/// excluded everywhere the wizard offers STT.
+/// Whether the catalogue entry's STT capability has a client in
+/// `fono-stt::factory`. AssemblyAI, Azure, Google and Nemotron exist as
+/// `SttBackend` variants (and carry catalogue `SttDefaults`) but have no
+/// client, so they are excluded everywhere the wizard offers STT.
 fn is_stt_wired(entry: &CloudProvider) -> bool {
     entry.stt.is_some()
-        && parse_stt_backend(entry.id).is_some()
-        && !matches!(entry.id, "azure" | "google" | "nemotron")
+        && parse_stt_backend(entry.id).is_some_and(|b| fono_core::providers::stt_backend_wired(&b))
 }
 
 /// Whether the catalogue entry's polish capability is actually wired in
@@ -2914,8 +2912,8 @@ mod tests {
         );
 
         // Rows for every wired primary candidate in catalogue order.
-        // Amended design: speech-only providers (Deepgram, AssemblyAI,
-        // Cartesia, Speechmatics) now appear alongside the LLM-capable
+        // Amended design: speech-only providers (Deepgram, Cartesia,
+        // Speechmatics) now appear alongside the LLM-capable
         // ones; the `·` glyph renders their missing capabilities.
         let rows: Vec<String> =
             candidates.iter().map(|p| primary_row(p, provider_col_width)).collect();
@@ -2935,8 +2933,6 @@ mod tests {
                 "OpenRouter     ✓          ✓          ✓          ✓          ·          ·"
                     .to_string(),
                 "Deepgram       ✓          ·          ·          ✓          ·          ·"
-                    .to_string(),
-                "AssemblyAI     ✓          ·          ·          ·          ·          ·"
                     .to_string(),
                 "Cartesia       ✓          ·          ·          ✓          ·          ·"
                     .to_string(),
@@ -2961,15 +2957,14 @@ mod tests {
     #[test]
     fn primary_candidates_include_every_wired_provider_exclude_stubs() {
         let ids: Vec<&str> = primary_candidates_vec().iter().map(|p| p.id).collect();
-        // Unwired stubs never qualify: azure/google/nemotron STT are not
-        // wired in the factories.
-        for stub in ["azure", "google", "nemotron"] {
+        // Providers whose STT has no client never qualify.
+        for stub in ["assemblyai", "azure", "google", "nemotron"] {
             assert!(!ids.contains(&stub), "{stub} is unwired and must be excluded");
         }
         // Amended design: every provider with at least one wired
         // capability appears — including the speech-only ones that used
-        // to be secondary-only (cartesia / deepgram / assemblyai /
-        // speechmatics) and Gemini (STT/polish/assistant/TTS all wired
+        // to be secondary-only (cartesia / deepgram / speechmatics) and
+        // Gemini (STT/polish/assistant/TTS all wired
         // on the single key, ADR 0034).
         for must in [
             "openai",
@@ -2979,7 +2974,6 @@ mod tests {
             "gemini",
             "openrouter",
             "deepgram",
-            "assemblyai",
             "cartesia",
             "elevenlabs",
             "speechmatics",
@@ -2987,7 +2981,7 @@ mod tests {
             assert!(ids.contains(&must), "{must} must be a primary candidate");
         }
         // Exactly that set, nothing else.
-        assert_eq!(ids.len(), 11, "unexpected primary candidate set: {ids:?}");
+        assert_eq!(ids.len(), 10, "unexpected primary candidate set: {ids:?}");
     }
 
     /// The first question lists every free service, then "I have a key",

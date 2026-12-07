@@ -100,9 +100,7 @@ const STT_PROVIDERS = [
   ['groq', 'Groq', 'whisper-large-v3-turbo'], ['deepgram', 'Deepgram', 'nova-3'],
   ['openai', 'OpenAI', 'whisper-1'], ['gemini', 'Gemini', 'gemini-flash-lite-latest'],
   ['elevenlabs', 'ElevenLabs', 'scribe_v1'], ['speechmatics', 'Speechmatics', 'enhanced'],
-  ['cartesia', 'Cartesia', 'ink-whisper'], ['assemblyai', 'AssemblyAI', 'best'],
-  ['azure', 'Azure', 'whisper'], ['google', 'Google', 'default'],
-  ['nemotron', 'Nemotron', 'whisper-large-v3'], ['openrouter', 'OpenRouter', 'whisper-large-v3-turbo'],
+  ['cartesia', 'Cartesia', 'ink-whisper'], ['openrouter', 'OpenRouter', 'whisper-large-v3-turbo'],
 ];
 const POLISH_PROVIDERS = [
   ['local', 'Local model', 'on-device'], ['openai', 'OpenAI', 'gpt-5.6-luna'],

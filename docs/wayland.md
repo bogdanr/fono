@@ -112,7 +112,7 @@ override for diagnostics):
    `xdg-desktop-portal-gnome` 46 doesn't yet expose GlobalShortcuts).
    Fono writes the `dictation` and `assistant` bindings into
    `org.gnome.settings-daemon.plugins.media-keys.custom-keybindings`
-   pointing at `fono toggle` and `fono assistant`; the CLI then
+   pointing at `fono toggle` and `fono assistant toggle`; the CLI then
    routes the action through IPC to the running daemon. Press /
    release semantics are lost on this path (no long-press
    push-to-talk), but the toggle behaviour works.

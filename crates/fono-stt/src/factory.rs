@@ -187,9 +187,9 @@ fn build_configured(
         }
         SttBackend::Wyoming => build_wyoming(cfg, secrets, languages),
         other => Err(anyhow!(
-            "STT backend {other:?} is not yet implemented in this build; \
-             pick `groq`, `openai`, `openrouter`, `cartesia`, `deepgram`, `speechmatics`, \
-             `elevenlabs`, `wyoming`, or `local` \
+            "STT backend {other:?} has no client in Fono yet; \
+             pick `groq`, `openai`, `gemini`, `openrouter`, `cartesia`, `deepgram`, \
+             `speechmatics`, `elevenlabs`, `wyoming`, or `local` \
              (rebuild with `--features whisper-local` for `local`)"
         )),
     }

@@ -508,14 +508,22 @@ fn cloud_palette(
     fono_core::provider_catalog::tts_palette(id)
 }
 
+/// The voices the configured local engine can speak, so each program is
+/// given one that engine honours.
 #[cfg(feature = "tts-local")]
 fn local_palette(cfg: &Config) -> fono_core::voice_palette::Palette {
+    use fono_core::config::TtsLocalEngine;
+    let engine = match cfg.tts.local.engine {
+        TtsLocalEngine::Supertonic => return fono_tts::voices::supertonic_palette(),
+        TtsLocalEngine::Piper => "piper",
+        TtsLocalEngine::Kokoro => "kokoro",
+    };
     // Normalise configured languages to base codes (the catalog keys on
     // `en`, `ro`, …) before asking for the gendered local palette.
     let langs: Vec<String> =
         cfg.general.languages.iter().map(|l| fono_tts::local_router::base_lang(l)).collect();
     let refs: Vec<&str> = langs.iter().map(String::as_str).collect();
-    fono_tts::voices::local_palette(&refs).unwrap_or_default()
+    fono_tts::voices::engine_palette(&refs, engine).unwrap_or_default()
 }
 
 #[cfg(not(feature = "tts-local"))]

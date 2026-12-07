@@ -34,6 +34,19 @@ pub const fn stt_backend_str(b: &SttBackend) -> &'static str {
     }
 }
 
+/// Whether Fono has a client for this speech-to-text backend. AssemblyAI,
+/// Azure, Google Cloud Speech and Nemotron are named in the config schema,
+/// so a config naming one still loads, but they have no client: they are
+/// kept out of every list that offers a backend, and choosing one is
+/// refused.
+#[must_use]
+pub const fn stt_backend_wired(b: &SttBackend) -> bool {
+    !matches!(
+        b,
+        SttBackend::AssemblyAI | SttBackend::Azure | SttBackend::Google | SttBackend::Nemotron
+    )
+}
+
 /// Parse a CLI-style provider string into a `SttBackend`. Returns `None`
 /// for unknown strings; caller surfaces a clear error.
 #[must_use]
@@ -232,8 +245,8 @@ pub const fn tts_requires_key(b: &TtsBackend) -> bool {
 /// catalogue entry lacks an STT capability (e.g. Cerebras, Anthropic,
 /// OpenRouter), the pair falls back to Groq's whisper-turbo — the
 /// de-facto fast cloud STT today. When the entry lacks an LLM
-/// capability (Deepgram, AssemblyAI), the pair falls back to Cerebras
-/// for cleanup.
+/// capability (Deepgram), the pair falls back to Cerebras for cleanup.
+/// `None` for a provider whose speech-to-text has no client yet.
 #[must_use]
 pub fn cloud_pair(name: &str) -> Option<(SttBackend, LlmBackend)> {
     let id = name.to_ascii_lowercase();
@@ -241,9 +254,12 @@ pub fn cloud_pair(name: &str) -> Option<(SttBackend, LlmBackend)> {
     // Resolve STT: prefer the entry's own STT capability, otherwise
     // fall back to Groq's whisper-turbo.
     let stt = if entry.stt.is_some() { parse_stt_backend(entry.id)? } else { SttBackend::Groq };
+    if !stt_backend_wired(&stt) {
+        return None;
+    }
     // Resolve LLM: prefer the entry's own LLM capability, otherwise
     // fall back to Cerebras for cleanup (for STT-only providers like
-    // Deepgram and AssemblyAI).
+    // Deepgram).
     let llm =
         if entry.polish.is_some() { parse_llm_backend(entry.id)? } else { LlmBackend::Cerebras };
     Some((stt, llm))
@@ -487,6 +503,25 @@ pub fn configured_tts_backends(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backends_without_a_client_are_never_offered() {
+        for b in
+            [SttBackend::AssemblyAI, SttBackend::Azure, SttBackend::Google, SttBackend::Nemotron]
+        {
+            assert!(!stt_backend_wired(&b), "{b:?}");
+            assert_eq!(cloud_pair(stt_backend_str(&b)), None, "{b:?}");
+            assert!(
+                !crate::onboarding::other_providers()
+                    .iter()
+                    .chain(crate::onboarding::free_dictation_providers().iter())
+                    .any(|p| p.id == stt_backend_str(&b)),
+                "{b:?} is on the welcome screen"
+            );
+        }
+        assert!(stt_backend_wired(&SttBackend::Deepgram));
+        assert!(cloud_pair("deepgram").is_some());
+    }
 
     #[test]
     fn stt_roundtrip() {

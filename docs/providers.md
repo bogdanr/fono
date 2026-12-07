@@ -28,7 +28,6 @@ rationale.
 | **OpenRouter** | ✓   | ✓           | ✓              | *(route-dependent)*          | *(route-dependent)*              | ✓ Grok Voice              |
 | **Cartesia**   | ✓   | —           | —              | —                            | —                                | ✓ Sonic-3.5               |
 | **Deepgram**   | ✓   | —           | —              | —                            | —                                | ✓ Aura-2                  |
-| **AssemblyAI** | *(not wired)* | —     | —              | —                            | —                                | —                         |
 | **Speechmatics** | ✓ | —           | —              | —                            | —                                | ✓ preview (English)       |
 | **ElevenLabs** | ✓   | —           | —              | —                            | —                                | ✓ Eleven v3               |
 
@@ -38,7 +37,7 @@ from the catalogue, and every capability it doesn't cover transparently
 leans on the local backend (local Whisper for STT, embedded GGUF for
 cleanup, the on-device voice for TTS). The primary picker therefore
 lists **every** provider with at least one wired capability — including
-speech-only ones like Speechmatics, Deepgram, AssemblyAI, and Cartesia
+speech-only ones like Speechmatics, Deepgram and Cartesia
 — not just the LLM-capable rows. Assistant chat stays opt-in. Any
 provider with STT + an LLM can drive the assistant end-to-end today —
 TTS is optional (without it the reply is shown as on-screen text). OpenAI,
@@ -73,7 +72,7 @@ models. Checked against each pricing page on 2026-10-06:
 | Cerebras | Ongoing free tier, no speech-to-text | Other services |
 | ElevenLabs, Cartesia | Ongoing free plan, speech only | Other services |
 | OpenRouter | Free models exist, but Fono's defaults are paid | Other services, one-click sign-in |
-| Deepgram, AssemblyAI, Speechmatics | One-off trial credit | Other services |
+| Deepgram, Speechmatics | One-off trial credit | Other services |
 | OpenAI, Anthropic | Paid | Other services |
 
 OpenRouter connects without copying a key: Fono opens OpenRouter's
@@ -200,7 +199,7 @@ retries once automatically on a stall.
 | OpenAI        | cloud HTTP + WS | `gpt-transcribe` (default), `gpt-4o-transcribe`, `whisper-1`; live preview always uses `gpt-live-transcribe` | `OPENAI_API_KEY`      | yes (realtime session, opt-in) |
 | Deepgram      | cloud WS   | `nova-2`, `nova-3`                     | `DEEPGRAM_API_KEY`    | yes |
 | Cartesia      | cloud HTTP | `ink-whisper` (batch only; `ink-2` is realtime-only and not wired yet) | `CARTESIA_API_KEY`    | no  |
-| AssemblyAI    | —          | in the catalogue, but no client is built yet: selecting it fails with "not yet implemented" | `ASSEMBLYAI_API_KEY`  | —   |
+| AssemblyAI    | —          | named in the config schema, but Fono has no client for it yet, so it isn't offered and `fono use stt assemblyai` is refused (the same holds for `azure`, `google` and `nemotron`) | `ASSEMBLYAI_API_KEY`  | —   |
 | Speechmatics  | cloud WS   | `enhanced`, `standard` (accuracy tiers) | `SPEECHMATICS_API_KEY` | yes |
 | ElevenLabs    | cloud HTTP | `scribe_v1` (Scribe; batch only) | `ELEVENLABS_API_KEY`  | no  |
 | Gemini        | cloud HTTP | `gemini-flash-lite-latest` (prompt-driven; batch only) | `GEMINI_API_KEY` | no |

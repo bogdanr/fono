@@ -209,6 +209,23 @@ pub fn local_palette(languages: &[&str]) -> Result<Palette> {
     Ok(Palette::new(out))
 }
 
+/// The palette for a pinned catalog engine (`"piper"` / `"kokoro"`): that
+/// engine's voices for the given active base languages, or for every
+/// language when `languages` is empty.
+pub fn engine_palette(languages: &[&str], engine: &str) -> Result<Palette> {
+    let voices = catalog()?.into_iter().filter(|v| {
+        v.engine == engine && (languages.is_empty() || languages.contains(&v.language.as_str()))
+    });
+    Ok(Palette::new(voices.map(|v| PaletteVoice::new(v.name.clone(), v.gender())).collect()))
+}
+
+/// Supertonic's palette: its speakers by number, `"0"` to `"9"`. The pack
+/// speaks every language with every speaker and does not label gender.
+#[must_use]
+pub fn supertonic_palette() -> Palette {
+    Palette::new((0..10).map(|i| PaletteVoice::new(i.to_string(), Gender::Neutral)).collect())
+}
+
 /// All espeak-ng dictionaries declared in the catalog.
 pub fn dicts() -> Result<Vec<Dict>> {
     let parsed: Catalog =
@@ -429,6 +446,23 @@ mod tests {
         // Piper voices have no naming convention → neutral.
         let piper = by_name("ro_RO-mihai-medium").unwrap().unwrap();
         assert_eq!(piper.gender(), Gender::Neutral);
+    }
+
+    #[test]
+    fn supertonic_palette_is_its_ten_speakers() {
+        let palette = supertonic_palette();
+        let ids: Vec<&str> =
+            palette.labelled().iter().map(|(_, v)| v.backend_id.as_str()).collect();
+        assert_eq!(ids, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+    }
+
+    #[test]
+    fn engine_palette_keeps_to_the_pinned_engine() {
+        let piper = engine_palette(&["en"], "piper").unwrap();
+        assert!(!piper.is_empty());
+        let kokoro: Vec<String> =
+            for_engine("kokoro").unwrap().into_iter().map(|v| v.name).collect();
+        assert!(piper.labelled().iter().all(|(_, v)| !kokoro.contains(&v.backend_id)));
     }
 
     #[test]

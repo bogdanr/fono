@@ -166,6 +166,11 @@ pub enum Request {
     /// tray's "Speak on" choice applies without restarting the agent.
     /// Answered with [`Response::SpeakOn`].
     SpeakOn,
+    /// One press of the assistant key in toggle mode: the first starts
+    /// capture, the next ends it and runs the reply, as a tap of F8 does.
+    /// For shortcut systems that run a command per key press and never
+    /// report the release, such as GNOME's custom keybindings.
+    AssistantToggle,
 }
 
 /// Sub-state of an MCP voice interaction. Logged on the daemon side

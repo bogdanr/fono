@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Each voice has its own permissions.** On the Speakers page, every enrolled
   voice has Tools and Agents ticks for turns that the wake word or a satellite
   started. The assistant key is never limited.
+- **`fono use stt wyoming --uri tcp://host:10300`** points speech-to-text at a
+  Wyoming server. Without `--uri`, and with no server already set, the
+  command now says how to give one instead of leaving dictation broken.
+- **`fono assistant toggle`** starts the assistant, or ends the recording and
+  runs the reply, like a tap of F8.
 
 ### Changed
 
@@ -48,6 +53,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Coding agents are checked by themselves** when you open their section on
   the settings page and when you switch one on. A tick or cross beside each
   agent replaces the Test buttons; hover it for the details.
+- **Speech-to-text services Fono has no client for are no longer offered:**
+  AssemblyAI, Azure, Google Cloud Speech and Nemotron. The settings page, setup
+  and `fono use` offered them, and choosing one stopped dictation working.
+  `fono use stt` now refuses them; a config that already names one still
+  loads.
+
+### Fixed
+
+- **The assistant key works on GNOME 46 and older,** including Ubuntu 24.04.
+  There, Fono registers its keys as GNOME custom shortcuts, and the F8
+  shortcut ran an incomplete command, so it did nothing. It now runs
+  `fono assistant toggle`: one press starts the recording, the next ends it.
+  Fono rewrites the shortcut when it starts.
+- **With the default on-device voice, each program speaks in a voice of its
+  own again.** Supertonic ignored the voice a program was given, so every
+  coding agent sounded the same, and `fono voices` listed Kokoro and Piper
+  voices that Supertonic can't use. Programs now get one of Supertonic's 10
+  speakers, and with Piper or Kokoro pinned, voices from that engine only.
 
 ## [0.22.0] — 2026-12-06
 
