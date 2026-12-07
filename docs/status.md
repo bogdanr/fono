@@ -1,21 +1,24 @@
 # Fono — Project Status
 Last updated: 2026-12-08
 
-## 2026-12-08 — Release 0.23.0 prepared
+## 2026-12-08 — Release 0.23.0
 
 Version 0.23.0: the assistant hands work to coding agents (ACP), the
 settings page restyle, the GNOME 46 assistant key fix, a voice per program
 with Supertonic, quieter coding agents, and the yanked `pin-project-lite`
 bump that turns CI green. CHANGELOG, ROADMAP (hand-off moved to Shipped,
-v0.23.0 added to Recently shipped) and README updated. Not tagged or pushed.
+v0.23.0 added to Recently shipped) and README updated.
 
-Size: 25,238,064 B (`release-slim`), +266,112 B over 0.22.0's 24,971,952 B;
+Size: 25,241,776 B (`release-slim`), +269,824 B over 0.22.0's 24,971,952 B;
 under the 25 MiB budget. Mostly the hand-off (about 200 KB) and the settings
 page font (32 KB).
 
-Not checked here: the macOS and Windows tray backends (gear icon) are not
-compiled on this machine; CI builds both. The hand-off flow and the gear by
-eye and ear through the daemon after the last changes.
+CI on the pushed release commit: every build and test job passed, macOS and
+Windows included; the advisory audit failed on two new `serde_json` advisories
+(RUSTSEC-2026-0649, -0650), fixed by updating to 1.0.157 before tagging.
+
+Not checked: the hand-off flow and the gear icon by eye and ear through the
+daemon after the last changes.
 
 ## 2026-12-07 — Coding agents speak only when it matters
 

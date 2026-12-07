@@ -67,6 +67,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **JSON from other programs and the network is read safely.** Fono reads JSON
+  from coding agents, Home Assistant and other MCP servers, and the settings
+  page. The JSON library is updated from 1.0.149 to 1.0.157 for two advisories:
+  deeply nested input could overflow the stack (RUSTSEC-2026-0650), and one
+  kind of value skipped validation (RUSTSEC-2026-0649).
 - **The assistant key works on GNOME 46 and older,** including Ubuntu 24.04.
   There, Fono registers its keys as GNOME custom shortcuts, and the F8
   shortcut ran an incomplete command, so it did nothing. It now runs
