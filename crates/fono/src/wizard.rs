@@ -677,6 +677,7 @@ fn tts_short_label(b: &TtsBackend) -> &'static str {
         TtsBackend::Cartesia => "Cartesia",
         TtsBackend::Deepgram => "Deepgram",
         TtsBackend::ElevenLabs => "ElevenLabs",
+        TtsBackend::Fish => "Fish Audio",
         TtsBackend::Speechmatics => "Speechmatics",
         TtsBackend::Gemini => "Gemini",
         TtsBackend::Wyoming => "Wyoming",
@@ -2572,14 +2573,14 @@ mod tests {
             [false, true, true, false, false, false],
         );
         // OpenRouter: STT (Whisper Turbo) + LLM + Assistant + TTS
-        // (OpenAI Mini TTS, swapped in from Kokoro), no Vision/Search
+        // (OpenAI Mini TTS, swapped in from Kokoro) + Vision, no Search
         // yet. OpenRouter proxies OpenAI-compatible
         // /v1/audio/transcriptions to Groq's Whisper Turbo when the
         // model id is `openai/whisper-large-v3-turbo`.
         let openrouter = primary_capabilities(find("openrouter").expect("openrouter entry"));
         assert_eq!(openrouter[..2], [true, true]);
         assert!(openrouter[2], "OpenRouter exposes an assistant chat");
-        assert!(!openrouter[4], "no multimodal model wired for OpenRouter");
+        assert!(openrouter[4], "OpenRouter's default assistant model takes images");
         assert!(!openrouter[5], "no native web-search tool for OpenRouter");
     }
 
@@ -2625,9 +2626,12 @@ mod tests {
         // multimodal model and no native search tool — line stays
         // absent.
         assert!(assistant_extras_summary(find("groq").unwrap(), &opted_in).is_none());
-        // Cerebras / OpenRouter: no multimodal, no native search.
+        // Cerebras: no multimodal, no native search.
         assert!(assistant_extras_summary(find("cerebras").unwrap(), &defaults).is_none());
-        assert!(assistant_extras_summary(find("openrouter").unwrap(), &defaults).is_none());
+        // OpenRouter: vision, no native search.
+        let s = assistant_extras_summary(find("openrouter").unwrap(), &defaults)
+            .expect("openrouter has vision extra");
+        assert!(s.contains("vision") && !s.contains("web search"), "{s}");
         // STT-only providers have no assistant entry.
         assert!(assistant_extras_summary(find("assemblyai").unwrap(), &defaults).is_none());
     }
@@ -2920,7 +2924,7 @@ mod tests {
                     .to_string(),
                 "Google Gemini  ✓          ✓          ✓          ✓          ✓          ✓"
                     .to_string(),
-                "OpenRouter     ✓          ✓          ✓          ✓          ·          ·"
+                "OpenRouter     ✓          ✓          ✓          ✓          ✓          ·"
                     .to_string(),
                 "Deepgram       ✓          ·          ·          ✓          ·          ·"
                     .to_string(),
@@ -2929,6 +2933,8 @@ mod tests {
                 "ElevenLabs     ✓          ·          ·          ✓          ·          ·"
                     .to_string(),
                 "Speechmatics   ✓          ·          ·          ✓          ·          ·"
+                    .to_string(),
+                "Fish Audio     ·          ·          ·          ✓          ·          ·"
                     .to_string(),
             ]
         );
@@ -2967,11 +2973,12 @@ mod tests {
             "cartesia",
             "elevenlabs",
             "speechmatics",
+            "fish",
         ] {
             assert!(ids.contains(&must), "{must} must be a primary candidate");
         }
         // Exactly that set, nothing else.
-        assert_eq!(ids.len(), 10, "unexpected primary candidate set: {ids:?}");
+        assert_eq!(ids.len(), 11, "unexpected primary candidate set: {ids:?}");
     }
 
     /// The first question lists every free service, then "I have a key",

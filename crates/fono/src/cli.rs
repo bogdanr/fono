@@ -198,6 +198,40 @@ pub enum Cmd {
         #[arg(short = 'f', long = "follow")]
         follow: bool,
     },
+    /// Measure how well vision models point at a button on a screenshot.
+    ///
+    /// Draws a page of 40 buttons, renders it with headless Chromium, asks
+    /// each model where each button is and scores the answers. Sends the
+    /// test page to each provider measured, and nothing from your screen.
+    #[cfg(feature = "bench-point")]
+    #[command(hide = true)]
+    BenchPoint {
+        /// Providers to measure, each with its catalogue vision model.
+        #[arg(long, value_delimiter = ',', default_value = "openai,anthropic,gemini")]
+        providers: Vec<String>,
+        /// Measure this model instead, as provider=model. Repeatable.
+        #[arg(long = "model")]
+        models: Vec<String>,
+        /// Long edge of each image size to try, in pixels.
+        #[arg(long, value_delimiter = ',', default_value = "1280,1600")]
+        sizes: Vec<u32>,
+        /// How positions are asked for: on a 0 to 1000 scale, in image
+        /// pixels, or both.
+        #[arg(long, value_delimiter = ',', default_value = "scale,pixels")]
+        coords: Vec<String>,
+        /// Questions in flight at once, per model.
+        #[arg(long, default_value_t = 4)]
+        concurrency: usize,
+        /// Ask about only this many buttons of each width.
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Write the page and its images and stop, sending nothing.
+        #[arg(long)]
+        page_only: bool,
+        /// Where to write the page, images and results.
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+    },
     /// Measure whether spoken commands actually work, against this home.
     ///
     /// Says each fixture out loud, in text, through exactly the path a real
@@ -838,10 +872,29 @@ pub enum VoicesCmd {
     /// List the active TTS backend's voice palette (positional gendered
     /// labels with the intrinsic voice name beside each), the current
     /// per-program pins, and the gender preference.
-    List,
+    ///
+    /// With `--all`, `--lang` or `--gender`, list every voice the backend
+    /// offers instead, with its name, gender, language and id:
+    ///   `fono voices list --lang ro --gender female`
+    #[command(verbatim_doc_comment)]
+    List {
+        /// List every voice the backend offers, not only the palette.
+        #[arg(long)]
+        all: bool,
+        /// Only voices for this language, as a code such as `ro` or `en-GB`.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Only voices of this gender: `male`, `female` or `neutral`.
+        #[arg(long)]
+        gender: Option<String>,
+        /// Print the full list as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Pin a program to a voice. PROGRAM is the MCP `clientInfo.name` or
     /// the notification `source_app`; LABEL is a palette label
-    /// ("female 1"), the literal "auto", or a raw backend voice id.
+    /// ("female 1"), the literal "auto", a voice name ("Ioana"), or a raw
+    /// backend voice id.
     Set {
         /// Program identity (MCP client name or notification source_app).
         program: String,
@@ -859,8 +912,8 @@ pub enum VoicesCmd {
         /// One of `male`, `female`, `any`.
         gender: String,
     },
-    /// Speak a short sample through a palette voice so you can hear it
-    /// before pinning. LABEL is a palette label or a raw backend id.
+    /// Speak a short sample through a voice so you can hear it before
+    /// pinning. LABEL is a palette label, a voice name or a raw backend id.
     Preview {
         /// Palette label ("female 1") or a raw backend voice id.
         label: String,
@@ -957,6 +1010,36 @@ pub async fn run(cli: Cli) -> Result<()> {
                 doctor::follow_log(&paths).await?;
             }
             Ok(())
+        }
+        #[cfg(feature = "bench-point")]
+        Some(Cmd::BenchPoint {
+            providers,
+            models,
+            sizes,
+            coords,
+            concurrency,
+            limit,
+            page_only,
+            out,
+        }) => {
+            let coords = coords
+                .iter()
+                .map(|c| {
+                    crate::bench_point::Coords::parse(c)
+                        .ok_or_else(|| anyhow::anyhow!("`{c}` is not `scale` or `pixels`"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let args = crate::bench_point::Args {
+                providers,
+                models,
+                sizes,
+                coords,
+                concurrency,
+                limit,
+                page_only,
+                out,
+            };
+            crate::bench_point::run(&paths, &args).await
         }
         #[cfg(feature = "bench-actions")]
         Some(Cmd::BenchActions {
@@ -1209,7 +1292,12 @@ async fn voices_cmd(paths: &Paths, action: VoicesCmd) -> Result<()> {
     let backend = fono_core::providers::tts_backend_str(&cfg.tts.backend);
 
     match action {
-        VoicesCmd::List => {
+        VoicesCmd::List { all, lang, gender, json }
+            if all || json || lang.is_some() || gender.is_some() =>
+        {
+            voices_list_all(paths, &cfg, backend, lang.as_deref(), gender.as_deref(), json).await
+        }
+        VoicesCmd::List { .. } => {
             // Lazy refresh: if discovery is enabled and the active cloud
             // backend's cache is missing or older than the staleness window,
             // do a short, bounded probe before listing. Fail-safe — any error
@@ -1225,9 +1313,16 @@ async fn voices_cmd(paths: &Paths, action: VoicesCmd) -> Result<()> {
                 );
             } else {
                 println!("\nVoice palette (address voices by the label on the left):");
+                let catalog = fono_mcp_server::voice_io::voice_catalog(&cfg);
                 for (label, voice) in palette.labelled() {
-                    println!("  {label:<10}  {}  [{}]", voice.backend_id, voice.gender);
+                    let name = catalog
+                        .find(&voice.backend_id)
+                        .filter(|v| v.name != voice.backend_id)
+                        .map(|v| format!("  {}", v.name))
+                        .unwrap_or_default();
+                    println!("  {label:<10}  {}  [{}]{name}", voice.backend_id, voice.gender);
                 }
+                println!("\nEvery voice this backend offers: `fono voices list --all`.");
             }
             let pref = cfg.mcp.voice_gender.trim();
             println!(
@@ -1268,13 +1363,15 @@ async fn voices_cmd(paths: &Paths, action: VoicesCmd) -> Result<()> {
                 }
                 fono_core::voice_palette::positional_label(gender, position)
             } else {
-                // Treat as a raw backend id. Warn (don't fail) when it's
-                // not in the curated palette — power users may pin an
-                // off-palette id the backend still accepts.
-                if !palette.is_empty() && palette.by_backend_id(label.trim()).is_none() {
+                // A voice name or a raw backend id. A name is stored as
+                // typed and resolved when speaking. Warn (don't fail) when
+                // it is neither a known voice nor in the curated palette —
+                // power users may pin an id the backend still accepts.
+                let known = fono_mcp_server::voice_io::voice_catalog(&cfg).find(&label).is_some();
+                if !known && !palette.is_empty() && palette.by_backend_id(label.trim()).is_none() {
                     eprintln!(
-                        "warning: {:?} is not a positional label or a curated palette voice for \
-                         the {backend} backend; pinning it as a raw backend id",
+                        "warning: {:?} is not a label, a voice name or a known voice of the \
+                         {backend} backend; pinning it as a raw backend id",
                         label.trim()
                     );
                 }
@@ -1335,8 +1432,80 @@ async fn voices_cmd(paths: &Paths, action: VoicesCmd) -> Result<()> {
             .await
             .map(|_| ())
         }
-        VoicesCmd::Discover { json } => voices_discover(paths, &cfg, backend, json).await,
+        VoicesCmd::Discover { json } => {
+            // Refresh the full voice list too, whatever its age.
+            let secrets = fono_core::Secrets::load(&paths.secrets_file()).unwrap_or_default();
+            let (catalog, refresh) =
+                crate::voice_list::voices(&cfg, &secrets, &paths.cache_dir, backend, true).await;
+            if !json && refresh == crate::voice_list::Refresh::Fetched {
+                println!(
+                    "Fetched {} {backend} voices (`fono voices list --all`).\n",
+                    catalog.voices.len()
+                );
+            }
+            voices_discover(paths, &cfg, backend, json).await
+        }
     }
+}
+
+/// `fono voices list --all`: every voice the active backend offers,
+/// narrowed by language and gender when asked.
+async fn voices_list_all(
+    paths: &Paths,
+    cfg: &Config,
+    backend: &str,
+    lang: Option<&str>,
+    gender: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    use crate::voice_list::Refresh;
+    let gender =
+        match gender.map(str::trim).filter(|g| !g.is_empty()) {
+            None => None,
+            Some(g) => Some(fono_core::voice_palette::Gender::parse(g).ok_or_else(|| {
+                anyhow::anyhow!("unknown gender {g:?}; use male, female or neutral")
+            })?),
+        };
+    let secrets = fono_core::Secrets::load(&paths.secrets_file()).unwrap_or_default();
+    let (catalog, refresh) =
+        crate::voice_list::voices(cfg, &secrets, &paths.cache_dir, backend, false).await;
+    let voices = catalog.matching(lang, gender);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&voices)?);
+        return Ok(());
+    }
+    match &refresh {
+        Refresh::NoKey => eprintln!(
+            "No API key for {backend}, so its voice list could not be fetched; showing the \
+             built-in voices."
+        ),
+        Refresh::Failed(e) => {
+            eprintln!("Could not fetch the {backend} voice list ({e}); showing what is cached.");
+        }
+        _ => {}
+    }
+    if catalog.voices.is_empty() {
+        println!("The {backend} backend has no voice list. Set `[tts].voice` to a voice id.");
+        return Ok(());
+    }
+    if voices.is_empty() {
+        println!("No {backend} voice matches. {} voices in total.", catalog.voices.len());
+        return Ok(());
+    }
+    let name_w = voices.iter().map(|v| v.name.chars().count()).max().unwrap_or(4).clamp(4, 28);
+    println!("{:<name_w$}  {:<7}  {:<5}  {:<38}  NOTE", "NAME", "GENDER", "LANG", "ID");
+    for v in &voices {
+        let langs = if v.languages.is_empty() { "any".to_string() } else { v.languages.join(",") };
+        let name: String = v.name.chars().take(name_w).collect();
+        println!("{name:<name_w$}  {:<7}  {langs:<5}  {:<38}  {}", v.gender, v.id, v.note);
+    }
+    println!(
+        "\n{} of {} {backend} voices. Use one by name or id: `fono voices preview <name>`, \
+         `fono speak --voice <name>`, or `[tts].voice`.",
+        voices.len(),
+        catalog.voices.len()
+    );
+    Ok(())
 }
 
 /// Outcome of a voice-discovery refresh attempt. Distinguishes the

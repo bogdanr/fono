@@ -122,14 +122,14 @@ struct ChatReq<'a> {
     temperature: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     top_p: Option<f32>,
-    // OpenAI's gpt-5 / o-series reject the legacy `max_tokens` field
+    // OpenAI rejects the legacy `max_tokens` field
     // with a 400; the new name `max_completion_tokens` is accepted
     // by all the OpenAI-compat providers we ship (Cerebras, Groq,
     // OpenAI, OpenRouter, Ollama).
     #[serde(rename = "max_completion_tokens")]
     max_tokens: u32,
-    // Reasoning models (gpt-oss — the Groq cleanup default —, gpt-5 /
-    // o-series, qwen3, deepseek-r1, …) burn an unbounded, variable
+    // Reasoning models (gpt-oss — the Groq cleanup default —, gpt-6,
+    // qwen3, deepseek-r1, …) burn an unbounded, variable
     // number of *hidden reasoning* tokens before emitting any visible
     // content. With a tight `max_completion_tokens` the reasoning eats
     // the whole budget and `content` comes back empty, so cleanup
@@ -167,21 +167,15 @@ struct ChatReq<'a> {
 pub(crate) fn is_reasoning_model(model: &str) -> bool {
     let m = model.to_ascii_lowercase();
     m.contains("gpt-oss")
-        || m.contains("gpt-5")
+        || m.contains("gpt-6")
         || m.contains("deepseek-r1")
         || m.contains("qwen3")
         || m.contains("-thinking")
-        || m.contains("o1-")
-        || m.contains("o3-")
-        || m.contains("o4-")
-        || m == "o1"
-        || m == "o3"
-        || m == "o4-mini"
 }
 
 #[must_use]
-pub(crate) fn uses_default_sampling_only(backend_name: &str, model: &str) -> bool {
-    backend_name == "openai" && model.to_ascii_lowercase().contains("gpt-5")
+pub(crate) fn uses_default_sampling_only(backend_name: &str) -> bool {
+    backend_name == "openai"
 }
 
 /// True for self-hosted OpenAI-compatible servers, which get a larger
@@ -236,8 +230,9 @@ impl TextFormatter for OpenAiCompat {
         // lowest level — thinking can't be disabled entirely on 3.x models.
         // Treat Gemini as a reasoning backend so it gets the low effort, the
         // dropped "\n\n" stop, and the larger token budget.
-        let reasoning = is_reasoning_model(&self.model) || self.backend_name == "gemini";
-        let default_sampling_only = uses_default_sampling_only(self.backend_name, &self.model);
+        let reasoning =
+            is_reasoning_model(&self.model) || matches!(self.backend_name, "gemini" | "openai");
+        let default_sampling_only = uses_default_sampling_only(self.backend_name);
         let req = ChatReq {
             model: &self.model,
             messages: vec![
@@ -443,13 +438,10 @@ mod tests {
         for m in [
             "openai/gpt-oss-20b",
             "openai/gpt-oss-120b",
-            "gpt-5.4-nano",
-            "openai/gpt-5.4-nano",
+            "gpt-6-luna",
+            "openai/gpt-6-luna",
             "deepseek-r1-distill-llama-70b",
             "qwen3-32b",
-            "o1",
-            "o3-mini",
-            "o4-mini",
         ] {
             assert!(is_reasoning_model(m), "should be reasoning: {m}");
         }
@@ -463,7 +455,6 @@ mod tests {
             "llama3.1-8b",
             "llama-3.3-70b-versatile",
             "llama3.2",
-            "gpt-4o-mini",
             "claude-haiku-4-5-20251001",
             "mixtral-8x7b",
         ] {
@@ -525,11 +516,9 @@ mod tests {
     }
 
     #[test]
-    fn openai_gpt5_uses_default_sampling_only() {
-        assert!(uses_default_sampling_only("openai", "gpt-5.4-mini"));
-        assert!(uses_default_sampling_only("openai", "gpt-5.5-mini"));
-        assert!(!uses_default_sampling_only("openai", "gpt-4.1-mini"));
-        assert!(!uses_default_sampling_only("groq", "openai/gpt-oss-20b"));
-        assert!(!uses_default_sampling_only("network", "gpt-5-local-test"));
+    fn openai_uses_default_sampling_only() {
+        assert!(uses_default_sampling_only("openai"));
+        assert!(!uses_default_sampling_only("groq"));
+        assert!(!uses_default_sampling_only("network"));
     }
 }

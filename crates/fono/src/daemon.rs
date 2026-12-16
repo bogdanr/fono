@@ -163,6 +163,22 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
     // list` refresh (>24h) complements this for long-lived daemons.
     if config.tts.voice_discovery {
         let backend = fono_core::providers::tts_backend_str(&config.tts.backend).to_string();
+        // The full voice list (names, languages), refreshed when over a day old.
+        if fono_core::voice_catalog::is_fetchable(&backend) {
+            let (paths_bg, cfg_bg, backend) = (paths.clone(), Arc::clone(&config), backend.clone());
+            tokio::spawn(async move {
+                let secrets = Secrets::load(&paths_bg.secrets_file()).unwrap_or_default();
+                let (list, refresh) = crate::voice_list::voices(
+                    &cfg_bg,
+                    &secrets,
+                    &paths_bg.cache_dir,
+                    &backend,
+                    false,
+                )
+                .await;
+                debug!("voice list for {backend}: {} voices ({refresh:?})", list.voices.len());
+            });
+        }
         if fono_core::provider_catalog::tts_discovery(&backend).is_some() {
             let paths_bg = paths.clone();
             let cfg_bg = Arc::clone(&config);
@@ -2765,6 +2781,7 @@ fn tts_menu_label(b: &fono_core::config::TtsBackend, secrets: &fono_core::Secret
         | TtsBackend::Cartesia
         | TtsBackend::Deepgram
         | TtsBackend::ElevenLabs
+        | TtsBackend::Fish
         | TtsBackend::Speechmatics
         | TtsBackend::Gemini => {
             let display = fono_core::provider_catalog::find(canonical)
@@ -5008,6 +5025,7 @@ fn web_settings_hooks(
     let (list_tools, set_tool_enabled, discover_tools, edit_shortcut) =
         tool_catalog_hooks(paths, orchestrator);
     let probe_llm = probe_llm_hook(paths);
+    let list_voices = list_voices_hook(paths);
     let (list_agents, test_agent, set_speaker_access) = agent_hooks(paths);
     let (list_dictation, list_threads, get_thread, delete_history) = history_hooks(paths);
 
@@ -5038,6 +5056,7 @@ fn web_settings_hooks(
         discover_tools,
         edit_shortcut,
         probe_llm,
+        list_voices,
         list_agents,
         test_agent,
         list_dictation,
@@ -5211,6 +5230,56 @@ fn delete_conversations(
 /// Runs daemon-side because the server usually lives on the LAN, where the
 /// browser either cannot reach it or is blocked by CORS. Nothing is stored:
 /// the URL under test may be one the user has typed but not saved yet.
+/// `GET /api/voices?backend=…`: a cloud TTS provider's voices, those for
+/// the user's languages first. Reads the config and secrets on each call
+/// so a key added a moment ago is used.
+fn list_voices_hook(paths: &Paths) -> fono_net::web_settings::ListVoicesFn {
+    let paths = paths.clone();
+    Arc::new(move |backend| {
+        let paths = paths.clone();
+        Box::pin(async move {
+            let known =
+                fono_core::provider_catalog::find(&backend).is_some_and(|p| p.tts.is_some());
+            if !known {
+                return Err(format!("unknown voice provider {backend:?}"));
+            }
+            let cfg = Config::load(&paths.config_file()).map_err(|e| e.to_string())?;
+            let secrets = Secrets::load(&paths.secrets_file()).unwrap_or_default();
+            let (catalog, refresh) =
+                crate::voice_list::voices(&cfg, &secrets, &paths.cache_dir, &backend, false).await;
+            Ok(voices_json(&backend, &catalog, &cfg.general.languages, &refresh))
+        })
+    })
+}
+
+/// The `/api/voices` body. Voices made for one of `languages` come
+/// first, then those that speak any language, then the rest; each group
+/// keeps the provider's order.
+fn voices_json(
+    backend: &str,
+    catalog: &fono_core::voice_catalog::VoiceCatalog,
+    languages: &[String],
+    refresh: &crate::voice_list::Refresh,
+) -> serde_json::Value {
+    let rank = |v: &fono_core::voice_catalog::VoiceInfo| {
+        if v.languages.is_empty() {
+            1
+        } else if languages.iter().any(|l| v.speaks(l)) {
+            0
+        } else {
+            2
+        }
+    };
+    let mut voices: Vec<_> = catalog.voices.iter().collect();
+    voices.sort_by_key(|v| rank(v));
+    let problem = match refresh {
+        crate::voice_list::Refresh::NoKey => "Add this provider's API key to see all its voices.",
+        crate::voice_list::Refresh::Failed(_) => "The provider's voice list could not be fetched.",
+        _ => "",
+    };
+    serde_json::json!({ "backend": backend, "voices": voices, "problem": problem })
+}
+
 fn probe_llm_hook(paths: &Paths) -> fono_net::web_settings::ProbeLlmFn {
     let secrets_path = paths.secrets_file();
     Arc::new(move |spec| {
@@ -7415,6 +7484,28 @@ mod tests {
         assert_eq!(peer.model.as_deref(), Some("small"));
         assert_eq!(peer.proto, "wyoming/1");
         assert!(!peer.auth_required);
+    }
+
+    /// The settings page gets the voices for the user's languages first,
+    /// then the any-language ones, then the rest.
+    #[test]
+    fn voices_for_the_users_languages_come_first() {
+        use fono_core::voice_catalog::VoiceCatalog;
+        let catalog = VoiceCatalog::load(None, "deepgram");
+        let langs = ["en-GB".to_string(), "ro".to_string()];
+        let body = voices_json("deepgram", &catalog, &langs, &crate::voice_list::Refresh::BuiltIn);
+        let voices = body["voices"].as_array().unwrap();
+        assert_eq!(voices.len(), catalog.voices.len());
+        let mine = |v: &serde_json::Value| {
+            let l = v["languages"][0].as_str().unwrap().to_string();
+            l == "en" || l == "ro"
+        };
+        let first_other = voices.iter().position(|v| !mine(v)).unwrap();
+        assert!(voices[..first_other].iter().any(|v| v["id"] == "flux-ioana-ro"));
+        assert!(voices[first_other..].iter().all(|v| !mine(v)), "no stragglers after the group");
+        assert_eq!(body["problem"], "");
+        let body = voices_json("deepgram", &catalog, &langs, &crate::voice_list::Refresh::NoKey);
+        assert!(body["problem"].as_str().unwrap().contains("API key"));
     }
 
     /// The LLM advert reports what the server enforces: a key is needed

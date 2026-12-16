@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **OpenAI cleanup and the OpenAI assistant use `gpt-6-luna`**, up from
+  `gpt-5.6-luna`. Through OpenRouter, cleanup uses `openai/gpt-6-luna`. A
+  config that names the old model follows the new one.
+- **The OpenRouter assistant uses `qwen/qwen4-35b-a3b`** instead of Claude
+  Haiku 5.5, and can now look at the screen. It costs about a quarter as much
+  per token. A config that names a model keeps it; to keep Haiku, set
+  `model = "anthropic/claude-haiku-5.5"` under `[assistant.cloud]`.
+- **OpenAI chat models older than GPT-6 are no longer catered for.** A
+  config that pins one for cleanup or the assistant may be refused by OpenAI.
 - **OpenAI speech keeps working after January 6, 2027.** OpenAI shuts down
   `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on that date. Fono now uses the
   replacement OpenAI names, `gpt-realtime-2.1-mini`, over the Realtime API. A
@@ -44,6 +53,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Fish Audio voices, with a free tier.** `fono use tts fish` speaks through
+  Fish Audio's S3 Pro model in 68 languages. The default, `s3-pro-free`, costs
+  nothing under Fish's fair-use limits; first audio takes 0.4 to 1.2 s. The
+  paid `s3-pro` answers in about 0.17 s. The key needs the `tts:write`
+  permission, which a "Classic" Fish key has.
+- **See and pick every voice a provider offers.** `fono voices list --all`
+  lists them with name, gender, language and id, and `--lang ro` or
+  `--gender female` narrows the list. The settings page has a voice picker in
+  place of the voice-id box. A provider with more than 30 voices gets a
+  search box with language and gender filters; it starts on your languages,
+  the non-English ones first, and each voice has a play button to hear it.
+  ElevenLabs, Cartesia, Fish Audio and Deepgram lists come from your account
+  and are refreshed daily; OpenAI, Gemini, Groq, Speechmatics and Deepgram's 356 Flux
+  voices are built in. OpenRouter has no list and keeps the text box.
+- **Use a voice by name.** `fono speak --voice Ioana`, `fono voices preview
+  George`, `fono voices set <program> Alice` and the `voice` field of
+  `fono.speak` take a voice's name as well as its id or a label such as
+  "female 1".
 - **`fono speak "Haideți la masă"`.** `fono speak` now takes the text as
   arguments, with `--voice`, `--lang` and `--out`. With no text it reads
   stdin, as `fono speak stream` does.
@@ -55,6 +82,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The OpenAI assistant answers again when it may look at the screen.**
+  OpenAI's current models refuse a request that offers a tool unless
+  reasoning is switched off, so with screenshots allowed (the default) a turn
+  was refused with an HTTP 400. Fono now switches reasoning off for them.
 - **Deepgram speech no longer starts with a click.** Deepgram put a WAV header
   in front of the audio and Fono played it as sound.
 - **Cartesia falls back to its English voice again when it rejects a

@@ -63,6 +63,7 @@ const ICON = {
   check: svgIcon('<path d="M20 6.5 9.5 17 4 11.5"/>'),
   code: svgIcon('<path d="m15.5 17.5 5.5-5.5-5.5-5.5M8.5 6.5 3 12l5.5 5.5"/>'),
   pencil: svgIcon('<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>'),
+  play: svgIcon('<path d="M8 5.5v13l10.5-6.5Z"/>'),
   plus: svgIcon('<path d="M12 5v14M5 12h14"/>'),
   search: svgIcon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>'),
   sliders: svgIcon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
@@ -91,7 +92,7 @@ const ENV = {
   groq: 'GROQ_API_KEY', deepgram: 'DEEPGRAM_API_KEY', openai: 'OPENAI_API_KEY',
   cartesia: 'CARTESIA_API_KEY', assemblyai: 'ASSEMBLYAI_API_KEY', azure: 'AZURE_API_KEY',
   speechmatics: 'SPEECHMATICS_API_KEY', google: 'GOOGLE_API_KEY', nemotron: 'NEMOTRON_API_KEY',
-  elevenlabs: 'ELEVENLABS_API_KEY', gemini: 'GEMINI_API_KEY', openrouter: 'OPENROUTER_API_KEY',
+  elevenlabs: 'ELEVENLABS_API_KEY', fish: 'FISH_API_KEY', gemini: 'GEMINI_API_KEY', openrouter: 'OPENROUTER_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY', cerebras: 'CEREBRAS_API_KEY',
 };
 // Sublabels are the exact per-role default models from
@@ -103,21 +104,22 @@ const STT_PROVIDERS = [
   ['cartesia', 'Cartesia', 'ink-whisper'], ['openrouter', 'OpenRouter', 'whisper-large-v3-turbo'],
 ];
 const POLISH_PROVIDERS = [
-  ['local', 'Local model', 'on-device'], ['openai', 'OpenAI', 'gpt-5.6-luna'],
+  ['local', 'Local model', 'on-device'], ['openai', 'OpenAI', 'gpt-6-luna'],
   ['anthropic', 'Anthropic', 'claude-haiku-5-5'], ['gemini', 'Gemini', 'gemini-flash-lite-latest'],
   ['groq', 'Groq', 'qwen3.8-27b'], ['cerebras', 'Cerebras', 'gpt-oss-120b'],
-  ['openrouter', 'OpenRouter', 'gpt-5.6-luna'],
+  ['openrouter', 'OpenRouter', 'gpt-6-luna'],
 ];
 const ASSISTANT_PROVIDERS = [
-  ['openai', 'OpenAI', 'gpt-5.6-luna'], ['anthropic', 'Anthropic', 'claude-haiku-5-5'],
+  ['openai', 'OpenAI', 'gpt-6-luna'], ['anthropic', 'Anthropic', 'claude-haiku-5-5'],
   ['gemini', 'Gemini', 'gemini-flash-lite-latest'], ['groq', 'Groq', 'qwen3.8-27b'],
-  ['cerebras', 'Cerebras', 'gpt-oss-120b'], ['openrouter', 'OpenRouter', 'claude-haiku-5.5'],
+  ['cerebras', 'Cerebras', 'gpt-oss-120b'], ['openrouter', 'OpenRouter', 'qwen4-35b-a3b'],
 ];
 const TTS_PROVIDERS = [
   ['openai', 'OpenAI', 'gpt-realtime-2.1-mini'], ['elevenlabs', 'ElevenLabs', 'eleven_v4_turbo'],
   ['cartesia', 'Cartesia', 'sonic-3.6'], ['deepgram', 'Deepgram', 'flux-sienna-en'],
   ['groq', 'Groq', 'orpheus-v1-english'], ['gemini', 'Gemini', 'flash-tts-preview'],
   ['speechmatics', 'Speechmatics', 'preview'], ['openrouter', 'OpenRouter', 'grok-voice-tts-1.0'],
+  ['fish', 'Fish Audio', 's3-pro-free'],
 ];
 // Cloud-only provider grids for Cleanup and the Assistant. `local`
 // (embedded model) and `network` (self-hosted OpenAI-compatible server)
@@ -523,6 +525,155 @@ function ttsLocalPanel() {
   return out + row('Test', 'Plays through your browser.', ttsTestBox('local'));
 }
 
+// Cloud voice picker. The provider's voices come from /api/voices, loaded
+// the first time its panel is shown. A short list is a dropdown. A long
+// one (Cartesia has 1,000 voices) is a search box with a language and a
+// gender filter over a list capped at VOICE_SHOWN. A provider with no
+// list (OpenRouter), or one still loading, gets the free-text box, and a
+// voice id already in the config that is not in the list stays selected.
+const voiceLists = {};
+const VOICE_DROPDOWN_MAX = 30;
+const VOICE_SHOWN = 30;
+// What the search box and filters hold, kept across section re-renders.
+// `lang` is 'mine' (the configured languages), 'all', or one code.
+let voicePick = { backend: '', q: '', lang: 'mine', gender: '' };
+function loadVoices(p) {
+  if (voiceLists[p]) return;
+  voiceLists[p] = { voices: [], loading: true };
+  api('/api/voices?backend=' + encodeURIComponent(p))
+    .then((r) => { voiceLists[p] = { voices: r.voices || [], problem: r.problem || '' }; })
+    .catch(() => { voiceLists[p] = { voices: [] }; })
+    .then(() => {
+      const sec = FONO_SECTIONS.find((s) => s.id === 'voice');
+      if (sec && document.getElementById('d-voice') && gv('tts.backend', '') === p) renderSection(sec);
+    });
+}
+function voiceLabel(v) {
+  const langs = (v.languages && v.languages.length) ? v.languages.join('/') : '';
+  return [v.name, v.gender === 'neutral' ? '' : v.gender, langs, v.note].filter(Boolean).join(' · ');
+}
+// The configured languages as bare codes, the non-English ones first:
+// a provider has few voices for those and hundreds for English.
+function myVoiceLangs() {
+  const codes = [];
+  gv('general.languages', []).forEach((l) => {
+    const c = String(l).toLowerCase().split(/[-_]/)[0];
+    if (c && codes.indexOf(c) < 0) codes.push(c);
+  });
+  return codes.filter((c) => c !== 'en').concat(codes.filter((c) => c === 'en'));
+}
+function langName(code) {
+  try {
+    const n = new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
+    return n && n !== code ? n : code;
+  } catch (e) { return code; }
+}
+// The voices matching the search box and filters, best first: voices for
+// the configured languages in myVoiceLangs() order, then voices tied to
+// no language, then the rest. A voice with no language speaks any.
+function voiceMatches(voices, mine, pick) {
+  const terms = pick.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const langs = (v) => v.languages || [];
+  const rank = (v) => {
+    if (!langs(v).length) return mine.length;
+    const at = mine.findIndex((c) => langs(v).indexOf(c) >= 0);
+    return at >= 0 ? at : mine.length + 1;
+  };
+  return voices
+    .filter((v) => {
+      if (pick.gender && v.gender !== pick.gender) return false;
+      if (pick.lang === 'mine' && mine.length && rank(v) > mine.length) return false;
+      if (pick.lang !== 'mine' && pick.lang !== 'all' && langs(v).length && langs(v).indexOf(pick.lang) < 0) return false;
+      const hay = [v.name, v.note, v.id, langs(v).join(' '), langs(v).map(langName).join(' ')].join(' ').toLowerCase();
+      return terms.every((t) => hay.indexOf(t) >= 0);
+    })
+    .map((v, i) => [rank(v), i, v])
+    .sort((x, y) => x[0] - y[0] || x[1] - y[1])
+    .map((x) => x[2]);
+}
+function voiceResults(p) {
+  const list = voiceLists[p] || { voices: [] };
+  const cur = gv('tts.voice', '');
+  const found = voiceMatches(list.voices, myVoiceLangs(), voicePick);
+  // Each row is a play button, which speaks the Test sentence in that
+  // voice without choosing it, and the name, which chooses it.
+  const item = (id, name, detail) => '<div class="voice-opt' + (id === cur ? ' on' : '') + '">'
+    + '<button type="button" class="voice-play" data-voice-play="' + esc(id) + '" title="Hear this voice" aria-label="Hear '
+    + esc(name) + '">' + ICON.play + '</button>'
+    + '<button type="button" class="voice-name" data-voice-pick="' + esc(id) + '" aria-pressed="' + (id === cur) + '">'
+    + '<span class="lbl">' + esc(name) + '</span><span class="desc">' + esc(detail) + '</span></button>'
+    + '<span class="voice-st"></span></div>';
+  const filtered = voicePick.q.trim() || voicePick.gender;
+  let out = filtered ? '' : item('', 'Provider default', 'The voice the provider picks.');
+  out += found.slice(0, VOICE_SHOWN).map((v) => item(v.id, v.name,
+    [v.gender === 'neutral' ? '' : v.gender, (v.languages || []).map(langName).join(', '), v.note]
+      .filter(Boolean).join(' · '))).join('');
+  const more = found.length - VOICE_SHOWN;
+  out += '<div class="voice-count">' + (found.length
+    ? (more > 0 ? 'Showing ' + VOICE_SHOWN + ' of ' + found.length + '. Type to narrow the list.'
+      : found.length + (found.length === 1 ? ' voice.' : ' voices.'))
+    : 'No voice matches. Try another language or fewer words.') + '</div>';
+  return out;
+}
+function voiceSearch(p, list) {
+  if (voicePick.backend !== p) voicePick = { backend: p, q: '', lang: 'mine', gender: '' };
+  const mine = myVoiceLangs();
+  const count = {};
+  list.voices.forEach((v) => (v.languages || []).forEach((l) => { count[l] = (count[l] || 0) + 1; }));
+  const others = Object.keys(count).filter((c) => mine.indexOf(c) < 0)
+    .sort((x, y) => langName(x).localeCompare(langName(y)));
+  const o = (val, lbl, cur) => '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(lbl) + '</option>';
+  const langOpt = (c) => o(c, langName(c) + ' (' + (count[c] || 0) + ')', voicePick.lang);
+  const langSel = '<select class="select" data-voice-lang aria-label="Language">'
+    + (mine.length ? o('mine', 'Your languages', voicePick.lang) : '')
+    + mine.map(langOpt).join('') + others.map(langOpt).join('')
+    + o('all', 'All languages', mine.length ? voicePick.lang : 'all') + '</select>';
+  const genderSel = '<select class="select" data-voice-gender aria-label="Gender">'
+    + o('', 'Any gender', voicePick.gender) + o('female', 'Female', voicePick.gender)
+    + o('male', 'Male', voicePick.gender) + '</select>';
+  const cur = gv('tts.voice', '');
+  const known = list.voices.find((v) => v.id === cur);
+  const now = cur ? (known ? voiceLabel(known) : cur) : 'Provider default';
+  return row('Voice', 'Now: ' + esc(now) + '. ' + list.voices.length.toLocaleString('en')
+    + ' voices. Press \u25b6 to hear one, its name to use it.' + (list.problem ? ' ' + esc(list.problem) : ''),
+    '<input class="input" type="search" data-voice-q placeholder="Search name, accent, style…" value="'
+    + esc(voicePick.q) + '" style="width:220px" aria-label="Search voices" />' + langSel + genderSel)
+    + '<div class="voice-list" id="voice-results">' + voiceResults(p) + '</div>';
+}
+function voiceRow(p) {
+  loadVoices(p);
+  const list = voiceLists[p] || { voices: [] };
+  const free = txt('tts.voice', { mono: true, w: 200, ph: 'default' });
+  if (list.loading) return row('Voice', 'Loading this provider’s voices…', free);
+  if (!list.voices.length) {
+    return row('Voice', esc(list.problem || 'Voice id. Empty = provider default.'), free);
+  }
+  if (list.voices.length > VOICE_DROPDOWN_MAX) return voiceSearch(p, list);
+  const cur = gv('tts.voice', '');
+  const mine = myVoiceLangs();
+  const forMe = (v) => !v.languages || !v.languages.length || v.languages.some((l) => mine.indexOf(l) >= 0);
+  const opt = (v) => '<option value="' + esc(v.id) + '"' + (v.id === cur ? ' selected' : '') + '>'
+    + esc(voiceLabel(v)) + '</option>';
+  const first = list.voices.filter(forMe), rest = list.voices.filter((v) => !forMe(v));
+  let opts = '<option value=""' + (cur ? '' : ' selected') + '>Provider default</option>';
+  if (cur && !list.voices.some((v) => v.id === cur)) {
+    opts += '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>';
+  }
+  opts += rest.length
+    ? '<optgroup label="Your languages">' + first.map(opt).join('') + '</optgroup>'
+      + '<optgroup label="Other languages">' + rest.map(opt).join('') + '</optgroup>'
+    : first.map(opt).join('');
+  const desc = list.voices.length + ' voices. Press Test to hear the one you picked.'
+    + (list.problem ? ' ' + esc(list.problem) : '');
+  return row('Voice', desc,
+    '<select class="select" data-bind="tts.voice" data-kind="text" style="max-width:340px">' + opts + '</select>');
+}
+// Redraw only the result list, so the search box keeps its focus.
+function voiceFilterChanged() {
+  const box = document.getElementById('voice-results');
+  if (box) box.innerHTML = voiceResults(gv('tts.backend', ''));
+}
+
 // Inline "type a sentence and hear it" tester. `kind` picks how the
 // click handler resolves the route (local engine vs configured cloud
 // provider vs Wyoming). Ephemeral — not bound into cfg. The typed text
@@ -544,6 +695,8 @@ function ttsTestBox(kind) {
 // Audio primitive is what the future assistant page will build on for mic
 // capture + streamed audio.
 let ttsAudioCtx = null;
+// What is playing now, stopped when another sample starts.
+let ttsSource = null;
 async function playSpeech(model, voice, input, statusEl) {
   if (statusEl) statusEl.textContent = 'Synthesizing\u2026';
   try {
@@ -571,6 +724,8 @@ async function playSpeech(model, voice, input, statusEl) {
     const src = ttsAudioCtx.createBufferSource();
     src.buffer = audio;
     src.connect(ttsAudioCtx.destination);
+    if (ttsSource) { try { ttsSource.stop(); } catch (e) { /* already ended */ } }
+    ttsSource = src;
     src.start();
     if (statusEl) statusEl.textContent = 'Playing \u00b7 ' + audio.duration.toFixed(1) + 's';
   } catch (e) {
@@ -871,7 +1026,7 @@ const FONO_SECTIONS = [
         panel = '<div class="subhead">Provider</div>' + pgrid(TTS_PROVIDERS, 'tts-provider', p)
           + '<div style="margin-top:12px">'
           + row('Model', 'Empty = provider default.', txt('tts.cloud.model', { mono: true, w: 200, ph: pdef(TTS_PROVIDERS, p) }))
-          + row('Voice', 'Voice id \u2014 see `fono voices`. Empty = backend default.', txt('tts.voice', { mono: true, w: 200, ph: 'default' }))
+          + voiceRow(p)
           + keyRow(ENV[p])
           + row('Test', 'Plays through your browser.', ttsTestBox('cloud')) + '</div>';
       } else if (s === 'wyoming') {
@@ -2261,6 +2416,9 @@ function boundPath(el) {
 // ---------- events ----------
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset && el.dataset.voiceQ !== undefined) return;
+  if (el.dataset && el.dataset.voiceLang !== undefined) { voicePick.lang = el.value; voiceFilterChanged(); return; }
+  if (el.dataset && el.dataset.voiceGender !== undefined) { voicePick.gender = el.value; voiceFilterChanged(); return; }
   if (el.dataset && el.dataset.toolToggle !== undefined) {
     setToolEnabled(el.dataset.toolSrc, el.dataset.toolName, el.checked);
     return;
@@ -2361,6 +2519,7 @@ document.addEventListener('change', (e) => {
 
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.dataset && el.dataset.voiceQ !== undefined) { voicePick.q = el.value; voiceFilterChanged(); return; }
   // Remember the voice-test sentence across section re-renders.
   if (el.classList.contains('tts-sample')) { ttsSample = el.value; return; }
   // Remember the enrollment name across section re-renders.
@@ -2376,12 +2535,22 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-seg],[data-pick],[data-tts-test],[data-tag-rm],[data-wake-rm],[data-wake-add],[data-vocab-rm],[data-vocab-add],[data-keycap],[data-reset],[data-key-edit],[data-key-clear],[data-key-save],[data-key-cancel],[data-key-new],[data-key-rename],[data-key-revoke],[data-key-restore],[data-key-delete],[data-spk-rename],[data-spk-delete],[data-spk-record],[data-spk-submit],[data-spk-discard],[data-spk-cal-record],[data-spk-cal-run],[data-spk-cal-clear],[data-spk-cal-apply],[data-spk-manage],[data-spk-manage-close],[data-spk-utt-del],[data-spk-prune],[data-tool-discover],[data-tool-try],[data-tool-srv-add],[data-tool-srv-rm],[data-llm-probe],[data-agent-add],[data-agent-rm]');
+  const t = e.target.closest('[data-voice-play],[data-voice-pick],[data-seg],[data-pick],[data-tts-test],[data-tag-rm],[data-wake-rm],[data-wake-add],[data-vocab-rm],[data-vocab-add],[data-keycap],[data-reset],[data-key-edit],[data-key-clear],[data-key-save],[data-key-cancel],[data-key-new],[data-key-rename],[data-key-revoke],[data-key-restore],[data-key-delete],[data-spk-rename],[data-spk-delete],[data-spk-record],[data-spk-submit],[data-spk-discard],[data-spk-cal-record],[data-spk-cal-run],[data-spk-cal-clear],[data-spk-cal-apply],[data-spk-manage],[data-spk-manage-close],[data-spk-utt-del],[data-spk-prune],[data-tool-discover],[data-tool-try],[data-tool-srv-add],[data-tool-srv-rm],[data-llm-probe],[data-agent-add],[data-agent-rm]');
   if (!t) return;
   const secEl = t.closest('details.sec');
   const sec = secEl ? FONO_SECTIONS.find((s) => 'd-' + s.id === secEl.id) : null;
 
   if (t.dataset.toolDiscover !== undefined) { discoverTools(); return; }
+  if (t.dataset.voicePlay !== undefined) {
+    const text = ttsSample.trim() || 'The quick brown fox jumps over the lazy dog.';
+    playSpeech(gv('tts.backend', ''), t.dataset.voicePlay, text, t.parentElement.querySelector('.voice-st'));
+    return;
+  }
+  if (t.dataset.voicePick !== undefined) {
+    set(cfg, 'tts.voice', t.dataset.voicePick);
+    afterChange(t, sec);
+    return;
+  }
   if (t.dataset.agentRm !== undefined) {
     set(cfg, 'delegate', gv('delegate', []).filter((e) => e.name !== t.dataset.agentRm));
     afterChange(t, sec);

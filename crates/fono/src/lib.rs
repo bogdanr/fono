@@ -30,6 +30,9 @@ pub mod audio_recovery;
 // be used in. Off by default so the shipped binary carries none of it.
 #[cfg(feature = "bench-actions")]
 pub mod bench_actions;
+// Measures how well a vision model points at a control on a screenshot.
+#[cfg(feature = "bench-point")]
+pub mod bench_point;
 pub mod cli;
 pub mod conversation_log;
 pub mod daemon;
@@ -41,6 +44,7 @@ pub mod models;
 pub mod session;
 pub mod speak_stream;
 pub mod variant;
+pub mod voice_list;
 pub mod wake;
 pub mod welcome;
 pub mod wizard;

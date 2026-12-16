@@ -3250,7 +3250,7 @@ fn build_polish_with_options(
         }
         LlmProvider::Openai => {
             let key = resolve_key(&secrets, "OPENAI_API_KEY")?;
-            let m = model.unwrap_or("gpt-5.6-luna").to_string();
+            let m = model.unwrap_or("gpt-6-luna").to_string();
             Some(Arc::new(OpenAiCompat::openai(key, m)))
         }
         LlmProvider::Network => {
@@ -3260,7 +3260,7 @@ fn build_polish_with_options(
         }
         LlmProvider::Openrouter => {
             let key = resolve_key(&secrets, "OPENROUTER_API_KEY")?;
-            let m = model.unwrap_or("openai/gpt-5.6-luna").to_string();
+            let m = model.unwrap_or("openai/gpt-6-luna").to_string();
             Some(Arc::new(OpenAiCompat::openrouter(key, m)))
         }
         LlmProvider::Anthropic => {
@@ -3328,7 +3328,7 @@ fn build_assistant_with_options(
         }
         LlmProvider::Openai => {
             let key = resolve_key(&secrets, "OPENAI_API_KEY")?;
-            let m = options.model.unwrap_or("gpt-5.6-luna").to_string();
+            let m = options.model.unwrap_or("gpt-6-luna").to_string();
             Arc::new(fono_assistant::openai_compat_chat::OpenAiCompatChat::openai(key, m))
         }
         LlmProvider::Network => {
@@ -3340,7 +3340,7 @@ fn build_assistant_with_options(
         }
         LlmProvider::Openrouter => {
             let key = resolve_key(&secrets, "OPENROUTER_API_KEY")?;
-            let m = options.model.unwrap_or("anthropic/claude-haiku-5.5").to_string();
+            let m = options.model.unwrap_or("qwen/qwen4-35b-a3b").to_string();
             Arc::new(fono_assistant::openai_compat_chat::OpenAiCompatChat::openrouter(key, m))
         }
         LlmProvider::Anthropic => {
@@ -3426,9 +3426,9 @@ fn default_assistant_model(provider: LlmProvider) -> String {
         LlmProvider::None | LlmProvider::Fake => "fake".to_string(),
         LlmProvider::Cerebras => "gpt-oss-120b".to_string(),
         LlmProvider::Groq => "qwen/qwen3.8-27b".to_string(),
-        LlmProvider::Openai => "gpt-5.6-luna".to_string(),
+        LlmProvider::Openai => "gpt-6-luna".to_string(),
         LlmProvider::Network => "llama3.2".to_string(),
-        LlmProvider::Openrouter => "anthropic/claude-haiku-5.5".to_string(),
+        LlmProvider::Openrouter => "qwen/qwen4-35b-a3b".to_string(),
         LlmProvider::Anthropic => "claude-haiku-5-5".to_string(),
         LlmProvider::LlamaCpp => "llama-cpp".to_string(),
     }
@@ -3452,9 +3452,9 @@ fn default_polish_model(provider: LlmProvider, model_path: Option<&std::path::Pa
         LlmProvider::None | LlmProvider::Fake => "fake".to_string(),
         LlmProvider::Cerebras => "gpt-oss-120b".to_string(),
         LlmProvider::Groq => "qwen/qwen3.8-27b".to_string(),
-        LlmProvider::Openai => "gpt-5.6-luna".to_string(),
+        LlmProvider::Openai => "gpt-6-luna".to_string(),
         LlmProvider::Network => "llama3.2".to_string(),
-        LlmProvider::Openrouter => "openai/gpt-5.6-luna".to_string(),
+        LlmProvider::Openrouter => "openai/gpt-6-luna".to_string(),
         LlmProvider::Anthropic => "claude-haiku-5-5".to_string(),
         LlmProvider::LlamaCpp => model_path
             .and_then(|p| p.file_stem())

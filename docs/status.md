@@ -1,6 +1,181 @@
 # Fono — Project Status
 Last updated: 2026-12-16
 
+## 2026-12-16 — Voice lists for every cloud TTS provider
+
+- **`fono_core::voice_catalog`**: a per-backend list of voices with name,
+  gender, languages and a note, next to the short palette (which is
+  unchanged and still drives automatic per-program voices). Built in for
+  the fixed sets: OpenAI 10, Gemini 30, Groq 6, Speechmatics, and
+  Deepgram's 356 Flux voices (`deepgram_flux_voices.txt`, from Deepgram's
+  voice page, all 356 synthesised live; `/v1/models` lists only Aura). Fetched and cached for
+  ElevenLabs (`/v1/voices`), Cartesia (`/voices`, 100 per page, 1,000
+  voices on this account) and Deepgram Aura (`/v1/models`, 104).
+- **Refresh** (`crates/fono/src/voice_list.rs`): when the cache is over a
+  day old, at daemon start, on `fono voices list --all`, and when the
+  settings page asks; never fails, falls back to cached or built-in.
+- **CLI**: `fono voices list --all|--lang|--gender|--json`. A voice name
+  resolves to its id in `resolve_program_voice`, so every voice argument
+  and pin accepts names.
+- **Settings page**: `GET /api/voices?backend=` and a picker in place of
+  the voice-id box: a `<select>` up to 30 voices, above that a search box
+  with language and gender filters over a list capped at 30 (Cartesia has
+  1,000 voices, 356 English and 5 Romanian). The language filter starts on
+  the user's languages, non-English first. Checked under Node against the
+  cached Cartesia, Deepgram and Fish lists and as a static render in
+  headless Chromium; not driven against a live daemon. Checked with a unit
+  test of the ordering, a route test, and the picker code run under Node;
+  not clicked through in a browser.
+- **Tray**: no voice submenu. It needs a new action through three
+  platform backends, which could not be tested here on macOS or Windows.
+- **Pins** still store what was typed (label, name or id). Labels stay
+  because they survive a backend switch; an id does not.
+
+Fish Audio, added as TTS backend `fish` (`crates/fono-tts/src/fish.rs`):
+
+- `POST /v1/tts`, model in a header, `format: pcm` with `sample_rate:
+  24000` (honoured; the default is 44.1 kHz, which is also what the
+  OpenRouter route returns and Fono's OpenRouter client would play at
+  the wrong speed). Streamed. No `reference_id` gives Fish's default
+  voice; an unknown one is 400 `Reference not found`.
+- Default model `s3-pro-free`: first byte 0.4 to 1.2 s, about 2x real
+  time. `s3-pro`: 0.17 s, about 7x. English and Romanian verified by
+  Whisper round-trip, through `fono speak` too.
+- A Scoped key without `tts:write` gets 403 on speech while listing
+  voices still works; `GET /model` answers 200 even for a bad key, so
+  key validation uses `GET /apikey/self`.
+- Voice list: own voices plus `source=licensed|voice_design|pvc` per
+  configured language (30 for `ro`, 100 of 200 for `en`). Unfiltered,
+  the top Romanian results include clones of real people.
+- Not wired: Fish speech-to-text, a curated palette.
+
+Qwen, probed through OpenRouter only:
+
+- `qwen/qwen-audio-3.1-tts-flash` with voice
+  `qwen-audio-3.1-tts-flash-senin_ro` spoke Romanian correctly, first
+  byte 1.9 s. A voice is mandatory and must be the full id.
+
+## 2026-12-16 — Pointing at the screen: Phase 0 measurements
+
+Plan: `plans/2026-12-16-fono-show-me-pointing-v1.md`. Nothing in the shipped
+binary changed; `fono bench-point` is behind the `bench-point` feature, off by
+default, no new dependency.
+
+**Pointing by coordinates.** `fono bench-point` draws a 1920 by 1200 page of
+40 buttons (8 each at 24, 32, 48, 96 and 200 px wide), renders it with
+headless Chromium, reduces it with `magick` to a long edge of 1,280 and
+1,600 px, and asks each model where each button is, once on a 0 to 1000 scale
+and once in image pixels. 480 questions, forced tool call.
+
+| Model | 0 to 1000 scale | Image pixels | Median reply |
+|---|---|---|---|
+| OpenAI `gpt-5.6-luna` | 80 of 80, off by 1 px | 80 of 80, off by 1 px | 1.1 to 1.3 s |
+| Gemini `gemini-flash-lite-latest` | 80 of 80, off by 2 px | 2 of 80 | 0.8 to 0.9 s |
+| Claude Haiku 5.5 (through OpenRouter) | 1 of 80 | 80 of 80, off by 1 px | 1.2 to 1.3 s |
+
+- Each model is exact under the convention it follows and useless under the
+  other. Gemini answers on its 0 to 1000 scale whatever the prompt says; Haiku
+  answers in image pixels whatever the prompt says. So the catalogue needs a
+  coordinate convention per model, not a yes/no flag.
+- All three pass the gate (90% on buttons 32 px and wider) and also hit every
+  24 px button, at both image sizes.
+- The page is easy: text labels, plain background, buttons far apart. 100%
+  here does not tell these models apart and says nothing about icon-only
+  toolbars or dense dialogs. A harder page is the next measurement.
+- Haiku was measured through OpenRouter because `ANTHROPIC_API_KEY` in the
+  secrets file returns 401 (`invalid x-api-key`).
+- OpenAI refused the first request: "Function tools with reasoning_effort are
+  not supported for gpt-5.6-luna in /v1/chat/completions", fixed in the
+  benchmark by sending `reasoning_effort: "none"`. The assistant sends no
+  `reasoning_effort` to OpenAI, so `fono_screen` and tool calls on that model
+  probably fail the same way. Not checked through the assistant.
+- `anthropic_chat.rs` has no `fono_screen`: vision on Anthropic is not wired.
+
+**Pointing by element (AT-SPI).** Probed on this machine (i3 on X11, one
+1920 by 1200 output).
+
+- `org.a11y.Status.IsEnabled` is `false` and the only program on the
+  accessibility bus is `snixembed`. The running Firefox and kitty expose
+  nothing. As this desktop stands, the element route returns no elements.
+- Firefox started with `GNOME_ACCESSIBILITY=1` on a separate Xvfb display:
+  all 40 buttons found in a walk of 876 nodes taking 0.14 s; 38 of 40
+  rectangles equal the page's to the pixel, 2 came back with a wrong
+  position (cause not found).
+- In a separate D-Bus session with `IsEnabled` set to `true`: gtk3-demo
+  registered (189 nodes, 59 named and showing); Chromium registered but
+  exposed 2 nodes and none of the page, so Chromium and Electron programs
+  need `--force-renderer-accessibility` as well.
+- So on a desktop without GNOME or KDE the element route needs Fono to switch
+  `IsEnabled` on, programs started before that may need a restart, and
+  Chromium-based programs need a flag. It is not the route that works out of
+  the box here; pointing by coordinates is.
+- Not measured: LibreOffice, a file manager, Qt programs (none installed
+  here), kitty under `IsEnabled`, and whether the running Firefox picks up
+  `IsEnabled` without a restart. The user's own session was not changed.
+
+**Newer models, same page, same day.**
+
+| Model | 0 to 1000 scale | Image pixels | Median reply |
+|---|---|---|---|
+| OpenAI `gpt-6-luna` | 70 of 80 | 80 of 80, off by 1 px | 1.1 to 1.3 s |
+| `qwen/qwen4-35b-a3b` (OpenRouter) | 45 of 80 | 77 of 80, off by 3 px | 0.8 to 0.9 s |
+| `qwen/qwen4-max` (OpenRouter) | 74 of 80 | 80 of 80, off by 1 px | 2.3 s |
+| `deepseek/deepseek-v4.1-flash-1214` (OpenRouter) | 58 of 80 | 80 of 80, off by 2 px | 0.7 s |
+| `qwen/qwen3.8-27b` (OpenRouter, 20 questions at 1,280 px) | 20 of 20 | 10 of 20 | 1.1 s |
+| `qwen/qwen3.8-27b` (Groq) | 0 of 17 answered | 0 of 15 answered | n/a |
+
+- `gpt-6-luna` misses on the scale (70 of 80) where `gpt-5.6-luna` did not
+  (80 of 80); in image pixels both are 80 of 80. Every model in this table
+  except `qwen3.8-27b` is better in pixels.
+- Groq's `qwen/qwen3.8-27b`, the only chat model with vision Groq lists, reads
+  the labels off the image when asked but placed 0 of 32 answers on the
+  button, with no steady scale or offset. The same model id on OpenRouter
+  scored 20 of 20 on the scale. 128 of 160 Groq questions were refused by its
+  limit of 7,000 input tokens per minute (about 2,470 per question).
+- `qwen4-35b-a3b` in pixels: all 3 misses are at 1,600 px, on 96 and 200 px
+  buttons.
+
+**OpenAI default moved to `gpt-6-luna`** (cleanup, assistant, vision; and
+`openai/gpt-6-luna` for cleanup on OpenRouter). The id alone would have broken
+both paths, each checked against the API:
+
+- `gpt-6-luna` answers 400 to `temperature: 0.5` ("Only the default (1) value
+  is supported"). The two `uses_default_sampling_only` checks matched `gpt-5`
+  in the model id; they now look at the backend alone.
+- `gpt-5.6-luna` and `gpt-6-luna` both answer 400 to any chat-completions
+  request with a function tool unless `reasoning_effort` is `"none"`. So with
+  `prefer_vision` on (the default) the OpenAI assistant was sending
+  `fono_screen` and being refused. The assistant now sends `"none"` to the
+  OpenAI backend whatever the model; cleanup sends `"low"` likewise.
+- No request-shaping code names an OpenAI chat model older than GPT-6 any
+  more (`gpt-5`, `o1`, `o3`, `o4` matches and their tests are gone). A config
+  that pins an OpenAI model which does not reason (`gpt-4o-mini`) will now be
+  sent `reasoning_effort` and is expected to get a 400; not tested.
+- `OLD_DEFAULT_*_MODELS` gained `gpt-5.6-luna` so a config that stored it
+  follows the new default. Those lists still name old ids: they are what
+  moves a stored old default onto the current one.
+
+**OpenRouter assistant default moved to `qwen/qwen4-35b-a3b`**, text and
+vision, from `anthropic/claude-haiku-5.5` with no vision model. OpenRouter
+prices on 2026-12-16, per 1M tokens: `qwen/qwen4-35b-a3b` $0.024 in, $0.144
+out; `deepseek/deepseek-v4.1-flash-1214` (what `~deepseek/deepseek-flash-latest`
+costs too) $0.15 in, $0.60 out; `anthropic/claude-haiku-5.5` $0.10 in, $0.50
+out. A plain question took 1.1 s with 134 reasoning tokens; a question about
+the screen called `fono_screen` in 2.1 s. Answer quality against Haiku not
+compared. The wizard's table now shows Vision for OpenRouter. Haiku 5.5 is
+not in `OLD_DEFAULT_ASSISTANT_MODELS`: the list is applied on every load, so
+listing it would make Haiku impossible to choose. A 0.23.0 config where the
+wizard stored it stays on Haiku.
+- Checked by raw request, not through a running daemon: cleanup's request
+  shape on OpenAI and OpenRouter, and the assistant's (stream, tool,
+  `"none"`). `gpt-6-luna` spent 33 and 46 reasoning tokens on a one-line
+  cleanup with no effort set; cleanup sends `"low"`, not measured for speed.
+- `fono-site`'s `setup-demo/app.js` not touched.
+
+Not committed: `crates/fono/src/bench_point.rs`, the `bench-point` feature and
+subcommand, the plan, the model change, this entry. Run data:
+`~/.local/state/fono/bench/point/2026-12-16/`.
+
 ## 2026-12-16 — Cloud TTS model upgrades (OpenAI, ElevenLabs, Cartesia, Deepgram)
 
 All four checked against the vendors' docs and then live with real keys.

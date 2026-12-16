@@ -544,14 +544,36 @@ pub fn resolve_program_voice(
     explicit: Option<&str>,
 ) -> Option<String> {
     let palette = active_palette(cfg);
-    fono_core::voice_resolver::resolve_voice(&fono_core::voice_resolver::VoiceQuery {
-        palette: &palette,
-        program: program.map(str::trim).filter(|s| !s.is_empty()),
-        explicit: explicit.map(str::trim).filter(|s| !s.is_empty()),
-        pins: &cfg.mcp.voices,
-        voice_gender: &cfg.mcp.voice_gender,
-        auto_assign: cfg.mcp.auto_assign_voices,
-    })
+    let resolved =
+        fono_core::voice_resolver::resolve_voice(&fono_core::voice_resolver::VoiceQuery {
+            palette: &palette,
+            program: program.map(str::trim).filter(|s| !s.is_empty()),
+            explicit: explicit.map(str::trim).filter(|s| !s.is_empty()),
+            pins: &cfg.mcp.voices,
+            voice_gender: &cfg.mcp.voice_gender,
+            auto_assign: cfg.mcp.auto_assign_voices,
+        })?;
+    // The resolver passes anything that is not a label through as an id.
+    // It may be a voice's name ("Ioana"): send that voice's id instead.
+    let named = voice_catalog(cfg).find(&resolved).map(|v| v.id.clone());
+    Some(named.unwrap_or(resolved))
+}
+
+/// Every voice the active cloud TTS backend offers: the list cached from
+/// the provider when there is one, plus the built-in voices. Empty for
+/// the local, Wyoming and disabled backends.
+#[must_use]
+pub fn voice_catalog(cfg: &Config) -> fono_core::voice_catalog::VoiceCatalog {
+    use fono_core::config::TtsBackend;
+    match cfg.tts.backend {
+        TtsBackend::None | TtsBackend::Local | TtsBackend::Wyoming => {
+            fono_core::voice_catalog::VoiceCatalog::default()
+        }
+        ref cloud => fono_core::voice_catalog::VoiceCatalog::load(
+            discovered_cache_dir().as_deref(),
+            fono_core::providers::tts_backend_str(cloud),
+        ),
+    }
 }
 
 /// The network speaker to talk through, or `None` for this computer.

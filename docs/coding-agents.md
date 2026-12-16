@@ -138,7 +138,7 @@ use it for speech input and audio output. The tools are:
 
 | Tool | Purpose |
 |---|---|
-| `fono.speak { text, language?, importance? }` | Synthesise `text` and block until audio finishes. `language` (`"ro"`, `"en-GB"`) names the language of the text, for voices that are tied to one. With `importance: "status"` the line is skipped when another agent is talking. |
+| `fono.speak { text, voice?, language?, importance? }` | Synthesise `text` and block until audio finishes. `voice` takes a voice name, id or palette label. `language` (`"ro"`, `"en-GB"`) names the language of the text, for voices that are tied to one. With `importance: "status"` the line is skipped when another agent is talking. |
 | `fono.listen { prompt?, max_seconds? }` | Optionally speak `prompt`, then record until silence; returns transcript. |
 | `fono.confirm { question, choices, timeout_seconds? }` | Speak question + choices, listen for a spoken A/B/C answer; returns matched choice or `timeout`. |
 | `fono.screen { mode }` | Capture the focused window (`automatic`) or a region you select (`interactive`) and return the image. See [providers.md → Screen capture](providers.md#screen-capture). |

@@ -20,16 +20,17 @@ rationale.
 
 | Provider       | STT | polish | Assistant chat | Vision                       | Web search                      | TTS                       |
 |----------------|-----|-------------|----------------|------------------------------|----------------------------------|---------------------------|
-| **OpenAI**     | ✓   | ✓           | ✓              | ✓ (`gpt-5.6-luna`)          | ✓ `web_search_preview`           | ✓ Realtime mini           |
+| **OpenAI**     | ✓   | ✓           | ✓              | ✓ (`gpt-6-luna`)          | ✓ `web_search_preview`           | ✓ Realtime mini           |
 | **Groq**       | ✓   | ✓           | ✓              | —                            | —                                | ✓ Orpheus                 |
 | **Anthropic**  | —   | ✓           | ✓              | ✓ (Claude Haiku 5.5)         | ✓ `web_search_20250305`          | —                         |
 | **Cerebras**   | —   | ✓           | ✓              | —                            | —                                | —                         |
 | **Gemini**     | ✓   | ✓           | ✓              | ✓ (`gemini-flash-lite-latest`) | native `google_search` *(not wired)* | ✓ native (24 kHz, 30 voices) |
-| **OpenRouter** | ✓   | ✓           | ✓              | *(route-dependent)*          | *(route-dependent)*              | ✓ Grok Voice              |
+| **OpenRouter** | ✓   | ✓           | ✓              | ✓ (`qwen/qwen4-35b-a3b`)     | *(route-dependent)*              | ✓ Grok Voice              |
 | **Cartesia**   | ✓   | —           | —              | —                            | —                                | ✓ Sonic-3.6               |
 | **Deepgram**   | ✓   | —           | —              | —                            | —                                | ✓ Flux                    |
 | **Speechmatics** | ✓ | —           | —              | —                            | —                                | ✓ preview (English)       |
 | **ElevenLabs** | ✓   | —           | —              | —                            | —                                | ✓ Eleven v4               |
+| **Fish Audio** | —   | —           | —              | —                            | —                                | ✓ S3 Pro (free tier)      |
 
 Picking any cloud provider as the *primary* now walks its whole row:
 every capability the provider covers with a wired backend is taken
@@ -448,10 +449,10 @@ entries are accepted for forward compatibility but unused on the wire.
 | `network`          | any OpenAI-compatible server | `[polish.network].model` | — (optional bearer) |
 | Cerebras           | cloud HTTP   | `gpt-oss-120b`                | `CEREBRAS_API_KEY`     |
 | Groq               | cloud HTTP   | `qwen/qwen3.8-27b`            | `GROQ_API_KEY`         |
-| OpenAI             | cloud HTTP   | `gpt-5.6-luna`                | `OPENAI_API_KEY`       |
+| OpenAI             | cloud HTTP   | `gpt-6-luna`                | `OPENAI_API_KEY`       |
 | Anthropic          | cloud HTTP   | `claude-haiku-5-5`            | `ANTHROPIC_API_KEY`    |
 | Gemini             | cloud HTTP (OpenAI-compat) | `gemini-flash-lite-latest` | `GEMINI_API_KEY`       |
-| OpenRouter         | cloud HTTP   | `openai/gpt-5.6-luna`         | `OPENROUTER_API_KEY`   |
+| OpenRouter         | cloud HTTP   | `openai/gpt-6-luna`         | `OPENROUTER_API_KEY`   |
 
 Every cloud default can be replaced with `model` under `[polish.cloud]`.
 
@@ -695,6 +696,7 @@ Supertonic only.
 | Cartesia      | cloud HTTP | `sonic-3.6`         | `https://api.cartesia.ai/tts/bytes`                    | `X-API-Key: <k>`             |
 | Deepgram      | cloud HTTP | `flux-sienna-en`    | `https://api.deepgram.com/v2/speak`                    | `Authorization: Token <k>`   |
 | Speechmatics  | cloud HTTP | preview (voice in URL) | `https://preview.tts.speechmatics.com/generate/<voice>` | `Authorization: Bearer <k>`  |
+| Fish Audio    | cloud HTTP | `s3-pro-free` (model in a header) | `https://api.fish.audio/v1/tts`                   | `Authorization: Bearer <k>`  |
 | ElevenLabs    | cloud HTTP | `eleven_v4_turbo` (voice in URL) | `https://api.elevenlabs.io/v1/text-to-speech/<voice>/stream` | `xi-api-key: <k>`     |
 | Gemini        | cloud HTTP | `gemini-3.8-flash-tts` (voice in body) | `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` | `x-goog-api-key: <k>` |
 
@@ -952,6 +954,39 @@ works out of the box; if you pin `[tts].voice` to a library voice on a
 free key you'll get that 402. Eleven v4 renders 90+ languages, so it
 is **not** flagged English-only.
 
+### Fish Audio TTS (S3 Pro)
+
+`[tts] backend = "fish"` speaks through Fish Audio's `POST
+https://api.fish.audio/v1/tts`. The model goes in a `model` header, the
+voice in the body's `reference_id`, and Fono asks for raw PCM at 24 kHz
+and plays it as it arrives. S3 Pro covers 68 languages and detects the
+language from the text; Romanian is in its lowest of four tiers.
+
+**Free tier.** The default model, `s3-pro-free`, is S3 Pro at no charge
+under Fish's fair-use limits, so a key is all you need. It is slower
+than the paid model. Measured 2026-12-16 on one sentence: first audio
+after 0.4 to 1.2 s, against 0.17 s for `s3-pro`. `s3-pro` costs $15 per
+1M UTF-8 bytes of text and needs API credit:
+
+```toml
+[tts.cloud]
+provider = "fish"
+model = "s3-pro"
+```
+
+**The key.** Create it at <https://fish.audio/app/api-keys/> and store
+it with `fono keys add FISH_API_KEY`. It needs the `tts:write`
+permission. A "Classic" key has it; a "Scoped" key created without it
+gets `403 … does not have the required scope` on every sentence.
+
+**Voices.** With no voice set, Fish uses its own default voice. Fish's
+library is community-made and very large, so `fono voices list --all`
+and the settings page list only your own voices plus, for each of your
+languages, the ones Fish licensed, designed or cloned professionally.
+That leaves out community uploads, many of which imitate real people;
+any voice still works by its id as `[tts].voice`. There is no curated
+palette, so programs are not given distinct voices automatically.
+
 ### Gemini TTS (native, single key)
 
 Gemini synthesises via
@@ -1018,12 +1053,12 @@ full design.
 
 | Provider   | Vision (multimodal model)              | Web search (native tool)            |
 |------------|-----------------------------------------|--------------------------------------|
-| OpenAI     | `gpt-5.6-luna` (same as text default)   | `web_search_preview`                 |
+| OpenAI     | `gpt-6-luna` (same as text default)     | `web_search_preview`                 |
 | Anthropic  | `claude-haiku-5-5` (same as text default) | `web_search_20250305`              |
 | Gemini     | `gemini-flash-lite-latest`              | `google_search` *(not yet wired)*    |
 | Groq       | —                                       | —                                    |
 | Cerebras   | —                                       | —                                    |
-| OpenRouter | *(route-dependent — deferred)*          | *(route-dependent — deferred)*       |
+| OpenRouter | `qwen/qwen4-35b-a3b` (same as text default) | *(route-dependent — deferred)*   |
 
 Two config flags in `[assistant]` drive the runtime behaviour:
 

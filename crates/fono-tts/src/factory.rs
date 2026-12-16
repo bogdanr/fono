@@ -19,6 +19,7 @@ use fono_core::config::{Tts, TtsBackend};
     feature = "cartesia",
     feature = "deepgram",
     feature = "elevenlabs",
+    feature = "fish",
     feature = "speechmatics",
     feature = "gemini"
 ))]
@@ -40,6 +41,8 @@ use crate::traits::TextToSpeech;
         feature = "cartesia",
         feature = "deepgram",
         feature = "elevenlabs",
+        feature = "fish",
+        feature = "fish",
         feature = "speechmatics",
         feature = "gemini"
     )),
@@ -60,6 +63,7 @@ pub fn build_tts(
         TtsBackend::Cartesia => build_cartesia(cfg, secrets, languages)?,
         TtsBackend::Deepgram => build_deepgram(cfg, secrets)?,
         TtsBackend::ElevenLabs => build_elevenlabs(cfg, secrets)?,
+        TtsBackend::Fish => build_fish(cfg, secrets)?,
         TtsBackend::Speechmatics => build_speechmatics(cfg, secrets)?,
         TtsBackend::Gemini => build_gemini(cfg, secrets)?,
         TtsBackend::Local => build_local(cfg, languages, voices_dir)?,
@@ -281,6 +285,7 @@ fn build_wyoming(_cfg: &Tts, _secrets: &Secrets) -> Result<Arc<dyn TextToSpeech>
     feature = "cartesia",
     feature = "deepgram",
     feature = "elevenlabs",
+    feature = "fish",
     feature = "speechmatics",
     feature = "gemini"
 ))]
@@ -307,6 +312,7 @@ fn resolve_cloud(cfg: &Tts, backend: &TtsBackend) -> (String, Option<String>, Op
     feature = "cartesia",
     feature = "deepgram",
     feature = "elevenlabs",
+    feature = "fish",
     feature = "speechmatics",
     feature = "gemini"
 ))]
@@ -325,6 +331,7 @@ fn resolve_voice(cfg: &Tts, voice_override: Option<String>) -> Option<String> {
     feature = "cartesia",
     feature = "deepgram",
     feature = "elevenlabs",
+    feature = "fish",
     feature = "speechmatics",
     feature = "gemini"
 ))]
@@ -337,6 +344,7 @@ fn resolve_key(key_ref: &str, backend: &TtsBackend, secrets: &Secrets) -> Result
             TtsBackend::Cartesia => "Cartesia",
             TtsBackend::Deepgram => "Deepgram",
             TtsBackend::ElevenLabs => "ElevenLabs",
+            TtsBackend::Fish => "Fish Audio",
             TtsBackend::Speechmatics => "Speechmatics",
             TtsBackend::Gemini => "Gemini",
             _ => "TTS",
@@ -480,6 +488,19 @@ fn build_elevenlabs(cfg: &Tts, secrets: &Secrets) -> Result<Arc<dyn TextToSpeech
     let key = resolve_key(&key_ref, &TtsBackend::ElevenLabs, secrets)?;
     let voice = resolve_voice(cfg, voice_override);
     Ok(Arc::new(crate::elevenlabs::ElevenLabsTts::new(key, model_override, voice)))
+}
+
+#[cfg(feature = "fish")]
+fn build_fish(cfg: &Tts, secrets: &Secrets) -> Result<Arc<dyn TextToSpeech>> {
+    let (key_ref, model_override, voice_override) = resolve_cloud(cfg, &TtsBackend::Fish);
+    let key = resolve_key(&key_ref, &TtsBackend::Fish, secrets)?;
+    let voice = resolve_voice(cfg, voice_override);
+    Ok(Arc::new(crate::fish::FishTts::new(key, model_override, voice)))
+}
+
+#[cfg(not(feature = "fish"))]
+fn build_fish(_cfg: &Tts, _secrets: &Secrets) -> Result<Arc<dyn TextToSpeech>> {
+    Err(anyhow!("Fish Audio TTS not compiled in (enable the `fish` feature on `fono-tts`)"))
 }
 
 #[cfg(not(feature = "elevenlabs"))]

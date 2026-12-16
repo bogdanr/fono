@@ -94,7 +94,7 @@ fn providers() -> Vec<Provider> {
             backend: LlmBackend::OpenAI,
             label: "openai",
             key_env: "OPENAI_API_KEY",
-            model: "gpt-5.6-luna",
+            model: "gpt-6-luna",
             ci: false,
         },
     ]

@@ -183,10 +183,9 @@ struct ChatReq {
     temperature: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     top_p: Option<f32>,
-    /// OpenAI's gpt-5 / o-series reject the legacy `max_tokens` and
-    /// demand `max_completion_tokens`. Older OpenAI models plus
-    /// every Cerebras / Groq / OpenRouter / Ollama deployment
-    /// accept either. We send only the new name.
+    /// OpenAI rejects the legacy `max_tokens` and demands
+    /// `max_completion_tokens`. Every Cerebras / Groq / OpenRouter /
+    /// Ollama deployment accepts either. We send only the new name.
     #[serde(rename = "max_completion_tokens")]
     max_tokens: u32,
     stream: bool,
@@ -766,8 +765,18 @@ fn assistant_token_budget(backend_name: &str) -> u32 {
 /// the model allows (thinking can't be disabled entirely on 3.x). Other cloud
 /// backends are left at their server default, and local Ollama uses
 /// `think: false` instead, so they get `None` here.
+///
+/// OpenAI gets `"none"`. Observed 2026-12-16 on `gpt-6-luna`: chat completions
+/// refuses any request that carries a function tool unless reasoning is off
+/// ("Function tools with reasoning_effort are not supported ... set
+/// reasoning_effort to 'none'"), and leaving the field out counts as having
+/// set it.
 fn reasoning_effort_for(backend_name: &str) -> Option<&'static str> {
-    (backend_name == "gemini").then_some("low")
+    match backend_name {
+        "gemini" => Some("low"),
+        "openai" => Some("none"),
+        _ => None,
+    }
 }
 
 /// The three thinking-suppression switches for `backend_name`, as
@@ -815,9 +824,8 @@ impl ChatRunner {
         let req = ChatReq {
             model: self.model.clone(),
             messages,
-            temperature: (!uses_default_sampling_only(self.backend_name, &self.model))
-                .then_some(0.5),
-            top_p: (!uses_default_sampling_only(self.backend_name, &self.model)).then_some(0.9),
+            temperature: (!uses_default_sampling_only(self.backend_name)).then_some(0.5),
+            top_p: (!uses_default_sampling_only(self.backend_name)).then_some(0.9),
             max_tokens: assistant_token_budget(self.backend_name),
             stream: true,
             reasoning_effort,
@@ -1048,8 +1056,9 @@ impl ChatRunner {
     }
 }
 
-fn uses_default_sampling_only(backend_name: &str, model: &str) -> bool {
-    backend_name == "openai" && model.to_ascii_lowercase().contains("gpt-5")
+/// OpenAI accepts only its default `temperature` and `top_p`.
+fn uses_default_sampling_only(backend_name: &str) -> bool {
+    backend_name == "openai"
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -1273,6 +1282,10 @@ mod tests {
                 "gemini" => {
                     assert!(body.contains("\"reasoning_effort\":\"low\""), "{backend}: {body}");
                 }
+                // OpenAI refuses a tool while reasoning, and names the switch.
+                "openai" => {
+                    assert!(body.contains("\"reasoning_effort\":\"none\""), "{backend}: {body}");
+                }
                 // A self-hosted server may be Ollama (`think`) or llama.cpp
                 // (a Jinja kwarg); which one is not knowable from here, so
                 // both go out and the server ignores the one it does not know.
@@ -1290,6 +1303,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Without this the default OpenAI model answers every request that
+    /// carries a tool with a 400.
+    #[test]
+    fn openai_is_told_not_to_reason() {
+        assert_eq!(reasoning_effort_for("openai"), Some("none"));
+        // The same model behind another provider is that provider's business.
+        assert_eq!(reasoning_effort_for("openrouter"), None);
+    }
+
+    #[test]
+    fn openai_is_sent_no_sampling_settings() {
+        // gpt-6-luna, observed 2026-12-16: "'temperature' does not support
+        // 0.5 with this model. Only the default (1) value is supported."
+        assert!(uses_default_sampling_only("openai"));
+        assert!(!uses_default_sampling_only("groq"));
+        assert!(!uses_default_sampling_only("network"));
     }
 
     #[test]
@@ -1353,7 +1384,7 @@ mod tests {
         // With prefer_vision=false the reply_stream MUST NOT include
         // the `tools` field in the body.
         let req = ChatReq {
-            model: "gpt-5-mini".into(),
+            model: "gpt-6-luna".into(),
             messages: Vec::new(),
             temperature: Some(0.5),
             top_p: Some(0.9),
@@ -1371,7 +1402,7 @@ mod tests {
     #[test]
     fn prefer_vision_true_includes_screen_tool() {
         let req = ChatReq {
-            model: "gpt-5-mini".into(),
+            model: "gpt-6-luna".into(),
             messages: Vec::new(),
             temperature: Some(0.5),
             top_p: Some(0.9),

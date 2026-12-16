@@ -647,6 +647,46 @@ English (female voices plus two males, `am_michael` US and `bm_lewis`
 UK) and the Piper voices for other languages, whichever
 `[tts.local].engine` is set; Supertonic's own voices are not in it.
 
+#### Every voice a provider offers
+
+The palette is a short list; the provider usually has many more voices.
+List them, narrowed by language or gender:
+
+```console
+$ fono voices list --all                         # every voice of the active backend
+$ fono voices list --lang ro --gender female     # only these
+$ fono voices list --all --json                  # machine-readable
+```
+
+Each row has the voice's name, gender, language, id and a few words about
+it. Use a voice by its **name** or its id anywhere a voice is accepted:
+`fono voices preview Ioana`, `fono speak --voice Ioana`, `fono voices set
+chat-cli Ioana`, or `voice = "…"` under `[tts]`. When two voices share a
+name, the name picks the first one listed and the id picks exactly one.
+The settings page offers the same list as a picker. Up to 30 voices it is
+a dropdown. Above that it is a search box (name, accent, style, language)
+with a language and a gender filter, showing 30 matches at a time. The
+play button beside a voice speaks the Test sentence in it without
+choosing it. The
+language filter starts on `general.languages`, the non-English ones first,
+since a provider has few voices for those and hundreds for English.
+
+Where the list comes from:
+
+| Backend | Source |
+|---|---|
+| ElevenLabs, Cartesia | your account's voice list |
+| Fish Audio | your own voices, plus Fish's licensed and designed voices for your languages |
+| Deepgram | Aura voices from the API, Flux voices built in |
+| OpenAI, Gemini, Groq, Speechmatics | built in (fixed sets) |
+| OpenRouter | no list; give a voice id |
+
+Fetched lists are cached under `~/.cache/fono/voices/catalog/<backend>.json`
+and refreshed when older than a day: at daemon start, when the settings
+page asks, and on `fono voices list --all`. `fono voices discover` refreshes
+at once. Without an API key or a network the built-in or cached list is
+shown.
+
 #### Discovering more voices
 
 A cloud backend's curated palette is short by design. When a provider

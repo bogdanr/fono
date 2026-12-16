@@ -29,11 +29,14 @@ pub mod deepgram;
     feature = "cartesia",
     feature = "deepgram",
     feature = "elevenlabs",
+    feature = "fish",
     feature = "speechmatics"
 ))]
 pub mod discovery;
 #[cfg(feature = "elevenlabs")]
 pub mod elevenlabs;
+#[cfg(feature = "fish")]
+pub mod fish;
 #[cfg(feature = "gemini")]
 pub mod gemini;
 #[cfg(any(
@@ -43,12 +46,13 @@ pub mod gemini;
     feature = "cartesia",
     feature = "deepgram",
     feature = "elevenlabs",
+    feature = "fish",
     feature = "gemini"
 ))]
 pub mod openai_compat;
 #[cfg(feature = "openai")]
 pub mod openai_realtime;
-#[cfg(any(feature = "openai", feature = "deepgram", feature = "elevenlabs"))]
+#[cfg(any(feature = "openai", feature = "deepgram", feature = "elevenlabs", feature = "fish"))]
 mod pcm_body;
 #[cfg(feature = "speechmatics")]
 pub mod speechmatics;

@@ -34,6 +34,9 @@ deepgram = ["dep:reqwest", "dep:fono-http"]
 # REST client, default model Eleven v4 Turbo. Just needs reqwest + the
 # catalogue, like Deepgram.
 elevenlabs = ["dep:reqwest", "dep:fono-http"]
+# Fish Audio TTS — bespoke `POST /v1/tts` REST client, default model
+# S3 Pro (free tier). Just needs reqwest + the catalogue.
+fish = ["dep:reqwest", "dep:fono-http"]
 # Speechmatics TTS (preview) — bespoke `POST /generate/<voice>` REST
 # client; English-only during the preview. Just needs reqwest + the
 # catalogue, like Deepgram.

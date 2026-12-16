@@ -181,6 +181,7 @@ pub const fn tts_backend_str(b: &TtsBackend) -> &'static str {
         TtsBackend::Deepgram => "deepgram",
         TtsBackend::Speechmatics => "speechmatics",
         TtsBackend::ElevenLabs => "elevenlabs",
+        TtsBackend::Fish => "fish",
         TtsBackend::Gemini => "gemini",
         TtsBackend::Local => "local",
     }
@@ -198,6 +199,7 @@ pub fn parse_tts_backend(s: &str) -> Option<TtsBackend> {
         "deepgram" => Some(TtsBackend::Deepgram),
         "speechmatics" => Some(TtsBackend::Speechmatics),
         "elevenlabs" => Some(TtsBackend::ElevenLabs),
+        "fish" => Some(TtsBackend::Fish),
         "gemini" => Some(TtsBackend::Gemini),
         "local" => Some(TtsBackend::Local),
         _ => None,
@@ -218,6 +220,7 @@ pub const fn tts_key_env(b: &TtsBackend) -> &'static str {
         TtsBackend::Deepgram => "DEEPGRAM_API_KEY",
         TtsBackend::Speechmatics => "SPEECHMATICS_API_KEY",
         TtsBackend::ElevenLabs => "ELEVENLABS_API_KEY",
+        TtsBackend::Fish => "FISH_API_KEY",
         TtsBackend::Gemini => "GEMINI_API_KEY",
     }
 }
@@ -233,6 +236,7 @@ pub const fn tts_requires_key(b: &TtsBackend) -> bool {
             | TtsBackend::Deepgram
             | TtsBackend::Speechmatics
             | TtsBackend::ElevenLabs
+            | TtsBackend::Fish
             | TtsBackend::Gemini
     )
 }
@@ -303,7 +307,7 @@ pub fn all_llm_backends() -> [LlmBackend; 9] {
 }
 
 #[must_use]
-pub fn all_tts_backends() -> [TtsBackend; 11] {
+pub fn all_tts_backends() -> [TtsBackend; 12] {
     [
         TtsBackend::None,
         TtsBackend::Wyoming,
@@ -314,6 +318,7 @@ pub fn all_tts_backends() -> [TtsBackend; 11] {
         TtsBackend::Deepgram,
         TtsBackend::Speechmatics,
         TtsBackend::ElevenLabs,
+        TtsBackend::Fish,
         TtsBackend::Gemini,
         TtsBackend::Local,
     ]

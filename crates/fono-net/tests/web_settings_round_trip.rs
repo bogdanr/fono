@@ -135,6 +135,17 @@ fn stub_hooks() -> WebSettingsHooks {
         probe_llm: Arc::new(|_spec| {
             Box::pin(async { Err("no LLM server reachable in test".to_string()) })
         }),
+        list_voices: Arc::new(|backend| {
+            Box::pin(async move {
+                if backend == "openai" {
+                    Ok(serde_json::json!({ "backend": backend, "voices": [
+                        { "id": "marin", "name": "Marin", "gender": "female" }
+                    ]}))
+                } else {
+                    Err(format!("unknown voice provider {backend:?}"))
+                }
+            })
+        }),
         list_agents: Arc::new(|| {
             Ok(serde_json::json!({
                 "known": [{"name": "opencode", "label": "OpenCode", "command": ["opencode", "acp"],
@@ -366,6 +377,24 @@ async fn doctor_route_open_with_auth_off() {
     let base = format!("http://{}", handle.local_addr());
     let r = reqwest::get(format!("{base}/api/doctor")).await.expect("send");
     assert_eq!(r.status(), 200);
+    handle.shutdown().await;
+}
+
+/// `/api/voices` passes the provider id to the daemon and returns its
+/// list; an unknown provider is the caller's mistake, hence 400.
+#[tokio::test]
+async fn voices_route_lists_a_providers_voices() {
+    let handle = start(false).await;
+    let base = format!("http://{}", handle.local_addr());
+    let r = reqwest::get(format!("{base}/api/voices?backend=openai")).await.expect("send");
+    assert_eq!(r.status(), 200);
+    let body: serde_json::Value = r.json().await.expect("json");
+    assert_eq!(body["backend"], "openai");
+    assert_eq!(body["voices"][0]["id"], "marin");
+    let r = reqwest::get(format!("{base}/api/voices?backend=nope")).await.expect("send");
+    assert_eq!(r.status(), 400);
+    let r = reqwest::get(format!("{base}/api/voices")).await.expect("send");
+    assert_eq!(r.status(), 400);
     handle.shutdown().await;
 }
 

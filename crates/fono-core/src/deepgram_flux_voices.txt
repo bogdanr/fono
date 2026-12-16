@@ -1,0 +1,356 @@
+sienna-en|F|American
+jordan-en|M|American
+jess-en|F|American
+warren-en|M|British
+heather-en|F|American
+cole-en|M|American
+hannah-en|F|American
+cliff-en|M|American
+sean-en|M|British
+florence-en|F|British
+sasha-en|F|American (AAVE)
+ross-en|M|Australian
+tegan-en|F|Australian
+kai-en|M|Singaporean
+maeve-en|F|Irish
+rohan-en|M|Indian
+aisha-en|F|Hausa accent
+alexis-en|F|American
+alicia-en|F|American (Southern)
+alma-en|F|Bosnian accent
+ama-en|F|Twi accent
+aruzhan-en|F|Kazakh accent
+ayana-en|F|Kazakh accent
+bree-en|F|American
+brittany-en|F|American
+brooke-en|F|American
+bruce-en|M|American
+bukola-en|F|Yoruba accent
+claire-en|F|British
+clark-en|M|American
+colin-en|M|British
+conor-en|M|Irish
+dawit-en|M|Amharic accent
+deepak-en|M|Hindi accent
+denise-en|F|American
+dennis-en|M|American
+devon-en|M|American (AAVE)
+diane-en|F|American
+donovan-en|M|American
+drew-en|M|American
+drita-en|F|Albanian accent
+elijah-en|M|American
+elise-en|F|American
+elmarie-en|F|Afrikaans accent
+farah-en|F|Haitian Creole accent
+gemma-en|F|British
+gina-en|F|American (Northeast)
+giorgio-en|M|Italian accent
+gunel-en|F|Azerbaijani accent
+hal-en|M|Canadian
+haley-en|F|American
+hao-en|M|Mandarin accent
+harpreet-en|F|Punjabi accent
+harriet-en|F|British
+hendrik-en|M|South African
+hoa-en|F|Vietnamese accent
+holly-en|F|American
+ingrid-en|F|German accent
+jack-en|M|British
+jamila-en|F|Hausa accent
+jiayi-en|F|Singaporean
+kamran-en|M|Farsi accent
+karim-en|M|Arabic accent
+katya-en|F|Russian accent
+kelsey-en|F|American
+kit-en|M|British
+klara-en|F|Czech accent
+kofi-en|M|Twi accent
+leon-en|M|Mandarin accent
+levan-en|M|Georgian accent
+lorena-en|F|Spanish accent
+lucie-en|F|French accent
+madhura-en|F|Marathi accent
+manzi-en|M|Kinyarwanda accent
+marcelo-en|M|Filipino
+marcus-en|M|American
+meena-en|F|Indian
+meghan-en|F|American
+mikel-en|M|Basque accent
+miles-en|M|American
+modou-en|M|Wolof accent
+nandini-en|F|Kannada accent
+nasreen-en|F|British
+naveen-en|M|Indian
+omar-en|M|Hausa accent
+paige-en|F|American
+pascal-en|M|French accent
+priya-en|F|Indian
+raffaele-en|M|Italian accent
+rajesh-en|M|Kannada accent
+ramon-en|M|Spanish accent
+ray-en|M|Cantonese accent
+reza-en|M|Indonesian accent
+ricardo-en|M|Portuguese accent
+rina-en|F|Indonesian accent
+riya-en|F|Bengali accent
+roya-en|F|Farsi accent
+rufus-en|M|British
+rukundo-en|M|Kinyarwanda accent
+russ-en|M|American
+saima-en|F|Urdu accent
+sandip-en|M|Nepali accent
+sandy-en|F|Singaporean
+selma-en|F|Bosnian accent
+sergei-en|M|Russian accent
+sharon-en|F|Australian
+siya-en|M|Zulu accent
+smriti-en|F|Nepali accent
+sora-en|F|Japanese accent
+steph-en|F|British
+steve-en|M|American
+tamara-en|F|Macedonian accent
+tanner-en|M|British
+tara-en|F|American
+tekla-en|F|Georgian accent
+thandi-en|F|Xhosa accent
+tiago-en|M|Portuguese accent
+tobi-en|M|Yoruba accent
+vanessa-en|F|American (AAVE)
+wade-en|M|American
+werner-en|M|German accent
+wes-en|M|American
+yared-en|M|Amharic accent
+yue-en|F|Mandarin accent
+zoe-en|F|Cantonese accent
+zoran-en|M|Macedonian accent
+anouk-nl|F|Dutch
+bram-nl|M|Dutch
+fleur-nl|F|Dutch
+irene-nl|F|Dutch
+luuk-nl|M|Dutch
+monique-nl|F|Dutch
+ruben-nl|M|Dutch
+sanne-nl|F|Dutch
+yvonne-nl|F|Dutch
+dirk-nl|M|Flemish
+lotte-nl|F|Flemish
+niels-nl|M|Flemish
+veerle-nl|F|Flemish
+arnaud-fr|M|French
+benoit-fr|M|Canadian
+brigitte-fr|F|Canadian
+camille-fr|F|French
+chloe-fr|F|French
+florian-fr|M|French
+julien-fr|M|French
+mathieu-fr|M|French
+pierre-fr|M|Canadian
+thierry-fr|M|French
+veronique-fr|F|Canadian
+yasmine-fr|F|Algerian
+benjamin-de|M|German
+christian-de|M|Austrian
+janine-de|F|German
+magdalena-de|F|Austrian
+moritz-de|M|German
+nadine-de|F|German
+rolf-de|M|German
+sonja-de|F|German
+sven-de|M|German
+tobias-de|M|German
+verena-de|F|German
+leonie-de|F|Swiss
+yannick-de|M|Swiss
+ajay-hi|M|Indian
+anjali-hi|F|Indian
+arjun-hi|M|Indian
+divya-hi|F|Indian
+jyoti-hi|F|Indian
+nikhil-hi|M|Indian
+pallavi-hi|F|Indian
+prachi-hi|F|Indian
+rahul-hi|M|Indian
+rajesh-hi|M|Indian
+ritu-hi|F|Indian
+shreya-hi|F|Indian
+sunita-hi|F|Indian
+vikram-hi|M|Indian
+angela-it|F|Italian
+chiara-it|F|Italian
+federico-it|M|Italian
+giorgio-it|M|Italian
+matteo-it|M|Italian
+paola-it|F|Italian
+rocco-it|M|Italian
+sofia-it|F|Italian
+stefano-it|M|Italian
+vincenzo-it|M|Italian
+vito-it|M|Italian
+ayumi-ja|F|Japanese
+hayato-ja|M|Japanese
+nozomi-ja|F|Japanese
+sayaka-ja|F|Japanese
+bianca-pt|F|Brazilian
+bruno-pt|M|Brazilian
+claudia-pt|F|Brazilian
+leandro-pt|M|Brazilian
+marcia-pt|F|Brazilian
+mariana-pt|F|Brazilian
+marta-pt|F|Brazilian
+mateus-pt|M|Brazilian
+miguel-pt|M|Brazilian
+renato-pt|M|Brazilian
+roberto-pt|M|Brazilian
+rodrigo-pt|M|Brazilian
+artur-pt|M|Portuguese
+benedita-pt|F|Portuguese
+catarina-pt|F|Portuguese
+hugo-pt|M|Portuguese
+pedro-pt|M|Portuguese
+ricardo-pt|M|Portuguese
+andrei-ru|M|Russian
+kirill-ru|M|Russian
+maxim-ru|M|Russian
+mikhail-ru|M|Russian
+natalia-ru|F|Russian
+nikolai-ru|M|Russian
+olga-ru|F|Russian
+polina-ru|F|Russian
+vladimir-ru|M|Russian
+aina-es|F|Peninsular
+alfredo-es|M|Latin American
+carmen-es|F|Peninsular
+cecilia-es|F|Argentine
+duvan-es|M|Colombian
+eduardo-es|M|Peninsular
+ernesto-es|M|Mexican
+fernanda-es|F|Mexican
+fiorella-es|F|Ecuadorian
+gustavo-es|M|Mexican
+jaime-es|M|Peninsular
+martin-es|M|Argentine
+mauricio-es|M|Mexican
+patricia-es|F|Mexican
+pilar-es|F|Peninsular
+rafael-es|M|Peninsular
+tomas-es|M|Colombian
+valentina-es|F|Colombian
+ysabel-es|F|Venezuelan
+afsana-bn|F|Bangladeshi
+ishrat-bn|F|Bangladeshi
+mamun-bn|M|Bangladeshi
+sabbir-bn|M|Bangladeshi
+shuvo-bn|M|Bangladeshi
+sumaiya-bn|F|Bangladeshi
+desislava-bg|F|Bulgarian
+gergana-bg|F|Bulgarian
+jordi-ca|M|Catalan
+judit-ca|F|Catalan
+bo-zh|M|Mainland Chinese
+haoran-zh|M|Mainland Chinese
+jian-zh|M|Mainland Chinese
+jie-zh|M|Mainland Chinese
+lijuan-zh|F|Mainland Chinese
+shufen-zh|F|Mainland Chinese
+wenbo-zh|M|Mainland Chinese
+wenjing-zh|F|Mainland Chinese
+zhen-zh|F|Mainland Chinese
+chiaying-zh|F|Taiwanese
+kuanyu-zh|M|Taiwanese
+yawen-zh|F|Taiwanese
+yuting-zh|F|Taiwanese
+manlok-zh|M|Hong Kong
+dalibor-hr|M|Croatian
+danijela-hr|F|Croatian
+domagoj-hr|M|Croatian
+jasna-hr|F|Croatian
+josipa-hr|F|Croatian
+mihaela-hr|F|Croatian
+vedran-hr|M|Croatian
+jakub-cs|M|Czech
+pernille-da|F|Danish
+rasmus-da|M|Danish
+rikke-da|F|Danish
+triin-et|F|Estonian
+kirsi-fi|F|Finnish
+teemu-fi|M|Finnish
+kostas-el|M|Greek
+bhavna-gu|F|Indian
+hetal-gu|F|Indian
+jignesh-gu|M|Indian
+bence-hu|M|Hungarian
+eszter-hu|F|Hungarian
+kinga-hu|F|Hungarian
+tibor-hu|M|Hungarian
+dewi-id|F|Indonesian
+fajar-id|M|Indonesian
+fitri-id|F|Indonesian
+rizky-id|M|Indonesian
+teguh-id|M|Indonesian
+manjunath-kn|M|Indian
+eunji-ko|F|Korean
+hyunwoo-ko|M|Korean
+mikyung-ko|F|Korean
+minjun-ko|M|Korean
+soojin-ko|F|Korean
+sungmin-ko|M|Korean
+agnese-lv|F|Latvian
+edgars-lv|M|Latvian
+goda-lt|F|Lithuanian
+neringa-lt|F|Lithuanian
+haziq-ms|M|Malaysian
+izzah-ms|F|Malaysian
+pooja-mr|F|Indian
+pratik-mr|M|Indian
+sneha-mr|F|Indian
+erlend-no|M|Norwegian
+espen-no|M|Norwegian
+ida-no|F|Norwegian
+signe-no|F|Norwegian
+silje-no|F|Norwegian
+vegard-no|M|Norwegian
+bartosz-pl|M|Polish
+ewa-pl|F|Polish
+justyna-pl|F|Polish
+kacper-pl|M|Polish
+konrad-pl|M|Polish
+zuzanna-pl|F|Polish
+cosmin-ro|M|Romanian
+ioana-ro|F|Romanian
+dominika-sk|F|Slovak
+juraj-sk|M|Slovak
+gregor-sl|M|Slovenian
+katja-sl|F|Slovenian
+axel-sv|M|Swedish
+charlotta-sv|F|Swedish
+frida-sv|F|Swedish
+ludvig-sv|M|Swedish
+oskar-sv|M|Swedish
+pontus-sv|M|Swedish
+wilma-sv|F|Swedish
+jerome-tl|M|Filipino
+jomar-tl|M|Filipino
+liezel-tl|F|Filipino
+noel-tl|M|Filipino
+trisha-tl|F|Filipino
+gokul-ta|M|Indian
+kavya-ta|F|Indian
+sowmya-ta|F|Sri Lankan
+vinoth-ta|M|Indian
+pavan-te|M|Indian
+ravi-te|M|Indian
+sravani-te|F|Indian
+dilek-tr|F|Turkish
+ecem-tr|F|Turkish
+emre-tr|M|Turkish
+gizem-tr|F|Turkish
+mehmet-tr|M|Turkish
+serkan-tr|M|Turkish
+zeynep-tr|F|Turkish
+denys-uk|M|Ukrainian
+solomiya-uk|F|Ukrainian
+ambreen-ur|F|Pakistani
+usman-ur|M|Pakistani
+hoa-vi|F|Southern Vietnamese
+minh-vi|M|Northern Vietnamese

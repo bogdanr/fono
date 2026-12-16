@@ -876,6 +876,7 @@ pub fn gather(
                 | fono_core::config::TtsBackend::Cartesia
                 | fono_core::config::TtsBackend::Deepgram
                 | fono_core::config::TtsBackend::ElevenLabs
+                | fono_core::config::TtsBackend::Fish
                 | fono_core::config::TtsBackend::Speechmatics
                 | fono_core::config::TtsBackend::Gemini => {
                     let (s, status) = key_status(needs_key, key_env, &secrets, &probes);

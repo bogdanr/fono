@@ -630,6 +630,35 @@ p.cal-help { max-width: none; }
 /* Said once for the server, under its rows: a footnote about the whole list. */
 .act-srv-facts { margin: 0; padding: 12px 20px 14px 42px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); text-wrap: pretty; }
 .act-srv-facts b { color: var(--ink); }
+/* Voice search results: a scrolling list under the Voice row. */
+.voice-list {
+  max-height: 320px; overflow-y: auto; margin-bottom: 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.voice-opt { display: flex; align-items: center; }
+.voice-opt + .voice-opt, .voice-count { border-top: 1px solid var(--line); }
+.voice-opt:hover { background: var(--hover); }
+.voice-opt.on { background: var(--tint); }
+.voice-opt.on .lbl { font-weight: 600; }
+.voice-play, .voice-name { border: 0; background: none; cursor: pointer; font: inherit; color: inherit; }
+.voice-play {
+  flex: 0 0 auto; display: grid; place-items: center; width: 32px; height: 32px; margin-left: 6px;
+  border-radius: 50%; color: var(--ink-2);
+}
+.voice-play:hover { background: var(--btn-hover); color: var(--ink); }
+.voice-play svg { width: 18px; height: 18px; fill: currentColor; }
+.voice-name { display: flex; align-items: baseline; gap: 12px; flex: 1; min-width: 0; padding: 9px 8px; text-align: left; }
+.voice-name .lbl { flex: 0 0 auto; font-size: 14.5px; }
+.voice-name .desc { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-st { flex: 0 0 auto; padding-right: 14px; font-size: 12.5px; color: var(--ink-3); }
+.voice-st:empty { display: none; }
+.voice-count { border-top: 1px solid var(--line); }
+.voice-opt:hover { background: var(--hover); }
+.voice-opt[aria-pressed="true"] { background: var(--tint); }
+.voice-opt .lbl { flex: 0 0 auto; font-size: 14.5px; }
+.voice-opt[aria-pressed="true"] .lbl { font-weight: 600; }
+.voice-opt .desc { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-count { padding: 8px 14px; font-size: 12.5px; color: var(--ink-3); }
 .chips { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 14px 0; }
 .chips-lbl { flex: 0 0 100%; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .chips-lbl.mono { font-size: 12.5px; font-weight: 400; }

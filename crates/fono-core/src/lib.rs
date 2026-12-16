@@ -27,6 +27,7 @@ pub mod speakers;
 pub mod tool_catalog;
 pub mod tool_grammar;
 pub mod turn_trace;
+pub mod voice_catalog;
 pub mod voice_discovery;
 pub mod voice_palette;
 pub mod voice_resolver;

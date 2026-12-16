@@ -310,6 +310,17 @@ pub type DiscoverToolsFn = Arc<
 pub type EditShortcutFn =
     Arc<dyn Fn(&str, Option<&str>) -> std::result::Result<(), String> + Send + Sync>;
 
+/// List a cloud TTS provider's voices (`GET /api/voices?backend=…`).
+/// The argument is the provider id; the daemon returns `{backend, voices:
+/// [{id, name, gender, languages?, note?}, …]}`, the voices for the user's
+/// languages first. It fetches the list from the provider when its cached
+/// copy is old, so this can take a few seconds the first time.
+pub type ListVoicesFn = Arc<
+    dyn Fn(String) -> BoxFuture<'static, std::result::Result<serde_json::Value, String>>
+        + Send
+        + Sync,
+>;
+
 /// Probe a self-hosted OpenAI-compatible LLM server (`POST
 /// /api/llm/probe`). The body carries `{url, api_key_ref?}`; the daemon
 /// asks that server for its model list and returns `{ok, count, models:
@@ -447,6 +458,8 @@ pub struct WebSettingsHooks {
     /// Test a self-hosted OpenAI-compatible LLM endpoint and list its
     /// models (`POST /api/llm/probe`).
     pub probe_llm: ProbeLlmFn,
+    /// Every voice a cloud TTS provider offers (`GET /api/voices`).
+    pub list_voices: ListVoicesFn,
     /// Coding agents the assistant can hand work to.
     pub list_agents: ListAgentsFn,
     pub test_agent: TestAgentFn,
@@ -806,6 +819,13 @@ async fn route(req: Request<Incoming>, peer: SocketAddr, ctx: ServerCtx) -> Resp
             Ok(v) => json_ok(&v),
             Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
         },
+        (&Method::GET, "/api/voices") => {
+            let backend = query_param(req.uri().query(), "backend").unwrap_or_default();
+            match (ctx.hooks.list_voices)(backend).await {
+                Ok(v) => json_ok(&v),
+                Err(e) => error_response(StatusCode::BAD_REQUEST, &e),
+            }
+        }
         (&Method::GET, "/api/promptcache") => match (ctx.hooks.prompt_cache)() {
             Ok(v) => json_ok(&v),
             Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),

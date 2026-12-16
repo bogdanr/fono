@@ -109,7 +109,7 @@ Local by default, and each part can switch to a cloud provider on its own. Model
 | Cleanup | llama.cpp (bundled)\* · Ollama | Cerebras · Groq · OpenAI · Anthropic · Gemini · OpenRouter |
 | Assistant | llama.cpp (bundled)\* · Ollama | OpenAI · Groq · Anthropic · Cerebras · Gemini · OpenRouter |
 | Live conversation | — | Gemini Live, hands-free back-and-forth |
-| Text-to-speech | Supertonic (31 languages, default) · Kokoro (English) · Piper (38 languages) | OpenAI · Groq · Gemini · OpenRouter · Cartesia · Deepgram · ElevenLabs |
+| Text-to-speech | Supertonic (31 languages, default) · Kokoro (English) · Piper (38 languages) | OpenAI · Groq · Gemini · OpenRouter · Cartesia · Deepgram · ElevenLabs · Fish Audio |
 
 <sub>\* Cleanup and the assistant share one llama.cpp instance, so the local model is loaded once, not twice.</sub>
 

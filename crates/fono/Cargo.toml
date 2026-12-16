@@ -143,6 +143,10 @@ windows-defaults = ["tray", "local-models", "llama-local", "interactive", "realt
 # the shipped artefact.
 bench-actions = ["dep:whatlang"]
 
+# `fono bench-point`: measures how well a vision model points at a control on a
+# screenshot. Off by default like `bench-actions`, and adds no dependency.
+bench-point = []
+
 [dependencies]
 fono-core = { path = "../fono-core", features = ["vulkan-probe"] }
 fono-audio = { path = "../fono-audio" }
@@ -156,7 +160,7 @@ fono-stt = { path = "../fono-stt", features = ["groq", "openai", "openrouter", "
 # every catalogued provider without recompiling. Each feature only
 # adds an HTTP client (reqwest is already pulled in transitively); no
 # native deps.
-fono-tts = { path = "../fono-tts", features = ["wyoming", "openai", "groq", "openrouter", "cartesia", "deepgram", "speechmatics", "elevenlabs", "gemini"] }
+fono-tts = { path = "../fono-tts", features = ["wyoming", "openai", "groq", "openrouter", "cartesia", "deepgram", "speechmatics", "elevenlabs", "fish", "gemini"] }
 fono-polish = { path = "../fono-polish", features = ["cerebras", "openai-compat", "anthropic"] }
 fono-assistant = { path = "../fono-assistant" }
 fono-hotkey = { path = "../fono-hotkey" }

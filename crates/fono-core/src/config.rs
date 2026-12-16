@@ -848,6 +848,9 @@ pub enum TtsBackend {
     /// ElevenLabs' `POST /v1/text-to-speech/<voice>/stream` endpoint,
     /// default model Eleven v4 Turbo (`eleven_v4_turbo`). Configure via `[tts.cloud]`.
     ElevenLabs,
+    /// Fish Audio's `POST /v1/tts` endpoint, default model `s3-pro-free`
+    /// (S3 Pro at no charge, 68 languages). Configure via `[tts.cloud]`.
+    Fish,
     /// Gemini native TTS via `:generateContent` with
     /// `responseModalities: ["AUDIO"]` on a single `GEMINI_API_KEY`
     /// (free tier). 24 kHz mono PCM, 30 prebuilt voices, multilingual
@@ -879,6 +882,8 @@ const OLD_DEFAULT_STT_MODELS: &[(&str, &str)] =
     &[("openai", "whisper-1"), ("deepgram", "nova-2"), ("cartesia", "sonic-transcribe")];
 const OLD_DEFAULT_POLISH_MODELS: &[(&str, &str)] = &[
     ("openai", "gpt-5.4-nano"),
+    ("openai", "gpt-5.6-luna"),
+    ("openrouter", "openai/gpt-5.6-luna"),
     ("groq", "openai/gpt-oss-20b"),
     ("groq", "openai/gpt-oss-120b"),
     ("anthropic", "claude-haiku-4-5-20251001"),
@@ -888,6 +893,7 @@ const OLD_DEFAULT_POLISH_MODELS: &[(&str, &str)] = &[
 ];
 const OLD_DEFAULT_ASSISTANT_MODELS: &[(&str, &str)] = &[
     ("openai", "gpt-5.4-mini"),
+    ("openai", "gpt-5.6-luna"),
     ("groq", "openai/gpt-oss-120b"),
     ("anthropic", "claude-haiku-4-5-20251001"),
     ("cerebras", "qwen-3-235b-a22b-instruct-2507"),
@@ -1124,6 +1130,10 @@ impl Tts {
                 cfg.backend = TtsBackend::ElevenLabs;
                 set_cloud_model(&mut cfg, suffix);
             }
+            "fish" => {
+                cfg.backend = TtsBackend::Fish;
+                set_cloud_model(&mut cfg, suffix);
+            }
             "speechmatics" => {
                 cfg.backend = TtsBackend::Speechmatics;
                 set_cloud_model(&mut cfg, suffix);
@@ -1160,6 +1170,7 @@ impl Tts {
             "cartesia",
             "deepgram",
             "elevenlabs",
+            "fish",
             "speechmatics",
             "gemini",
         ];
@@ -2602,6 +2613,7 @@ impl Config {
             | TtsBackend::Deepgram
             | TtsBackend::Speechmatics
             | TtsBackend::ElevenLabs
+            | TtsBackend::Fish
             | TtsBackend::Gemini => {
                 let env = crate::providers::tts_key_env(&self.tts.backend);
                 !env.is_empty() && secrets.has_in_file(env)

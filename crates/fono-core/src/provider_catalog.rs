@@ -224,6 +224,10 @@ pub enum TtsEndpoint {
     /// 402); the catalogue default is a premade voice. See
     /// `docs/providers.md`.
     ElevenLabs,
+    /// Fish Audio's `POST /v1/tts` endpoint. The model goes in a `model`
+    /// header and the voice in the body's `reference_id`; the client
+    /// asks for `format: "pcm"` at 24 kHz.
+    Fish,
     /// Gemini native TTS: `POST /v1beta/models/<model>:generateContent`
     /// with `responseModalities: ["AUDIO"]` and a `prebuiltVoiceConfig`
     /// voice on a single `GEMINI_API_KEY`. Returns base64 int16 LE mono
@@ -471,14 +475,14 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             card_line: "Paid, pay as you go",
         },
         stt: Some(SttDefaults { model: "gpt-transcribe" }),
-        polish: Some(PolishDefaults { model: "gpt-5.6-luna" }),
+        polish: Some(PolishDefaults { model: "gpt-6-luna" }),
         // TODO: re-enable web search when fono-assistant migrates the
         // OpenAI client to the Responses API (POST /v1/responses). The
         // chat/completions API rejects unknown tool types.
         assistant: Some(AssistantDefaults {
-            text_model: "gpt-5.6-luna",
+            text_model: "gpt-6-luna",
             // GPT-5.6 Luna takes text and images; reuse it for both.
-            multimodal_model: Some("gpt-5.6-luna"),
+            multimodal_model: Some("gpt-6-luna"),
             web_search: WebSearchSupport::None,
             realtime: None,
             badges: &[Badge::Stt, Badge::Polish, Badge::Assistant, Badge::Tts, Badge::Vision],
@@ -765,17 +769,20 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             // Whisper model.
             model: "openai/whisper-large-v3-turbo",
         }),
-        polish: Some(PolishDefaults { model: "openai/gpt-5.6-luna" }),
+        polish: Some(PolishDefaults { model: "openai/gpt-6-luna" }),
         assistant: Some(AssistantDefaults {
-            text_model: "anthropic/claude-haiku-5.5",
-            // Multimodal is route-dependent on OpenRouter; leave None
-            // until the wizard surfaces explicit per-route choices.
-            multimodal_model: None,
+            // Measured 2026-12-16 with `fono bench-point`: placed 77 of 80
+            // answers on the button when asked in image pixels, median
+            // reply 0.8 to 0.9 s, and the cheapest vision model with tool
+            // calling OpenRouter listed ($0.024 in, $0.144 out per 1M
+            // tokens).
+            text_model: "qwen/qwen4-35b-a3b",
+            multimodal_model: Some("qwen/qwen4-35b-a3b"),
             // Web-search support is route-dependent; default to None
             // and let later phases enable per-route overrides.
             web_search: WebSearchSupport::None,
             realtime: None,
-            badges: &[Badge::Polish, Badge::Assistant, Badge::Tts],
+            badges: &[Badge::Polish, Badge::Assistant, Badge::Tts, Badge::Vision],
         }),
         tts: Some(TtsDefaults {
             // xAI's `grok-voice-tts-1.0` via OpenRouter's `/audio/speech`
@@ -1085,6 +1092,49 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             english_only: true,
         }),
     },
+    // ----- Fish Audio (TTS) -------------------------------------------
+    // Fish Audio also has speech-to-text; only its voices are wired.
+    CloudProvider {
+        id: "fish",
+        display_name: "Fish Audio",
+        tagline: "S3 Pro voices in 68 languages, with a free tier.",
+        console_url: "https://fish.audio/app/api-keys/",
+        key_env: "FISH_API_KEY",
+        // `GET /model` answers 200 for any key, so it cannot validate
+        // one; `GET /apikey/self` answers 401 (observed 2026-12-16).
+        key_validation: Some(KeyValidation {
+            url: "https://api.fish.audio/apikey/self",
+            auth: KeyAuth::Bearer,
+            extra_headers: &[],
+        }),
+        onboarding: Onboarding {
+            free_tier: FreeTier::Ongoing,
+            key_prefixes: &["sk-fish-"],
+            sign_in: SignIn::KeyPage,
+            card_line: "Free plan, voice only",
+        },
+        stt: None,
+        polish: None,
+        assistant: None,
+        tts: Some(TtsDefaults {
+            // `s3-pro-free` is S3 Pro at no charge under fair-use limits,
+            // so the voice works with any key. It is slower than the paid
+            // `s3-pro`: 0.4 to 1.2 s to first audio against 0.17 s
+            // (measured 2026-12-16). `s3-pro` needs API credit.
+            model: "s3-pro-free",
+            // Empty selects Fish's own default voice.
+            default_voice: "",
+            // Fish's voices are a community library with no fixed set, so
+            // there is no curated palette; `fono voices list --all` shows
+            // the most used voices for the user's languages.
+            voices: &[],
+            endpoint: TtsEndpoint::Fish,
+            runtime_probe: false,
+            discovery: None,
+            // S3 Pro speaks 68 languages and detects the one in the text.
+            english_only: false,
+        }),
+    },
     // ----- Google (STT-only stub) -------------------------------------
     CloudProvider {
         id: "google",
@@ -1145,6 +1195,7 @@ pub const TTS_PREFERENCE: &[&str] = &[
     "cartesia",
     "elevenlabs",
     "openai",
+    "fish",
     "openrouter",
     "deepgram",
     "groq",
@@ -1509,7 +1560,7 @@ mod tests {
         let cases: &[(&str, Option<&str>, WebSearchSupport)] = &[
             (
                 "openai",
-                Some("gpt-5.6-luna"),
+                Some("gpt-6-luna"),
                 // Web search is intentionally None until the OpenAI
                 // client migrates to the Responses API; the
                 // chat/completions API rejects the
@@ -1523,7 +1574,7 @@ mod tests {
             ),
             ("groq", None, WebSearchSupport::None),
             ("cerebras", None, WebSearchSupport::None),
-            ("openrouter", None, WebSearchSupport::None),
+            ("openrouter", Some("qwen/qwen4-35b-a3b"), WebSearchSupport::None),
         ];
         for (id, mm, ws) in cases {
             let entry = find(id).unwrap_or_else(|| panic!("missing catalogue entry for {id}"));
@@ -1575,6 +1626,7 @@ mod tests {
             ("cartesia", false),
             ("speechmatics", true),
             ("elevenlabs", false),
+            ("fish", false),
         ];
         for (id, expected) in cases {
             let entry = find(id).unwrap_or_else(|| panic!("missing catalogue entry for {id}"));
