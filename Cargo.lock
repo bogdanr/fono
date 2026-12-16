@@ -1439,6 +1439,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tokio-tungstenite",
+ "tokio-util",
  "toml",
  "toml_edit 0.20.2",
  "tracing",
@@ -1799,6 +1800,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tokio-stream",
+ "tokio-tungstenite",
  "tracing",
  "whatlang",
 ]

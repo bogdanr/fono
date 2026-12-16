@@ -397,7 +397,6 @@ fn pick_primary_cloud_provider(
 /// (or reuse) via [`seed_primary_secret`] / [`prompt_or_reuse_key`].
 pub fn apply_primary_provider(config: &mut Config, entry: &CloudProvider) {
     if is_stt_wired(entry) {
-        let stt_def = entry.stt.expect("is_stt_wired implies stt.is_some()");
         let backend = parse_stt_backend(entry.id).expect("is_stt_wired implies parseable id");
         config.stt = Stt {
             backend,
@@ -405,7 +404,7 @@ pub fn apply_primary_provider(config: &mut Config, entry: &CloudProvider) {
             cloud: Some(SttCloud {
                 provider: entry.id.into(),
                 api_key_ref: entry.key_env.into(),
-                model: stt_def.model.into(),
+                model: String::new(),
             }),
             wyoming: None,
             prompts: std::collections::HashMap::new(),
@@ -421,12 +420,10 @@ pub fn apply_primary_provider(config: &mut Config, entry: &CloudProvider) {
         };
     }
     if is_polish_wired(entry) {
-        let polish_def = entry.polish.expect("is_polish_wired implies polish.is_some()");
         let backend = parse_llm_backend(entry.id).expect("is_polish_wired implies parseable id");
         config.polish.enabled = true;
         config.polish.backend = backend;
-        config.polish.cloud =
-            LlmCloud { api_key_ref: entry.key_env.into(), model: polish_def.model.into() };
+        config.polish.cloud = LlmCloud { api_key_ref: entry.key_env.into(), model: String::new() };
     } else {
         // Lean on local: embedded GGUF cleanup (mirrors
         // `configure_local_llm`); leave the cloud block empty so
@@ -443,7 +440,7 @@ pub fn apply_primary_provider(config: &mut Config, entry: &CloudProvider) {
         config.tts.cloud = Some(TtsCloud {
             provider: entry.id.into(),
             api_key_ref: entry.key_env.into(),
-            model: tts_def.model.into(),
+            model: String::new(),
         });
         config.tts.voice = tts_def.default_voice.into();
     } else {
@@ -453,14 +450,12 @@ pub fn apply_primary_provider(config: &mut Config, entry: &CloudProvider) {
         config.tts.cloud = None;
         config.tts.voice.clear();
     }
-    if let Some(adef) = entry.assistant {
-        if is_assistant_wired(entry) {
-            if let Some(backend) = parse_llm_backend(entry.id) {
-                config.assistant.enabled = true;
-                config.assistant.backend = backend;
-                config.assistant.cloud =
-                    LlmCloud { api_key_ref: entry.key_env.into(), model: adef.text_model.into() };
-            }
+    if entry.assistant.is_some() && is_assistant_wired(entry) {
+        if let Some(backend) = parse_llm_backend(entry.id) {
+            config.assistant.enabled = true;
+            config.assistant.backend = backend;
+            config.assistant.cloud =
+                LlmCloud { api_key_ref: entry.key_env.into(), model: String::new() };
         }
     }
 }
@@ -584,12 +579,12 @@ impl Picks {
     /// Point cleanup and the voice at their own providers, after the
     /// primary has been applied.
     pub fn apply_extras(&self, config: &mut Config) {
-        if let Some((p, def)) = self.polish.and_then(|p| Some((p, p.polish?))) {
+        if let Some(p) = self.polish.filter(|p| p.polish.is_some()) {
             if let Some(backend) = parse_llm_backend(p.id) {
                 config.polish.enabled = true;
                 config.polish.backend = backend;
                 config.polish.cloud =
-                    LlmCloud { api_key_ref: p.key_env.into(), model: def.model.into() };
+                    LlmCloud { api_key_ref: p.key_env.into(), model: String::new() };
             }
         }
         if let Some(t) = self.tts {
@@ -629,7 +624,7 @@ pub fn apply_secondary_tts(config: &mut Config, entry: &CloudProvider) {
     config.tts.cloud = Some(TtsCloud {
         provider: entry.id.into(),
         api_key_ref: entry.key_env.into(),
-        model: tts_def.model.into(),
+        model: String::new(),
     });
     config.tts.voice = tts_def.default_voice.into();
 }
@@ -816,7 +811,7 @@ async fn pick_tts_for_assistant(
             config.tts.cloud = Some(TtsCloud {
                 provider: entry.id.into(),
                 api_key_ref: entry.key_env.into(),
-                model: tdef.model.into(),
+                model: String::new(),
             });
             // Deepgram encodes the voice in the model id, so the
             // catalogue exposes an empty default_voice; suppressing
@@ -943,60 +938,58 @@ async fn configure_assistant(
     let primary = catalogue_for_llm_backend(config.polish.backend);
     let tts_already_set = !matches!(config.tts.backend, TtsBackend::None);
     if let Some(entry) = primary {
-        if let Some(adef) = entry.assistant {
-            if is_assistant_wired(entry) {
-                let backend =
-                    parse_llm_backend(entry.id).context("catalogue assistant id should parse")?;
-                config.assistant.enabled = true;
-                config.assistant.backend = backend;
-                config.assistant.cloud =
-                    LlmCloud { api_key_ref: entry.key_env.into(), model: adef.text_model.into() };
-                // Offer realtime speech-to-speech when the provider
-                // advertises a Gemini Live profile. On accept it repoints
-                // the cloud model at the realtime id and produces its own
-                // continuous-voice audio, so the staged TTS picker is moot.
-                let realtime = offer_realtime(theme, entry, &mut config.assistant.cloud);
-                if realtime {
-                    println!(
-                        "  Voice assistant enabled — {} realtime speech-to-speech.",
-                        entry.display_name
-                    );
-                    println!(
-                        "  Press {} to ask a question and hear the reply.",
-                        config.hotkeys.assistant
-                    );
-                    return Ok(());
-                }
-                // Key was prompted/reused in `configure_cloud`.
-                let tts_label = if tts_already_set {
-                    tts_short_label(&config.tts.backend).to_string()
-                } else {
-                    "no TTS yet".to_string()
-                };
+        if entry.assistant.is_some() && is_assistant_wired(entry) {
+            let backend =
+                parse_llm_backend(entry.id).context("catalogue assistant id should parse")?;
+            config.assistant.enabled = true;
+            config.assistant.backend = backend;
+            config.assistant.cloud =
+                LlmCloud { api_key_ref: entry.key_env.into(), model: String::new() };
+            // Offer realtime speech-to-speech when the provider
+            // advertises a Gemini Live profile. On accept it repoints
+            // the cloud model at the realtime id and produces its own
+            // continuous-voice audio, so the staged TTS picker is moot.
+            let realtime = offer_realtime(theme, entry, &mut config.assistant.cloud);
+            if realtime {
                 println!(
-                    "  Voice assistant enabled — {} chat + {} TTS.",
-                    entry.display_name, tts_label
+                    "  Voice assistant enabled — {} realtime speech-to-speech.",
+                    entry.display_name
                 );
-                if let Some(extras) = assistant_extras_summary(entry, &config.assistant) {
-                    println!("  Extras: {extras}.");
-                }
-                if tts_already_set {
-                    println!(
-                        "  Press {} to ask a question and hear the reply.",
-                        config.hotkeys.assistant
-                    );
-                }
-                // Extras (vision + web search) are default-on in
-                // [`fono_core::config::Assistant`] — see
-                // `assistant_extras_summary` above. The factory
-                // re-checks the catalogue at startup so providers
-                // without a multimodal model or native search tool
-                // gracefully degrade.
-                if !tts_already_set {
-                    pick_tts_for_assistant(theme, config, secrets).await?;
-                }
+                println!(
+                    "  Press {} to ask a question and hear the reply.",
+                    config.hotkeys.assistant
+                );
                 return Ok(());
             }
+            // Key was prompted/reused in `configure_cloud`.
+            let tts_label = if tts_already_set {
+                tts_short_label(&config.tts.backend).to_string()
+            } else {
+                "no TTS yet".to_string()
+            };
+            println!(
+                "  Voice assistant enabled — {} chat + {} TTS.",
+                entry.display_name, tts_label
+            );
+            if let Some(extras) = assistant_extras_summary(entry, &config.assistant) {
+                println!("  Extras: {extras}.");
+            }
+            if tts_already_set {
+                println!(
+                    "  Press {} to ask a question and hear the reply.",
+                    config.hotkeys.assistant
+                );
+            }
+            // Extras (vision + web search) are default-on in
+            // [`fono_core::config::Assistant`] — see
+            // `assistant_extras_summary` above. The factory
+            // re-checks the catalogue at startup so providers
+            // without a multimodal model or native search tool
+            // gracefully degrade.
+            if !tts_already_set {
+                pick_tts_for_assistant(theme, config, secrets).await?;
+            }
+            return Ok(());
         }
     }
 
@@ -1562,7 +1555,6 @@ fn configure_cloud_with(
     // local backend so the user ends up with a complete configuration
     // from one key (amended design, mirrors `apply_primary_provider`).
     if is_stt_wired(entry) {
-        let stt_def = entry.stt.expect("is_stt_wired implies stt.is_some()");
         let backend = parse_stt_backend(entry.id).context("catalogue STT id should parse")?;
         config.stt = Stt {
             backend,
@@ -1570,7 +1562,7 @@ fn configure_cloud_with(
             cloud: Some(SttCloud {
                 provider: entry.id.into(),
                 api_key_ref: entry.key_env.into(),
-                model: stt_def.model.into(),
+                model: String::new(),
             }),
             wyoming: None,
             prompts: std::collections::HashMap::new(),
@@ -1591,12 +1583,10 @@ fn configure_cloud_with(
     }
 
     if is_polish_wired(entry) {
-        let polish_def = entry.polish.expect("is_polish_wired implies polish.is_some()");
         let backend = parse_llm_backend(entry.id).context("catalogue LLM id should parse")?;
         config.polish.enabled = true;
         config.polish.backend = backend;
-        config.polish.cloud =
-            LlmCloud { api_key_ref: entry.key_env.into(), model: polish_def.model.into() };
+        config.polish.cloud = LlmCloud { api_key_ref: entry.key_env.into(), model: String::new() };
     } else {
         // Lean on local: embedded GGUF cleanup.
         configure_local_llm(config, snap);
@@ -1609,7 +1599,7 @@ fn configure_cloud_with(
         config.tts.cloud = Some(TtsCloud {
             provider: entry.id.into(),
             api_key_ref: entry.key_env.into(),
-            model: tts_def.model.into(),
+            model: String::new(),
         });
         config.tts.voice = tts_def.default_voice.into();
     } else {

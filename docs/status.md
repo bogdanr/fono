@@ -1,5 +1,121 @@
 # Fono — Project Status
-Last updated: 2026-12-08
+Last updated: 2026-12-16
+
+## 2026-12-16 — Cloud TTS model upgrades (OpenAI, ElevenLabs, Cartesia, Deepgram)
+
+All four checked against the vendors' docs and then live with real keys.
+Audio from every call below was transcribed back with Groq Whisper.
+English matched the text sent; Romanian matched apart from one-word
+recognition slips.
+
+- **OpenAI.** `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` shut down on
+  2027-01-06; the named replacement, `gpt-realtime-2.1-mini`, is Realtime
+  API only. New client `crates/fono-tts/src/openai_realtime.rs`: one
+  WebSocket, each sentence a stateless `response.create`
+  (`conversation: "none"`), audio streamed from
+  `response.output_audio.delta`. Verbatim reading held on 7 of 7 probe texts
+  (EN and RO, a question, a prompt-injection line). First audio 0.45 to
+  0.8 s on an open socket; connect costs 0.8 to 1.7 s, so the socket is
+  kept, with a task reading it to answer pings. Unread, it was closed by
+  150 s; read, it was alive at 280 s. Voice is per response, so one socket
+  serves all 10 voices. `nova`/`fable`/`onyx` do not exist and are mapped.
+  `tokio-tungstenite` and `base64` are new edges for fono-tts, already in
+  the graph through fono-stt.
+- **ElevenLabs.** `eleven_v3` to `eleven_v4`, drop-in. Now on the
+  `/stream` path with streamed playback: first byte 0.8 to 1.1 s (v3 plain
+  was about 2.5 s). `eleven_v4_turbo` gave 0.26 s; left as an opt-in
+  because the default was asked to be v4. `language_code` exists but an
+  unsupported code is a 400, not ignored as documented, and detection from
+  the text was already right, so it is not sent. Palette voice Charlotte is
+  now a library voice (402 on a free key, on v3 too); replaced by Matilda.
+- **Cartesia.** `sonic-3.5` to `sonic-3.6`, API version `2026-08-14`.
+  Regional codes in `language` change how dates and numbers are read;
+  `general.languages` regions are now sent, with a bare-code retry. The
+  "language not supported" fallback had silently stopped working: the error
+  now carries `error_code: null` and the text "unsupported language".
+- **Deepgram.** New model is Flux TTS on `/v2/speak`
+  (`flux-<voice>-<lang>`, 42 languages); Aura stays on `/v1/speak` and the
+  model id picks the endpoint. Flux generates at about 1.3x realtime, so
+  without streaming a 4 s sentence took 3.3 s against 2.5 s for Aura-2;
+  the client now streams (first audio 0.6 to 0.8 s). An English Flux voice
+  reading Romanian is unintelligible, so the client swaps in a voice for
+  the hinted language from a static table (78 voices, all verified); `GET
+  /v1/models` does not list Flux. Both endpoints returned a WAV header in
+  front of `linear16` audio that we played as sound; `container=none`
+  removes it.
+- **Config.** The wizard pins the default model into `[tts.cloud].model`,
+  so a catalogue bump never reached existing installs.
+  `SUPERSEDED_TTS_CLOUD_MODELS` in `Config::migrate` clears old defaults.
+
+Follow-ups, same day:
+
+- **ElevenLabs default is `eleven_v4_turbo`**: $0.04 per 1,000 characters
+  against $0.08, first audio 0.26 s against 0.8 to 1.1 s.
+- **Language hint.** `fono speak --lang` and a `language` field on the
+  `fono.speak` tool reach the TTS client (`voice_io::speak_text_in`).
+  Omitted, behaviour is unchanged; a Deepgram English voice still reads
+  Romanian badly when not told.
+- **`fono speak "text"`** takes the text as arguments with `--voice`,
+  `--lang`, `--out`; no text reads stdin; `fono speak stream` unchanged.
+- **Default models are no longer written to the config.** The wizard
+  writes an empty `model` for STT, cleanup, assistant and TTS; every
+  factory already read empty as the catalogue default.
+  `Config::migrate` clears a stored model equal to the provider's
+  current default or a listed earlier one (`OLD_DEFAULT_*_MODELS`), so
+  the lists never need another entry. Side effect: a user who chose the
+  default by name now follows later defaults too.
+
+Not done: `fono-site`'s `setup-demo/app.js` still lists the old model
+names. `fono.confirm`, `fono.listen` prompts and `fono summarize` take no
+language yet.
+
+## 2026-12-16 — Stuck SPEAKING overlay; speaker tags on silence
+
+Reported from a running daemon: the overlay stayed on SPEAKING with the state
+machine at Idle, and the turn behind it (a silent capture transcribed as ".")
+was tagged with an enrolled speaker's name.
+
+- **Overlay.** The per-turn cancel was a `Notify` woken with
+  `notify_waiters()`, which reaches only a task already waiting on it. A
+  cancel that arrived while the reply pump was elsewhere was lost: the pump
+  spoke the whole reply, painted SPEAKING after the cancel had hidden the
+  overlay, then skipped its own hide because it was no longer the current
+  turn. The widest window is the speaker check in
+  `on_assistant_hold_release`, which runs after `current_turn` is set and
+  before the pump is spawned. The cancel is now a `CancellationToken`
+  (`tokio-util`, already linked through `hyper`), which stays set. The stub
+  `notify_triggered` is gone; the sentence loop asks the token.
+- **Tagging.** `auto` with no saved calibration took the 1% false-accept
+  point from `Cohort::impostor_scores`, about 2. Those impostors are the
+  cohort's own members (Common Voice, averaged over several clips) and score
+  lower than real strangers. Measured on `redimnet2-b3`, 59 Speech Commands
+  speakers as stand-in users, 6,844 stranger trials per clip length: that
+  threshold accepted 57% of strangers at 2 s and 62% at 4 s. Against the
+  three voices enrolled on this machine it tagged 36 to 54% of stranger
+  clips and 99% of 408 background-noise clips; digital silence scored 2.9
+  against a threshold of 1.55. `auto` is now floored at 7
+  (`MIN_AS_NORM_THRESHOLD`): 0.5% false accepts at 2 s, 0.8% at 4 s; 9% and
+  1.7% of a speaker's own clips rejected. The calibration report's strict
+  cut-off takes the same floor, so the settings page shows what is enforced.
+- **Minimum speech.** `[speaker].min_speech_secs` was computed by every
+  caller and only logged. `SpeakerVerify::verify` now measures the speech
+  itself (`fono_audio::speech_secs`: time in 20 ms frames at or above the
+  trim threshold, 0.005 RMS) and returns no tag below the minimum, so the
+  four callers no longer pass a flag and a silent buffer counts as zero
+  whatever its length. Default 3.0 to 2.0. Across 72 synthesised sentences
+  (623 s) 77% of the time was over that threshold, so 2 s of speech is a
+  sentence of about 2.6 s.
+- No migration for the default: a config saved with tagging on holds
+  `min_speech_secs = 3.0` and is now enforced at 3 s. Matching on the value
+  would make exactly 3.0 impossible to choose, and a version bump makes
+  older binaries refuse the file. The changelog tells users to edit it.
+- Left in `fono-audio`: `SpeechAccumulator`, `decide` and
+  `SpeakerDecision::sufficient_audio` are used only by their own tests.
+- Not changed: Escape pressed between the key release and the moment the
+  turn is registered (while the capture is drained, or the streaming
+  transcript is finalised) still does not stop the reply. The overlay does
+  hide at the end.
+- Not checked by eye: any of the three changes through a running daemon.
 
 ## 2026-12-08 — Release 0.23.0
 

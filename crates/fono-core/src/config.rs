@@ -443,8 +443,9 @@ pub struct Speaker {
     /// cohort plus the user's own calibration stats; an explicit float pins
     /// a fixed operating point for strict deployments.
     pub threshold: SpeakerThreshold,
-    /// Seconds of speech accumulated (wake phrase + command) before a
-    /// verification decision is made. Short commands accumulate until met.
+    /// Seconds of speech a capture must hold to be checked against the
+    /// enrolled voices. One with less stays untagged: too little speech
+    /// makes a poor voice print. Silence in the capture does not count.
     pub min_speech_secs: f32,
     /// Whether a voice Fono does not recognise may use the assistant's
     /// tools (Home Assistant and other MCP servers). Applies only where the
@@ -463,7 +464,7 @@ impl Default for Speaker {
             enabled: false,
             model: "redimnet2-b3".into(),
             threshold: SpeakerThreshold::Auto,
-            min_speech_secs: 3.0,
+            min_speech_secs: 2.0,
             anyone_tools: true,
             anyone_agents: false,
         }
@@ -666,6 +667,7 @@ impl Default for SttLocal {
 pub struct SttCloud {
     pub provider: String,
     pub api_key_ref: String,
+    /// Model id. Empty = the provider's current default.
     pub model: String,
 }
 
@@ -836,15 +838,15 @@ pub enum TtsBackend {
     OpenRouter,
     /// Cartesia's bespoke `/tts/bytes` endpoint (Sonic TTS).
     Cartesia,
-    /// Deepgram's `/v1/speak` endpoint (Aura TTS).
+    /// Deepgram's `/v2/speak` endpoint (Flux TTS); Aura voices on
+    /// `/v1/speak` still work as a model override.
     Deepgram,
     /// Speechmatics' preview `/generate/<voice>` endpoint. English-only
     /// during the preview; four voices (`sarah`, `theo`, `megan`,
     /// `jack`). Configure via `[tts.cloud]`.
     Speechmatics,
-    /// ElevenLabs' `POST /v1/text-to-speech/<voice>` endpoint, default
-    /// model Eleven v3 (`eleven_v3`). Raw PCM output requires a paid
-    /// ElevenLabs plan. Configure via `[tts.cloud]`.
+    /// ElevenLabs' `POST /v1/text-to-speech/<voice>/stream` endpoint,
+    /// default model Eleven v4 Turbo (`eleven_v4_turbo`). Configure via `[tts.cloud]`.
     ElevenLabs,
     /// Gemini native TTS via `:generateContent` with
     /// `responseModalities: ["AUDIO"]` on a single `GEMINI_API_KEY`
@@ -859,6 +861,68 @@ pub enum TtsBackend {
     Local,
 }
 
+/// Old default cloud models, as `(provider id, model)`, one list per
+/// capability.
+///
+/// An empty `model` in a `[*.cloud]` table means "the provider's current
+/// default", which is what the setup wizard writes. Until 2026-12 the
+/// wizard wrote the default's name instead, which pinned it: a later
+/// default never reached that install. [`Config::migrate`] clears a
+/// stored model that equals the provider's current default or one of
+/// these old ones, so those installs follow the default again. A model
+/// the user picked on purpose is kept, unless it happens to be one of
+/// these.
+///
+/// Nothing needs adding here when a default changes: new configs hold
+/// no model name.
+const OLD_DEFAULT_STT_MODELS: &[(&str, &str)] =
+    &[("openai", "whisper-1"), ("deepgram", "nova-2"), ("cartesia", "sonic-transcribe")];
+const OLD_DEFAULT_POLISH_MODELS: &[(&str, &str)] = &[
+    ("openai", "gpt-5.4-nano"),
+    ("groq", "openai/gpt-oss-20b"),
+    ("groq", "openai/gpt-oss-120b"),
+    ("anthropic", "claude-haiku-4-5-20251001"),
+    ("cerebras", "llama3.1-8b"),
+    ("gemini", "gemini-1.5-flash"),
+    ("openrouter", "openai/gpt-5.4-nano"),
+];
+const OLD_DEFAULT_ASSISTANT_MODELS: &[(&str, &str)] = &[
+    ("openai", "gpt-5.4-mini"),
+    ("groq", "openai/gpt-oss-120b"),
+    ("anthropic", "claude-haiku-4-5-20251001"),
+    ("cerebras", "qwen-3-235b-a22b-instruct-2507"),
+    ("cerebras", "zai-glm-4.7"),
+    ("gemini", "gemini-1.5-flash"),
+    ("openrouter", "anthropic/claude-haiku-4.5"),
+];
+const OLD_DEFAULT_TTS_MODELS: &[(&str, &str)] = &[
+    // Shut down by OpenAI on 2027-01-06.
+    ("openai", "tts-1"),
+    ("groq", "playai-tts"),
+    ("gemini", "gemini-3.1-flash-tts-preview"),
+    ("cartesia", "sonic-2"),
+    ("cartesia", "sonic-3.5"),
+    ("deepgram", "aura-2-thalia-en"),
+    ("elevenlabs", "eleven_v3"),
+];
+
+/// Clear `model` when it is `provider`'s current default (`current`) or
+/// one of its old ones, so the provider's default applies.
+fn follow_default_model(
+    model: &mut String,
+    provider: &str,
+    current: Option<&str>,
+    old: &[(&str, &str)],
+) {
+    let stored = model.as_str();
+    if stored.is_empty() {
+        return;
+    }
+    if current == Some(stored) || old.iter().any(|(p, m)| *p == provider && *m == stored) {
+        model.clear();
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct TtsCloud {
@@ -870,7 +934,7 @@ pub struct TtsCloud {
     /// too without reconfiguration.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub api_key_ref: String,
-    /// Model override. Empty = factory default (e.g. `tts-1`).
+    /// Model override. Empty = the provider's current default.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model: String,
 }
@@ -2603,6 +2667,31 @@ impl Config {
             self.polish.local.context = DEFAULT_POLISH_LOCAL_CONTEXT;
         }
 
+        // Unpin cloud models the wizard wrote as a provider's default, so
+        // they follow that default. See `OLD_DEFAULT_STT_MODELS`.
+        let find = crate::provider_catalog::find;
+        let id = crate::providers::stt_backend_str(&self.stt.backend);
+        if let Some(cloud) = self.stt.cloud.as_mut() {
+            let current = find(id).and_then(|p| p.stt).map(|d| d.model);
+            follow_default_model(&mut cloud.model, id, current, OLD_DEFAULT_STT_MODELS);
+        }
+        let id = crate::providers::llm_backend_str(&self.polish.backend);
+        let current = find(id).and_then(|p| p.polish).map(|d| d.model);
+        follow_default_model(&mut self.polish.cloud.model, id, current, OLD_DEFAULT_POLISH_MODELS);
+        let id = crate::providers::llm_backend_str(&self.assistant.backend);
+        let current = find(id).and_then(|p| p.assistant).map(|d| d.text_model);
+        follow_default_model(
+            &mut self.assistant.cloud.model,
+            id,
+            current,
+            OLD_DEFAULT_ASSISTANT_MODELS,
+        );
+        let id = crate::providers::tts_backend_str(&self.tts.backend);
+        if let Some(cloud) = self.tts.cloud.as_mut() {
+            let current = find(id).and_then(|p| p.tts.as_ref()).map(|d| d.model);
+            follow_default_model(&mut cloud.model, id, current, OLD_DEFAULT_TTS_MODELS);
+        }
+
         Ok(())
     }
 
@@ -2822,7 +2911,7 @@ mod tests {
         assert!(!cfg.speaker.enabled, "missing [speaker] ⇒ disabled");
         assert_eq!(cfg.speaker.model, "redimnet2-b3");
         assert_eq!(cfg.speaker.threshold, SpeakerThreshold::Auto);
-        assert!((cfg.speaker.min_speech_secs - 3.0).abs() < f32::EPSILON);
+        assert!((cfg.speaker.min_speech_secs - 2.0).abs() < f32::EPSILON);
         assert!(cfg.speaker.is_default());
     }
 
@@ -3070,6 +3159,87 @@ mod tests {
 
             assert_eq!(cfg.polish.local.model, DEFAULT_POLISH_LOCAL_MODEL, "{old_model}");
         }
+    }
+
+    /// A model the wizard pinned, old default or current, is cleared so
+    /// the provider's default applies.
+    #[test]
+    fn migrate_unpins_default_cloud_models() {
+        let mut cfg = Config::default();
+        cfg.stt.backend = SttBackend::OpenAI;
+        cfg.stt.cloud = Some(SttCloud {
+            provider: "openai".into(),
+            api_key_ref: "OPENAI_API_KEY".into(),
+            model: "whisper-1".into(),
+        });
+        cfg.polish.backend = LlmBackend::Groq;
+        cfg.polish.cloud.model = "openai/gpt-oss-120b".into();
+        cfg.assistant.backend = LlmBackend::Anthropic;
+        cfg.assistant.cloud.model = "claude-haiku-5-5".into(); // current default
+        cfg.tts.backend = TtsBackend::Cartesia;
+        cfg.tts.cloud = Some(TtsCloud { model: "sonic-3.5".into(), ..TtsCloud::default() });
+
+        cfg.migrate().unwrap();
+
+        let stt = cfg.stt.cloud.unwrap();
+        assert_eq!(stt.model, "");
+        assert_eq!(stt.api_key_ref, "OPENAI_API_KEY", "only the model is touched");
+        assert_eq!(cfg.polish.cloud.model, "");
+        assert_eq!(cfg.assistant.cloud.model, "");
+        assert_eq!(cfg.tts.cloud.unwrap().model, "");
+    }
+
+    #[test]
+    fn migrate_unpins_every_listed_old_tts_default() {
+        for (provider, old_model) in OLD_DEFAULT_TTS_MODELS {
+            let mut cfg = Config::default();
+            cfg.tts.backend =
+                toml::Value::String((*provider).into()).try_into().expect("known backend");
+            cfg.tts.cloud =
+                Some(TtsCloud { model: (*old_model).to_string(), ..TtsCloud::default() });
+
+            cfg.migrate().unwrap();
+
+            assert_eq!(cfg.tts.cloud.unwrap().model, "", "{provider}/{old_model}");
+        }
+    }
+
+    /// An old default of one provider is a deliberate choice on another
+    /// (`tts-1` through OpenRouter), a realtime assistant model is a
+    /// choice, and any other model is the user's own pick.
+    #[test]
+    fn migrate_preserves_chosen_cloud_models() {
+        for (backend, model) in [
+            (TtsBackend::OpenRouter, "tts-1"),
+            (TtsBackend::Cartesia, "sonic-3"),
+            (TtsBackend::Deepgram, "aura-2-apollo-en"),
+            (TtsBackend::ElevenLabs, "eleven_multilingual_v2"),
+        ] {
+            let mut cfg = Config::default();
+            cfg.tts.backend = backend;
+            cfg.tts.cloud = Some(TtsCloud { model: model.to_string(), ..TtsCloud::default() });
+
+            cfg.migrate().unwrap();
+
+            assert_eq!(cfg.tts.cloud.unwrap().model, model);
+        }
+        let mut cfg = Config::default();
+        cfg.stt.backend = SttBackend::Groq;
+        cfg.stt.cloud = Some(SttCloud {
+            provider: "groq".into(),
+            api_key_ref: String::new(),
+            model: "whisper-large-v3".into(),
+        });
+        cfg.polish.backend = LlmBackend::OpenAI;
+        cfg.polish.cloud.model = "gpt-6.2-sol".into();
+        cfg.assistant.backend = LlmBackend::Gemini;
+        cfg.assistant.cloud.model = "gemini-3.1-flash-live-preview".into();
+
+        cfg.migrate().unwrap();
+
+        assert_eq!(cfg.stt.cloud.unwrap().model, "whisper-large-v3");
+        assert_eq!(cfg.polish.cloud.model, "gpt-6.2-sol");
+        assert_eq!(cfg.assistant.cloud.model, "gemini-3.1-flash-live-preview");
     }
 
     #[test]

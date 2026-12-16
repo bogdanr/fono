@@ -255,6 +255,18 @@ impl Cohort {
     pub fn impostor_scores(&self, centroid: &[f32], top_k: usize) -> Vec<f32> {
         self.members.iter().map(|m| self.as_norm(centroid, m, cosine(centroid, m), top_k)).collect()
     }
+
+    /// The lowest value an `auto` threshold may take for scores from
+    /// [`Self::as_norm`]: [`MIN_AS_NORM_THRESHOLD`], or no floor at all when
+    /// the cohort is empty and the scores are plain cosines.
+    #[must_use]
+    pub fn auto_threshold_floor(&self) -> f32 {
+        if self.is_empty() {
+            f32::NEG_INFINITY
+        } else {
+            MIN_AS_NORM_THRESHOLD
+        }
+    }
 }
 
 /// Mean and (population) standard deviation of a slice. The standard
@@ -534,6 +546,22 @@ pub fn calibrate(genuine: &[f32], impostor: &[f32], target_far: f32) -> Calibrat
 /// against — accepts scores within the genuine lower tail (≈2σ covers ~97.7%
 /// of a Gaussian, so genuine trials are rarely rejected).
 pub const GENUINE_MARGIN_STDS: f32 = 2.0;
+
+/// The lowest AS-Norm score `auto` accepts as a match.
+///
+/// [`Cohort::impostor_scores`] alone puts the [`DEFAULT_TARGET_FAR`] point
+/// near 2, which is far too low. Its impostors are the cohort's own members:
+/// other people's recordings from another corpus, each averaged over several
+/// clips. A stranger on the user's own kind of microphone scores much higher
+/// against the user than those do, and so does a clip with no speech in it.
+///
+/// Measured on `redimnet2-b3` with the shipped cohort (2026-12-16), with 59
+/// Speech Commands speakers standing in for users and 6,844 stranger trials
+/// per clip length: a threshold near 2 accepted 57 % of strangers' 2 s clips.
+/// At 7 it accepts 0.5 % of them (0.8 % at 4 s) and rejects 9 % of a
+/// speaker's own 2 s clips (1.7 % at 4 s). Silence and background noise
+/// scored up to 6.4 against a real enrolled voice.
+pub const MIN_AS_NORM_THRESHOLD: f32 = 7.0;
 
 /// The `auto` decision threshold used when *neither* a user calibration nor an
 /// impostor cohort is available to anchor an operating point. AS-Norm centres
@@ -1615,6 +1643,18 @@ mod tests {
         assert!(t > 0.4 && t < 0.8, "boundary {t} should sit in the gap");
         assert!(impostor.iter().all(|&s| s < t), "auto threshold must reject the cohort");
         assert!(t >= far, "auto threshold never drops below the FAR floor");
+    }
+
+    #[test]
+    fn auto_threshold_floor_applies_only_to_as_norm_scores() {
+        // No cohort: scores are plain cosines in -1..=1, so no floor.
+        let none = Cohort::default();
+        assert!((0.3_f32.max(none.auto_threshold_floor()) - 0.3).abs() < 1e-9);
+        // With a cohort the cohort-only FAR point (near 2 in practice) is
+        // lifted to the measured floor, and a stricter value is left alone.
+        let cohort = Cohort::from_raw(&[vec![1.0, 0.0], vec![0.0, 1.0]]);
+        assert!((2.0_f32.max(cohort.auto_threshold_floor()) - MIN_AS_NORM_THRESHOLD).abs() < 1e-9);
+        assert!((9.5_f32.max(cohort.auto_threshold_floor()) - 9.5).abs() < 1e-9);
     }
 
     #[test]

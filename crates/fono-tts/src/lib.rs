@@ -46,6 +46,10 @@ pub mod gemini;
     feature = "gemini"
 ))]
 pub mod openai_compat;
+#[cfg(feature = "openai")]
+pub mod openai_realtime;
+#[cfg(any(feature = "openai", feature = "deepgram", feature = "elevenlabs"))]
+mod pcm_body;
 #[cfg(feature = "speechmatics")]
 pub mod speechmatics;
 #[cfg(feature = "wyoming")]

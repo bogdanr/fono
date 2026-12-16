@@ -97,7 +97,8 @@ fn primary_anthropic_secondary_cartesia_tts() {
     assert_eq!(cfg.tts.backend, TtsBackend::Cartesia);
     let cloud = cfg.tts.cloud.as_ref().expect("cartesia tts.cloud set");
     assert_eq!(cloud.api_key_ref, "CARTESIA_API_KEY");
-    assert_eq!(cloud.model, "sonic-3.5");
+    // No model is written: an empty one follows the provider's default.
+    assert_eq!(cloud.model, "");
 
     // Two distinct key entries — the assistant chat and the TTS each
     // contribute one.
@@ -160,7 +161,8 @@ fn primary_cartesia_covers_stt_and_tts_with_one_key() {
     assert_eq!(cfg.stt.backend, SttBackend::Cartesia);
     let stt_cloud = cfg.stt.cloud.as_ref().expect("cartesia stt.cloud set");
     assert_eq!(stt_cloud.api_key_ref, "CARTESIA_API_KEY");
-    assert_eq!(stt_cloud.model, "ink-whisper");
+    assert_eq!(stt_cloud.model, "", "no model is written; the default applies");
+    assert_eq!(entry.stt.expect("cartesia stt").model, "ink-whisper");
 
     // TTS comes from the same catalogue entry — one secret covers both.
     assert_eq!(cfg.tts.backend, TtsBackend::Cartesia);

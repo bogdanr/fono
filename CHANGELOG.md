@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **OpenAI speech keeps working after January 6, 2027.** OpenAI shuts down
+  `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on that date. Fono now uses the
+  replacement OpenAI names, `gpt-realtime-2.1-mini`, over the Realtime API. A
+  reply starts playing about 0.6 s after a sentence is sent, while the rest is
+  still being generated. The default voice is now `marin`. The new model has no
+  `nova`, `fable` or `onyx`; a config that names one gets `coral`, `ballad` or
+  `cedar`. A config that names a retired model uses the new one. The new model
+  costs roughly twice as much per minute of speech as `tts-1`.
+- **ElevenLabs speaks with Eleven v4 Turbo.** It covers 90+ languages, up
+  from 70+, costs half as much per character as Eleven v3, and a reply now
+  plays as it is generated: first audio after about 0.26 s, down from about
+  2.5 s. For the full-quality model at the old price and about 1 s to first
+  audio, set `model = "eleven_v4"` under `[tts.cloud]`.
+- **Cartesia speaks with Sonic 3.6**, Cartesia's current model. It reads
+  dates, times and numbers the way your region does when `general.languages`
+  names one: with `"en-GB"`, "05/04/2026" is "the fifth of April", not "May
+  fourth".
+- **Deepgram speaks with Flux voices in 42 languages.** The default voice is
+  now `flux-sienna-en`, and a reply plays as it is generated. When the
+  assistant knows the reply is in another language, it uses a Flux voice of
+  the same gender for that language, so Romanian is spoken by a Romanian voice
+  instead of an English one. Aura voices such as `aura-2-apollo-en` still work.
+  A config that holds the old default voice, Thalia, moves to Sienna; set
+  `[tts].voice = "aura-2-thalia-en"` to keep Thalia.
+- **A provider's new default model reaches existing configs.** The setup
+  wizard wrote the default model's name into the config, for speech-to-text,
+  cleanup, the assistant and the voice, so a later default never arrived. It
+  now leaves `model` empty, which means "the provider's current default". A
+  config that holds a provider's current default or an earlier one is read
+  the same way, so on upgrade it moves to today's default. A model you chose
+  yourself is kept. To stay on a specific model, set it under the matching
+  `[*.cloud]` table.
+
+### Added
+
+- **`fono speak "Haideți la masă"`.** `fono speak` now takes the text as
+  arguments, with `--voice`, `--lang` and `--out`. With no text it reads
+  stdin, as `fono speak stream` does.
+- **Say which language a line is in.** `fono speak --lang ro` and the
+  `language` field of the `fono.speak` tool name the language of the text.
+  Deepgram and Cartesia then use a voice for that language, and an
+  English-only voice hands the line to the local one. Without it nothing
+  changes.
+
+### Fixed
+
+- **Deepgram speech no longer starts with a click.** Deepgram put a WAV header
+  in front of the audio and Fono played it as sound.
+- **Cartesia falls back to its English voice again when it rejects a
+  language.** Cartesia changed the wording of that error, so Fono stopped
+  recognising it and the sentence was not spoken.
+- **The ElevenLabs voice "Female 2" works on a free key.** It was Charlotte,
+  which ElevenLabs moved to its paid voice library. It is now Matilda.
+- **The overlay no longer stays on SPEAKING after you cancel a reply.** Escape,
+  or a second press of the assistant key, pressed just as a reply started was
+  sometimes missed. The assistant then spoke the whole reply and left the
+  overlay on screen until the daemon was restarted. A cancel now always stops
+  the reply.
+- **Speaker tagging no longer names the wrong person.** With no "test my
+  voice" run saved, `threshold = "auto"` accepted about half of all clips from
+  strangers, and nearly every clip of silence or background noise, as an
+  enrolled speaker. `auto` now needs a score of at least 7, which accepts under
+  1% of strangers and none of the silence or noise clips measured. A voice that
+  scores lower stays untagged, so a short or quiet command from you is tagged
+  a little less often: about 9% of 2-second clips and 2% of 4-second clips
+  were left untagged in the same test. To accept more, set a lower fixed
+  `[speaker].threshold`.
+- **`[speaker].min_speech_secs` now does something.** The setting was read and
+  then ignored. A recording with less speech than it asks for is now left
+  untagged, and silence in the recording does not count as speech. The default
+  drops from 3 to 2 seconds, which is a sentence of about 2.5 seconds. A short
+  command such as "lights off" is no longer tagged, so with the wake word it
+  is handled as an unrecognised voice: it cannot hand work to a coding agent
+  unless `anyone_agents` is on. The assistant key is not affected. A config
+  saved with speaker tagging on holds the old `min_speech_secs = 3.0`, which
+  is now enforced as written; change it to `2.0`, or to `0` to check every
+  recording.
+
 ## [0.23.0] — 2026-12-08
 
 ### Added

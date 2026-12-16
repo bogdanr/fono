@@ -620,6 +620,24 @@ pub async fn speak_text(
     voice: Option<&str>,
     daemon_ipc_candidates: &[std::path::PathBuf],
 ) -> Result<SpeakTimings> {
+    speak_text_in(cfg, secrets, text, voice, None, daemon_ipc_candidates).await
+}
+
+/// [`speak_text`] with the language of `text` named (`"ro"`, `"en-GB"`).
+///
+/// The language is a hint for the TTS backend: Deepgram and Cartesia
+/// pick a voice for it, Cartesia reads dates and numbers its way, and
+/// an English-only backend hands other languages to the local voice.
+/// `None` leaves the choice to the backend, as [`speak_text`] does.
+pub async fn speak_text_in(
+    cfg: &Config,
+    secrets: &Secrets,
+    text: &str,
+    voice: Option<&str>,
+    lang: Option<&str>,
+    daemon_ipc_candidates: &[std::path::PathBuf],
+) -> Result<SpeakTimings> {
+    let lang = lang.map(str::trim).filter(|l| !l.is_empty());
     let voices_dir = fono_core::Paths::resolve().map(|p| p.voices_dir()).unwrap_or_default();
     let tts = fono_tts::build_tts(&cfg.tts, secrets, &cfg.general.languages, &voices_dir)
         .context("TTS build failed")?
@@ -651,7 +669,7 @@ pub async fn speak_text(
         let synth_started = Instant::now();
         let mut sink = fono_audio::LocalPlaybackSink::new(playback.clone());
         let produced =
-            fono_tts::stream_utterance(tts.as_ref(), text, voice, None, &mut sink, || {})
+            fono_tts::stream_utterance(tts.as_ref(), text, voice, lang, &mut sink, || {})
                 .await
                 .context("streaming TTS failed")?;
         // Synth and playback overlap when streaming, so `synth_ms` here measures
@@ -677,7 +695,7 @@ pub async fn speak_text(
     }
 
     let synth_started = Instant::now();
-    let audio = tts.synthesize(text, voice, None).await.context("TTS synthesis failed")?;
+    let audio = tts.synthesize(text, voice, lang).await.context("TTS synthesis failed")?;
     let synth_ms = synth_started.elapsed().as_millis().min(u64::MAX as u128) as u64;
     // Gate the tray guard on audio length: short prompts (< 1 s) skip
     // the amber flash to avoid flicker. The guard lives across the

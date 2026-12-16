@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! ElevenLabs `POST /v1/text-to-speech/<voice_id>` client, targeting
-//! the expressive **Eleven v3** model.
+//! ElevenLabs `POST /v1/text-to-speech/<voice_id>/stream` client,
+//! targeting **Eleven v4 Turbo**, the low-latency variant of the
+//! expressive Eleven v4 model.
 //!
 //! Wire shape:
-//!   POST `https://api.elevenlabs.io/v1/text-to-speech/<voice_id>
+//!   POST `https://api.elevenlabs.io/v1/text-to-speech/<voice_id>/stream
 //!         ?output_format=pcm_24000`
 //!   header: `xi-api-key: <key>`
-//!   body: `{ "text": <text>, "model_id": "eleven_v3" }`
-//!   response: raw int16 LE mono PCM at 24 kHz.
+//!   body: `{ "text": <text>, "model_id": "eleven_v4_turbo" }`
+//!   response: raw int16 LE mono PCM at 24 kHz, chunked as it is
+//!             generated.
+//!
+//! The `/stream` path returns the same audio as the plain path but
+//! starts sending it sooner: about 0.25 s to the first byte against
+//! 0.6 s for `eleven_v4_turbo`, and 1.0 s against 1.7 s for
+//! `eleven_v4` (measured 2026-12-16).
 //!
 //! ElevenLabs selects the speaker via the **voice id in the path**
 //! (not a body / query field). The catalogue stores `default_voice`
@@ -15,12 +22,15 @@
 //! voice usable on every plan, free tier included — and the user can
 //! pin a different voice id via `[tts].voice`.
 //!
-//! Eleven v3 supports inline *audio tags* (e.g. `[whispers]`,
-//! `[laughs]`) and IPA pronunciation hints for emotional / phonetic
-//! control. Fono posts plain dictation text and adds none of these
-//! itself; a user driving the assistant path can type tags into the
-//! reply and they pass through verbatim. See the v3 best-practices
-//! (`docs/providers.md`) for the available tags.
+//! Eleven v4 supports inline *audio tags* (e.g. `[whispering]`,
+//! `[laughing]`) for emotional control. Fono posts plain text and adds
+//! none of these itself; tags in an assistant reply pass through
+//! verbatim. v4 dropped the Style and Speed voice settings and does
+//! not accept SSML.
+//!
+//! The request names no language: v4 detects it from the text, and a
+//! `language_code` the model does not support is rejected with HTTP
+//! 400 rather than ignored (observed 2026-12-16).
 //!
 //! Voice availability is plan-gated: *library* voices (anything you
 //! add from the shared voice library, plus legacy voices like the old
@@ -31,9 +41,12 @@
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use fono_core::provider_catalog;
+use futures::stream::BoxStream;
+use futures::StreamExt;
 use serde::Serialize;
 
-use crate::traits::{TextToSpeech, TtsAudio};
+use crate::pcm_body::{empty_stream, stream_pcm_body, truncate};
+use crate::traits::{TextToSpeech, TtsAudio, TtsChunk};
 
 const NATIVE_RATE: u32 = 24_000;
 const BASE_ENDPOINT: &str = "https://api.elevenlabs.io/v1/text-to-speech";
@@ -42,7 +55,7 @@ pub struct ElevenLabsTts {
     api_key: String,
     model: String,
     /// Voice id baked into the request path. Catalogue default
-    /// ("Rachel") unless the user pinned `[tts].voice`.
+    /// ("Sarah") unless the user pinned `[tts].voice`.
     voice_id: String,
     client: reqwest::Client,
 }
@@ -83,7 +96,7 @@ impl ElevenLabsTts {
     /// format query baked in. Exposed for tests.
     #[must_use]
     pub fn speech_url(&self, voice_id: &str) -> String {
-        format!("{BASE_ENDPOINT}/{voice_id}?output_format=pcm_{NATIVE_RATE}")
+        format!("{BASE_ENDPOINT}/{voice_id}/stream?output_format=pcm_{NATIVE_RATE}")
     }
 
     /// Build the JSON body for `synthesize`. Exposed for tests.
@@ -114,20 +127,38 @@ impl TextToSpeech for ElevenLabsTts {
         &self,
         text: &str,
         voice: Option<&str>,
-        _lang: Option<&str>,
+        lang: Option<&str>,
     ) -> Result<TtsAudio> {
+        let mut stream = self.synthesize_stream(text, voice, lang).await?;
+        let mut pcm = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            pcm.extend(chunk?.pcm);
+        }
+        Ok(TtsAudio { pcm, sample_rate: NATIVE_RATE })
+    }
+
+    fn supports_streaming(&self) -> bool {
+        true
+    }
+
+    async fn synthesize_stream(
+        &self,
+        text: &str,
+        voice: Option<&str>,
+        _lang: Option<&str>,
+    ) -> Result<BoxStream<'static, Result<TtsChunk>>> {
         if text.is_empty() {
-            return Ok(TtsAudio { pcm: Vec::new(), sample_rate: NATIVE_RATE });
+            return Ok(empty_stream(NATIVE_RATE));
         }
         // Per-call voice override wins; otherwise the configured /
         // catalogue voice. The voice id is part of the request path.
-        let voice_id = voice.unwrap_or(&self.voice_id);
-        let body = self.build_request_body(text);
+        let voice_id =
+            voice.map(str::trim).filter(|v| !v.is_empty()).unwrap_or(self.voice_id.as_str());
         let resp = self
             .client
             .post(self.speech_url(voice_id))
             .header("xi-api-key", &self.api_key)
-            .json(&body)
+            .json(&self.build_request_body(text))
             .send()
             .await
             .context("posting to elevenlabs /v1/text-to-speech")?;
@@ -136,34 +167,13 @@ impl TextToSpeech for ElevenLabsTts {
             let body = resp.text().await.unwrap_or_else(|_| "<unreadable body>".to_string());
             return Err(anyhow!("elevenlabs TTS returned {status}: {}", truncate(&body, 400)));
         }
-        let bytes = resp.bytes().await.context("reading elevenlabs TTS response body")?;
-        let pcm = pcm_i16_le_to_f32(&bytes);
-        Ok(TtsAudio { pcm, sample_rate: NATIVE_RATE })
+        Ok(stream_pcm_body(resp, NATIVE_RATE, "elevenlabs"))
     }
 
     async fn prewarm(&self) -> Result<()> {
         // No documented cheap GET on the synth path; defer the TLS
         // handshake to the first synthesis call.
         Ok(())
-    }
-}
-
-fn pcm_i16_le_to_f32(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32767.0)
-        .collect()
-}
-
-fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        s.to_string()
-    } else {
-        let mut out = s[..max].to_string();
-        out.push('…');
-        out
     }
 }
 
@@ -174,13 +184,14 @@ mod tests {
     #[test]
     fn elevenlabs_client_uses_catalogue_defaults() {
         let c = ElevenLabsTts::new("sk-test", None, None);
-        assert_eq!(c.model(), "eleven_v3");
+        assert_eq!(c.model(), "eleven_v4_turbo");
         assert_eq!(c.voice_id(), "EXAVITQu4vr4xnSDxMaL");
         assert_eq!(
             c.speech_url(c.voice_id()),
-            "https://api.elevenlabs.io/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL?output_format=pcm_24000"
+            "https://api.elevenlabs.io/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL/stream?output_format=pcm_24000"
         );
         assert_eq!(c.native_sample_rate(), NATIVE_RATE);
+        assert!(c.supports_streaming());
     }
 
     #[test]
@@ -199,7 +210,7 @@ mod tests {
         let c = ElevenLabsTts::new("sk-test", None, None);
         let body = c.build_request_body("hi");
         assert_eq!(body["text"], "hi");
-        assert_eq!(body["model_id"], "eleven_v3");
+        assert_eq!(body["model_id"], "eleven_v4_turbo");
         let obj = body.as_object().expect("body is a JSON object");
         assert_eq!(obj.len(), 2, "body has only `text` and `model_id`");
     }

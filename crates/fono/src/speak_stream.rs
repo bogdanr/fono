@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `fono speak --stream` implementation.
+//! `fono speak` and `fono speak stream` implementation.
 //!
-//! Reads text from stdin, applies the markdown sanitiser, segments into
+//! Takes text from the command line or reads it from stdin, applies the markdown sanitiser, segments into
 //! sentences via the existing [`fono_tts::SentenceSplitter`] (reused from
 //! the assistant TTS pump), and speaks each sentence through the configured
 //! TTS backend.
@@ -38,17 +38,34 @@ const MAX_PENDING: usize = 5;
 /// utterance.
 pub const MAX_SENTENCE_CHARS: usize = 200;
 
-/// Run `fono speak stream`.
+/// Run `fono speak` / `fono speak stream`.
 ///
-/// Loads the TTS backend from the user's config, then reads stdin,
-/// sanitises markdown, and segments it into sentences. The synthesised
+/// Loads the TTS backend from the user's config, then takes `text` (or
+/// reads stdin when it is `None`), sanitises markdown, and segments it
+/// into sentences. `lang` names the language of the text (`"ro"`,
+/// `"en-GB"`) for backends whose voices are tied to one; `None` leaves
+/// the choice to the backend. The synthesised
 /// audio is either **played** (default) or, when `out` is set, **written
 /// to a WAV file** (a directory — or a path ending in `/` — writes one
 /// `NNN.wav` per sentence; any other path concatenates the whole input
 /// into a single WAV). `voice` overrides the voice for this run
 /// (palette label, `"auto"`, or a raw backend id); when omitted the
 /// configured default is used.
-pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> Result<()> {
+pub async fn run(
+    paths: &Paths,
+    text: Option<String>,
+    out: Option<PathBuf>,
+    voice: Option<String>,
+    lang: Option<String>,
+) -> Result<()> {
+    use std::io::IsTerminal;
+    if text.is_none() && std::io::stdin().is_terminal() {
+        anyhow::bail!(
+            "nothing to speak: pass the text (`fono speak \"Hello\"`) or pipe it in \
+             (`echo Hello | fono speak`)"
+        );
+    }
+    let lang = lang.as_deref().map(str::trim).filter(|l| !l.is_empty());
     let cfg = Config::load(&paths.config_file())?;
     let secrets = Secrets::load(&paths.secrets_file()).unwrap_or_default();
 
@@ -67,14 +84,18 @@ pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> 
         fono_mcp_server::voice_io::resolve_program_voice(&cfg, Some("fono-speak"), Some(v))
     });
 
-    // Reader task: stdin → markdown sanitiser → sentence splitter → channel.
-    // Shared by both the playback and file-output paths.
+    // Reader task: text or stdin → markdown sanitiser → sentence splitter →
+    // channel. Shared by both the playback and file-output paths.
     let (tx, mut rx) = mpsc::channel::<String>(MAX_PENDING);
-    let reader = spawn_stdin_reader(tx);
+    let reader = match text {
+        Some(text) => spawn_text_reader(text, tx),
+        None => spawn_stdin_reader(tx),
+    };
 
     // File-output mode: synthesise to WAV(s) instead of playing.
     if let Some(out_path) = out {
-        let res = synth_to_file(tts_arc.as_ref(), voice_id.as_deref(), &out_path, &mut rx).await;
+        let res =
+            synth_to_file(tts_arc.as_ref(), voice_id.as_deref(), lang, &out_path, &mut rx).await;
         let _ = reader.await;
         return res;
     }
@@ -107,7 +128,7 @@ pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> 
                 tts_arc.as_ref(),
                 &sentence,
                 voice_id.as_deref(),
-                None,
+                lang,
                 &mut sink,
                 || {},
             )
@@ -119,7 +140,7 @@ pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> 
                 }
             }
         } else {
-            match tts_arc.synthesize(&sentence, voice_id.as_deref(), None).await {
+            match tts_arc.synthesize(&sentence, voice_id.as_deref(), lang).await {
                 Ok(audio) if !audio.pcm.is_empty() => {
                     if let Err(e) = playback.enqueue(audio.pcm, audio.sample_rate) {
                         warn!(target: "fono::speak_stream", error = %e, "playback enqueue failed");
@@ -145,6 +166,35 @@ pub async fn run(paths: &Paths, out: Option<PathBuf>, voice: Option<String>) -> 
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     Ok(())
+}
+
+/// Split `text` given on the command line into sentences, the same way
+/// as stdin input, and queue them.
+fn spawn_text_reader(text: String, tx: mpsc::Sender<String>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        for chunk in sentences_of(&text) {
+            if tx.send(chunk).await.is_err() {
+                return; // consumer dropped
+            }
+        }
+    })
+}
+
+/// Sanitise `text` and split it into speakable sentences.
+fn sentences_of(text: &str) -> Vec<String> {
+    let mut splitter = SentenceSplitter::new();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        // The splitter treats a newline as the end of a line of input.
+        let sanitised = sanitise_markdown(&format!("{line}\n"));
+        for sentence in splitter.push(&sanitised) {
+            out.extend(hard_cap_sentence(&sentence, MAX_SENTENCE_CHARS));
+        }
+    }
+    if let Some(tail) = splitter.flush() {
+        out.extend(hard_cap_sentence(&tail, MAX_SENTENCE_CHARS));
+    }
+    out
 }
 
 /// Spawn the stdin reader: stdin → markdown sanitiser → sentence splitter
@@ -207,6 +257,7 @@ fn wants_dir_output(out: &Path) -> bool {
 async fn synth_to_file(
     tts: &dyn fono_tts::TextToSpeech,
     voice: Option<&str>,
+    lang: Option<&str>,
     out: &Path,
     rx: &mut mpsc::Receiver<String>,
 ) -> Result<()> {
@@ -236,7 +287,7 @@ async fn synth_to_file(
             "synthesising to file"
         );
         let audio = tts
-            .synthesize(&sentence, voice, None)
+            .synthesize(&sentence, voice, lang)
             .await
             .with_context(|| format!("synthesising {sentence:?}"))?;
         if audio.pcm.is_empty() {
@@ -408,6 +459,17 @@ pub fn hard_cap_sentence(sentence: &str, max_chars: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── Text given on the command line ──────────────────────────────
+
+    #[test]
+    fn command_line_text_is_split_and_sanitised() {
+        assert_eq!(sentences_of("Haideți la masă"), vec!["Haideți la masă"]);
+        let got = sentences_of("**Dinner** is ready. Come to the table.\nNow");
+        // Markdown is stripped; a line break ends a sentence.
+        assert_eq!(got, vec!["Dinner is ready. Come to the table.", "Now"]);
+        assert!(sentences_of("  ").iter().all(|s| s.trim().is_empty()));
+    }
 
     // ── Markdown sanitiser ──────────────────────────────────────────
 

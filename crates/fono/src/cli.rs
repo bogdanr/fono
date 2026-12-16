@@ -402,19 +402,27 @@ pub enum Cmd {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Read text from stdin and speak it through the configured TTS backend.
+    /// Speak text through the configured TTS backend.
     ///
-    /// Segments input into sentences, strips markdown (code blocks,
-    /// bold/em, headings, links), and synthesises each sentence for
-    /// playback. Backpressure prevents a fast producer from outrunning
-    /// the listener (at most 5 sentences queue ahead).
+    /// The text comes from the command line, or from stdin when none is
+    /// given. It is split into sentences and stripped of markdown (code
+    /// blocks, bold/em, headings, links) before it is spoken.
     ///
-    /// Example: `echo "Hello there. This is sentence two." | fono speak stream`
+    /// Examples:
+    ///   `fono speak "Haideți la masă" --lang ro`
+    ///   `fono speak "Dinner is ready" --voice "female 1" --out dinner.wav`
+    ///   `echo "Hello there. This is sentence two." | fono speak`
     ///
     /// Pipe from a coding agent: `forge | fono speak stream`
+    #[command(args_conflicts_with_subcommands = true, verbatim_doc_comment)]
     Speak {
         #[command(subcommand)]
-        action: SpeakCmd,
+        action: Option<SpeakCmd>,
+        /// The text to speak. Several words need no quotes. Omit it to
+        /// read stdin.
+        text: Vec<String>,
+        #[command(flatten)]
+        opts: SpeakOpts,
     },
     /// Read notification content from stdin, summarize it into 1-2 spoken
     /// sentences via the configured assistant backend, and speak the summary
@@ -767,6 +775,27 @@ pub enum ModelsCmd {
     Verify,
 }
 
+/// Options shared by `fono speak` and `fono speak stream`.
+#[derive(Debug, clap::Args)]
+pub struct SpeakOpts {
+    /// Write synthesised audio to this WAV file (or directory) instead
+    /// of playing it. A directory (or a path ending in `/`) writes one
+    /// `NNN.wav` per sentence; otherwise the whole input is written as
+    /// a single WAV.
+    #[arg(long)]
+    pub out: Option<std::path::PathBuf>,
+    /// Voice override for this run: a palette label ("female 1"),
+    /// "auto", or a raw backend voice id. Defaults to the configured
+    /// voice when omitted.
+    #[arg(long)]
+    pub voice: Option<String>,
+    /// Language of the text, as a code such as `ro` or `en-GB`. Cloud
+    /// voices that are tied to one language use it to pick a voice for
+    /// that language. Omit it to let the backend decide.
+    #[arg(long)]
+    pub lang: Option<String>,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum SpeakCmd {
     /// Read text from stdin and synthesise it through the configured TTS
@@ -784,17 +813,8 @@ pub enum SpeakCmd {
     ///   `echo "house" | fono speak stream --voice "female 1" --out house.wav`
     ///   `cat notes.txt | fono speak stream --out clips/`
     Stream {
-        /// Write synthesised audio to this WAV file (or directory) instead
-        /// of playing it. A directory (or a path ending in `/`) writes one
-        /// `NNN.wav` per sentence; otherwise the whole input is written as
-        /// a single WAV.
-        #[arg(long)]
-        out: Option<std::path::PathBuf>,
-        /// Voice override for this run: a palette label ("female 1"),
-        /// "auto", or a raw backend voice id. Defaults to the configured
-        /// voice when omitted.
-        #[arg(long)]
-        voice: Option<String>,
+        #[command(flatten)]
+        opts: SpeakOpts,
     },
 }
 
@@ -1018,9 +1038,13 @@ pub async fn run(cli: Cli) -> Result<()> {
             crate::install::run_install(mode, dry_run)
         }
         Some(Cmd::Uninstall { dry_run }) => crate::install::run_uninstall(dry_run),
-        Some(Cmd::Speak { action }) => match action {
-            SpeakCmd::Stream { out, voice } => crate::speak_stream::run(&paths, out, voice).await,
-        },
+        Some(Cmd::Speak { action, text, opts }) => {
+            let (text, opts) = match action {
+                Some(SpeakCmd::Stream { opts }) => (None, opts),
+                None => ((!text.is_empty()).then(|| text.join(" ")), opts),
+            };
+            crate::speak_stream::run(&paths, text, opts.out, opts.voice, opts.lang).await
+        }
         Some(Cmd::Summarize { json, sender, chat, source, instructions, voice, silent }) => {
             summarize_cmd(&paths, json, sender, chat, source, instructions, voice, silent).await
         }
@@ -3610,6 +3634,38 @@ mod tests {
             let s = v.as_filter();
             s.parse::<Targets>()
                 .unwrap_or_else(|e| panic!("Verbosity::{v:?} filter {s:?} failed to parse: {e}"));
+        }
+    }
+
+    /// `fono speak` takes the text as arguments, quoted or not, with
+    /// the same options as `fono speak stream`.
+    #[test]
+    fn speak_parses_text_and_options() {
+        use clap::Parser as _;
+        let parse = |args: &[&str]| match Cli::try_parse_from(args).expect("must parse").cmd {
+            Some(Cmd::Speak { action, text, opts }) => (action, text.join(" "), opts),
+            other => panic!("expected Speak, got {other:?}"),
+        };
+        let (action, text, opts) =
+            parse(&["fono", "speak", "Haideți la masă", "--lang", "ro", "--voice", "female 1"]);
+        assert!(action.is_none());
+        assert_eq!(text, "Haideți la masă");
+        assert_eq!(opts.lang.as_deref(), Some("ro"));
+        assert_eq!(opts.voice.as_deref(), Some("female 1"));
+        assert!(opts.out.is_none());
+
+        let (_, text, opts) = parse(&["fono", "speak", "--out", "a.wav", "Haideți", "la", "masă"]);
+        assert_eq!(text, "Haideți la masă");
+        assert_eq!(opts.out.as_deref(), Some(std::path::Path::new("a.wav")));
+
+        // No text: stdin. `stream` keeps working and takes the same options.
+        let (action, text, opts) = parse(&["fono", "speak"]);
+        assert!(action.is_none() && text.is_empty() && opts.lang.is_none());
+        let (action, text, _) = parse(&["fono", "speak", "stream", "--lang", "ro", "--out", "x/"]);
+        assert!(text.is_empty());
+        match action {
+            Some(SpeakCmd::Stream { opts }) => assert_eq!(opts.lang.as_deref(), Some("ro")),
+            None => panic!("expected the stream subcommand"),
         }
     }
 

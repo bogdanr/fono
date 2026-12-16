@@ -353,7 +353,33 @@ fn build_openai(cfg: &Tts, secrets: &Secrets) -> Result<Arc<dyn TextToSpeech>> {
     let (key_ref, model_override, voice_override) = resolve_cloud(cfg, &TtsBackend::OpenAI);
     let key = resolve_key(&key_ref, &TtsBackend::OpenAI, secrets)?;
     let voice = resolve_voice(cfg, voice_override);
-    Ok(Arc::new(crate::openai_compat::openai_client(key, model_override, voice)))
+    let model = model_override.filter(|m| {
+        let retired = openai_speech_model_is_retired(m);
+        if retired {
+            tracing::warn!(
+                target: "fono::tts",
+                model = %m,
+                "OpenAI retires this TTS model on 2027-01-06; using the current default"
+            );
+        }
+        !retired
+    });
+    // OpenAI's own TTS runs on the Realtime API. A model that is not a
+    // Realtime model is assumed to be one served on `/audio/speech`.
+    match model {
+        Some(m) if !m.contains("realtime") => {
+            Ok(Arc::new(crate::openai_compat::openai_client(key, m, voice)))
+        }
+        m => Ok(Arc::new(crate::openai_realtime::OpenAiRealtimeTts::new(key, m, voice))),
+    }
+}
+
+/// The `/v1/audio/speech` models OpenAI shuts down on 2027-01-06:
+/// `tts-1`, `tts-1-hd` and every `gpt-4o-mini-tts` snapshot.
+#[cfg(feature = "openai")]
+fn openai_speech_model_is_retired(model: &str) -> bool {
+    let m = model.trim();
+    m == "tts-1" || m == "tts-1-hd" || m.starts_with("gpt-4o-mini-tts")
 }
 
 #[cfg(not(feature = "openai"))]
@@ -544,6 +570,39 @@ mod tests {
         };
         let got = build_tts(&cfg, &Secrets::default(), &[], std::path::Path::new("")).unwrap();
         assert!(got.is_some());
+    }
+
+    #[cfg(feature = "openai")]
+    #[test]
+    fn retired_openai_speech_models_are_recognised() {
+        for m in ["tts-1", "tts-1-hd", " gpt-4o-mini-tts ", "gpt-4o-mini-tts-2025-12-15"] {
+            assert!(openai_speech_model_is_retired(m), "{m}");
+        }
+        for m in ["gpt-realtime-2.1-mini", "gpt-realtime-2.1", "tts-2", ""] {
+            assert!(!openai_speech_model_is_retired(m), "{m}");
+        }
+    }
+
+    /// A config written for the retired Speech API still builds an
+    /// engine: the model falls back to the default.
+    #[cfg(feature = "openai")]
+    #[test]
+    fn openai_with_a_retired_model_still_builds() {
+        let cfg = TtsCfg {
+            backend: TtsBackend::OpenAI,
+            voice: "nova".into(),
+            cloud: Some(TtsCloud {
+                provider: "openai".into(),
+                model: "tts-1-hd".into(),
+                ..TtsCloud::default()
+            }),
+            ..TtsCfg::default()
+        };
+        let mut secrets = Secrets::default();
+        secrets.insert("OPENAI_API_KEY", "sk-test");
+        let tts = build_tts(&cfg, &secrets, &[], std::path::Path::new("")).unwrap().unwrap();
+        assert_eq!(tts.name(), "openai");
+        assert!(tts.supports_streaming(), "the Realtime client streams");
     }
 
     #[cfg(feature = "openai")]

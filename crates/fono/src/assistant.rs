@@ -39,6 +39,7 @@ use fono_tts::{SentenceSplitter, TextToSpeech};
 use futures::stream::StreamExt;
 use serde_json::json;
 use tokio::sync::{mpsc, Mutex, Notify};
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use crate::conversation_log::ConversationSink;
@@ -195,7 +196,10 @@ pub struct AssistantSessionState {
     /// push it mirrors — so it cannot disagree with what the model was
     /// told, and it survives the clear that follows.
     pub last_turn: TurnRecord,
-    pub current_turn: Option<Arc<Notify>>,
+    /// Cancel signal of the turn in flight. A token, not a `Notify`: a
+    /// cancel stays set, so a pump that was busy when it arrived still sees
+    /// it at its next await instead of carrying on to speak the reply.
+    pub current_turn: Option<Arc<CancellationToken>>,
     pub playback: Option<AudioPlayback>,
     /// The network speaker replies play on, or `None` for this computer.
     /// Change it with [`Self::set_speak_on`], which also drops `playback` so
@@ -270,11 +274,11 @@ impl AssistantSessionState {
         self.playback.is_some()
     }
 
-    /// Notify the active pump to abort and ask the playback handle to
-    /// drain its queue. History is preserved.
+    /// Cancel the active pump and ask the playback handle to drain its
+    /// queue. History is preserved.
     pub fn stop_current_turn(&mut self) {
-        if let Some(notify) = self.current_turn.take() {
-            notify.notify_waiters();
+        if let Some(cancel) = self.current_turn.take() {
+            cancel.cancel();
         }
         if let Some(pb) = &self.playback {
             pb.stop();
@@ -454,9 +458,8 @@ struct RealtimeReply {
 
 /// Run one assistant turn: STT the captured PCM, push the user turn
 /// onto history, stream the model's reply, synthesise sentences as
-/// they arrive, queue audio for playback. Cancellable via the
-/// `notify`: the pump checks it between deltas / sentences and bails
-/// out cleanly.
+/// they arrive, queue audio for playback. Cancellable via `cancel`:
+/// the pump checks it between deltas / sentences and bails out cleanly.
 ///
 /// Errors are logged but don't propagate — the caller resets state
 /// regardless. Returns `Ok(true)` if anything was actually played,
@@ -465,7 +468,7 @@ struct RealtimeReply {
 pub async fn run_assistant_turn(
     state: Arc<Mutex<AssistantSessionState>>,
     inputs: AssistantTurnInputs,
-    notify: Arc<Notify>,
+    cancel: Arc<CancellationToken>,
 ) -> Result<bool> {
     let AssistantTurnInputs {
         pcm,
@@ -592,7 +595,7 @@ pub async fn run_assistant_turn(
         };
         let transcription = tokio::select! {
             biased;
-            () = notify.notified() => {
+            () = cancel.cancelled() => {
                 debug!(target: "fono::assistant", "cancelled before STT");
                 if let Some(t) = &trace {
                     t.duration_between(
@@ -803,7 +806,7 @@ pub async fn run_assistant_turn(
     } else {
         tokio::select! {
         biased;
-        () = notify.notified() => {
+        () = cancel.cancelled() => {
             debug!(target: "fono::assistant", "cancelled before LLM");
             if let Some(t) = &trace {
                 t.duration_between(
@@ -888,7 +891,7 @@ pub async fn run_assistant_turn(
             deltas,
             overlay.as_ref(),
             &action_tx,
-            &notify,
+            &cancel,
             &mut metrics,
             turn_started,
             llm_started,
@@ -935,8 +938,7 @@ pub async fn run_assistant_turn(
     let mut tool_started: HashMap<String, (String, std::time::Instant)> = HashMap::new();
     // Set true on cancel / stream-error so the final summary line
     // and history-rebuild can distinguish a clean turn from an
-    // aborted one. `notify_triggered` always returns false (Tokio's
-    // Notify has no non-await probe), so we track abort explicitly.
+    // aborted one.
     let mut aborted_mid_stream = false;
     let mut delta_index: u64 = 0;
     let mut last_llm_delta_at: Option<std::time::Instant> = None;
@@ -957,7 +959,7 @@ pub async fn run_assistant_turn(
     loop {
         let next = tokio::select! {
             biased;
-            () = notify.notified() => {
+            () = cancel.cancelled() => {
                 debug!(target: "fono::assistant", "cancelled mid-stream");
                 aborted_mid_stream = true;
                 if let Some(t) = &trace {
@@ -1122,7 +1124,7 @@ pub async fn run_assistant_turn(
                 &sentence,
                 tts_lang.as_deref(),
                 sentence_index,
-                &notify,
+                &cancel,
                 &first_audio,
             )
             .await
@@ -1135,14 +1137,16 @@ pub async fn run_assistant_turn(
                 // reached the device; batch backends fire here. Idempotent.
                 first_audio.fire();
             }
-            if notify_triggered(&notify) {
+            if cancel.is_cancelled() {
                 break;
             }
         }
-        if notify_triggered(&notify) {
+        if cancel.is_cancelled() {
             break;
         }
     }
+    // A cancel seen inside a sentence's synthesis leaves by the breaks above.
+    aborted_mid_stream |= cancel.is_cancelled();
 
     metrics.llm_total_ms = last_llm_delta_at.or(llm_stream_done_at).map_or_else(
         || llm_started.elapsed().as_millis() as u64,
@@ -1191,7 +1195,7 @@ pub async fn run_assistant_turn(
                 &tail,
                 tts_lang.as_deref(),
                 sentence_index,
-                &notify,
+                &cancel,
                 &first_audio,
             )
             .await
@@ -1277,10 +1281,10 @@ pub async fn run_assistant_turn(
     // release the cancel hotkey grab) runs at the moment the user
     // actually stops hearing audio.
     //
-    // The `notify` select-arm preserves Escape / barge-in: a cancel
+    // The `cancel` select-arm preserves Escape / barge-in: a cancel
     // press triggers `stop_current_turn` which calls `playback.stop()`
-    // (drains the queue) AND `notify.notify_waiters()`, so either
-    // path wakes this loop.
+    // (drains the queue) AND cancels the token, so either path wakes
+    // this loop.
     //
     // 60 s belt-and-braces timeout in case `is_idle()` reports a
     // wedged playback handle — warn and fall through rather than
@@ -1297,7 +1301,7 @@ pub async fn run_assistant_turn(
             loop {
                 tokio::select! {
                     biased;
-                    () = notify.notified() => {
+                    () = cancel.cancelled() => {
                         debug!(target: "fono::assistant", "drain-poll: cancelled");
                         drain_reason = "cancelled";
                         break;
@@ -1436,7 +1440,7 @@ async fn drive_text_only_reply(
     mut deltas: futures::stream::BoxStream<'static, Result<fono_assistant::TokenDelta>>,
     overlay: Option<&fono_overlay::OverlayHandle>,
     action_tx: &mpsc::UnboundedSender<HotkeyAction>,
-    notify: &Arc<Notify>,
+    cancel: &Arc<CancellationToken>,
     metrics: &mut AssistantTurnMetrics,
     turn_started: std::time::Instant,
     llm_started: std::time::Instant,
@@ -1453,7 +1457,7 @@ async fn drive_text_only_reply(
     loop {
         let next = tokio::select! {
             biased;
-            () = notify.notified() => {
+            () = cancel.cancelled() => {
                 debug!(target: "fono::assistant", "text-only: cancelled mid-stream");
                 aborted_mid_stream = true;
                 break;
@@ -1569,12 +1573,12 @@ async fn drive_text_only_reply(
     // hold the final screenful on-screen long enough to finish reading
     // it, then dismiss. The hold is sized to a screenful, not the whole
     // reply — a long answer isn't pinned to its last two lines for a
-    // full minute. Escape / barge-in (`notify`) ends it early.
+    // full minute. Escape / barge-in (`cancel`) ends it early.
     if !aborted_mid_stream && !full_reply.trim().is_empty() {
         let hold = read_dwell(metrics.reply_chars.min(READING_HOLD_CHARS));
         tokio::select! {
             biased;
-            () = notify.notified() => {
+            () = cancel.cancelled() => {
                 debug!(target: "fono::assistant", "text-only: reading hold cancelled");
             }
             () = tokio::time::sleep(hold) => {}
@@ -1778,7 +1782,7 @@ async fn synth_and_enqueue(
     sentence: &str,
     lang: Option<&str>,
     sentence_index: u32,
-    notify: &Arc<Notify>,
+    cancel: &Arc<CancellationToken>,
     first_audio: &FirstAudio<'_>,
 ) -> bool {
     if sentence.trim().is_empty() {
@@ -1788,13 +1792,13 @@ async fn synth_and_enqueue(
     // intra-utterance session, cutting time-to-first-audio. Batch/local
     // backends fall through to the synthesize + enqueue path below.
     if tts.supports_streaming() {
-        return synth_and_stream(state, tts, sentence, lang, sentence_index, notify, first_audio)
+        return synth_and_stream(state, tts, sentence, lang, sentence_index, cancel, first_audio)
             .await;
     }
     let synth_started = std::time::Instant::now();
     let audio = tokio::select! {
         biased;
-        () = notify.notified() => {
+        () = cancel.cancelled() => {
             debug!(target: "fono::assistant", "cancelled before TTS synth");
             if let Some(t) = TurnTrace::current() {
                 t.instant(
@@ -1938,7 +1942,7 @@ async fn synth_and_enqueue(
 /// `supports_streaming()`. Drives one sentence through
 /// [`fono_tts::stream_utterance`] into a [`LocalPlaybackSink`], so the first
 /// audio plays before the whole sentence is synthesised. Cancellation
-/// (Escape / barge-in) is handled by racing the stream against `notify`; on
+/// (Escape / barge-in) is handled by racing the stream against `cancel`; on
 /// cancel the sink is aborted (which stops the playback worker). Returns `true`
 /// if any audio was produced.
 async fn synth_and_stream(
@@ -1947,7 +1951,7 @@ async fn synth_and_stream(
     sentence: &str,
     lang: Option<&str>,
     sentence_index: u32,
-    notify: &Arc<Notify>,
+    cancel: &Arc<CancellationToken>,
     first_audio: &FirstAudio<'_>,
 ) -> bool {
     use fono_tts::PcmSink as _;
@@ -1963,7 +1967,7 @@ async fn synth_and_stream(
     let mut sink = fono_audio::LocalPlaybackSink::new(pb);
     let result = tokio::select! {
         biased;
-        () = notify.notified() => {
+        () = cancel.cancelled() => {
             debug!(target: "fono::assistant", "cancelled during TTS stream");
             let _ = sink.abort().await;
             return false;
@@ -2212,13 +2216,13 @@ pub fn buffered_frame_stream(pcm: &[f32], sample_rate: u32) -> mpsc::UnboundedRe
 /// captured mic PCM in (then closes input), and plays the model's
 /// reply audio back as one continuous gapless stream — which is what
 /// fixes the staged path's per-sentence voice drift and ~6 s/sentence
-/// batch-TTS latency. Cancellable via `notify`. Returns `Ok(true)` if
+/// batch-TTS latency. Cancellable via `cancel`. Returns `Ok(true)` if
 /// any reply audio played.
 #[cfg(feature = "realtime")]
 pub async fn run_realtime_turn(
     state: Arc<Mutex<AssistantSessionState>>,
     inputs: RealtimeTurnInputs,
-    notify: Arc<Notify>,
+    cancel: Arc<CancellationToken>,
 ) -> Result<bool> {
     let RealtimeTurnInputs {
         frames,
@@ -2304,7 +2308,7 @@ pub async fn run_realtime_turn(
 
     // Drive the reply: play audio, accumulate transcripts.
     let first_audio = FirstAudio::new(turn_started, &action_tx, overlay.as_ref());
-    let reply = drive_realtime_reply(&state, &mut events, &notify, &first_audio).await;
+    let reply = drive_realtime_reply(&state, &mut events, &cancel, &first_audio).await;
 
     // Record both turns under a single lock.
     {
@@ -2350,7 +2354,7 @@ pub async fn run_realtime_turn(
 async fn drive_realtime_reply(
     state: &Arc<Mutex<AssistantSessionState>>,
     events: &mut futures::stream::BoxStream<'static, anyhow::Result<RealtimeEvent>>,
-    notify: &Arc<Notify>,
+    cancel: &Arc<CancellationToken>,
     first_audio: &FirstAudio<'_>,
 ) -> RealtimeReply {
     use fono_tts::PcmSink as _;
@@ -2384,7 +2388,7 @@ async fn drive_realtime_reply(
     loop {
         tokio::select! {
             biased;
-            () = notify.notified() => {
+            () = cancel.cancelled() => {
                 debug!(target: "fono::assistant", "realtime cancelled");
                 reply.aborted = true;
                 if begun {
@@ -3249,18 +3253,6 @@ fn classify_tool_outcome(summary: &str, failed: bool) -> AssistantToolOutcome {
     }
 }
 
-/// Non-blocking probe — returns true if the pump should bail. Uses
-/// `now_or_never` on a `notified()` future so we don't await.
-fn notify_triggered(_notify: &Arc<Notify>) -> bool {
-    // tokio::sync::Notify doesn't expose a non-await poll, so we
-    // can't cheaply "probe" without consuming a permit. The select
-    // arms above already cover cancellation; this helper exists for
-    // symmetry but always returns false. Keeping it as a hook makes
-    // future swap to `CancellationToken` (which has `is_cancelled`)
-    // a one-line change.
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::{classify_tool_outcome, extract_json_message, read_dwell, truncate};
@@ -3510,7 +3502,8 @@ mod tests {
 
         use fono_assistant::{ConversationHistory, RealtimeEvent};
         use futures::StreamExt as _;
-        use tokio::sync::{Mutex, Notify};
+        use tokio::sync::Mutex;
+        use tokio_util::sync::CancellationToken;
 
         use super::{drive_realtime_reply, AssistantSessionState, FirstAudio};
 
@@ -3526,11 +3519,11 @@ mod tests {
             Ok(RealtimeEvent::AssistantTextDelta("LEAK".into())),
         ];
         let mut events = futures::stream::iter(events_vec).boxed();
-        let notify = Arc::new(Notify::new());
+        let cancel = Arc::new(CancellationToken::new());
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let first_audio = FirstAudio::new(std::time::Instant::now(), &tx, None);
 
-        let reply = drive_realtime_reply(&state, &mut events, &notify, &first_audio).await;
+        let reply = drive_realtime_reply(&state, &mut events, &cancel, &first_audio).await;
         assert_eq!(reply.reply_text, "hello", "reply transcript accumulates across deltas");
         assert_eq!(reply.user_text.as_deref(), Some("hi"), "user transcript captured");
         assert!(!reply.aborted, "a clean Done is not an abort");
@@ -3542,6 +3535,44 @@ mod tests {
             }
             other => panic!("expected the leftover delta after Done, got {other:?}"),
         }
+    }
+
+    // A cancel that lands while the pump is busy elsewhere must still stop
+    // it. The pump once missed such a cancel, spoke the whole reply after
+    // Escape, and left the overlay on SPEAKING with nothing to hide it.
+    #[cfg(feature = "realtime")]
+    #[tokio::test]
+    async fn cancel_before_the_pump_waits_still_stops_it() {
+        use std::sync::Arc;
+
+        use fono_assistant::{ConversationHistory, RealtimeEvent};
+        use futures::StreamExt as _;
+        use tokio::sync::Mutex;
+        use tokio_util::sync::CancellationToken;
+
+        use super::{drive_realtime_reply, AssistantSessionState, FirstAudio};
+
+        let mut session = AssistantSessionState::new(ConversationHistory::default());
+        // A playback handle with no device behind it: enough to take the
+        // pump down the path that plays audio.
+        session.playback = Some(fono_audio::AudioPlayback::with_worker(|_| Ok(())).unwrap());
+        let cancel = Arc::new(CancellationToken::new());
+        session.current_turn = Some(cancel.clone());
+        // Escape arrives before the pump has reached its first await.
+        session.stop_current_turn();
+        assert!(session.current_turn.is_none());
+        let state = Arc::new(Mutex::new(session));
+
+        let events_vec: Vec<anyhow::Result<RealtimeEvent>> =
+            vec![Ok(RealtimeEvent::AssistantTextDelta("spoken anyway".into()))];
+        let mut events = futures::stream::iter(events_vec).boxed();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let first_audio = FirstAudio::new(std::time::Instant::now(), &tx, None);
+
+        let reply = drive_realtime_reply(&state, &mut events, &cancel, &first_audio).await;
+        assert!(reply.aborted, "the earlier cancel must be seen");
+        assert!(reply.reply_text.is_empty(), "nothing of the reply may be consumed");
+        assert!(rx.try_recv().is_err(), "a cancelled pump must not announce SPEAKING");
     }
 
     // ── Live-mode pump tests (headless, no network / audio) ──────────

@@ -114,8 +114,8 @@ const ASSISTANT_PROVIDERS = [
   ['cerebras', 'Cerebras', 'gpt-oss-120b'], ['openrouter', 'OpenRouter', 'claude-haiku-5.5'],
 ];
 const TTS_PROVIDERS = [
-  ['openai', 'OpenAI', 'tts-1'], ['elevenlabs', 'ElevenLabs', 'eleven_v3'],
-  ['cartesia', 'Cartesia', 'sonic-3.5'], ['deepgram', 'Deepgram', 'aura-2-thalia-en'],
+  ['openai', 'OpenAI', 'gpt-realtime-2.1-mini'], ['elevenlabs', 'ElevenLabs', 'eleven_v4_turbo'],
+  ['cartesia', 'Cartesia', 'sonic-3.6'], ['deepgram', 'Deepgram', 'flux-sienna-en'],
   ['groq', 'Groq', 'orpheus-v1-english'], ['gemini', 'Gemini', 'flash-tts-preview'],
   ['speechmatics', 'Speechmatics', 'preview'], ['openrouter', 'OpenRouter', 'grok-voice-tts-1.0'],
 ];
@@ -1212,7 +1212,7 @@ function speakersHtml() {
       sel('speaker.model', [['redimnet2-b3', 'ReDimNet2-B3 (recommended)'], ['redimnet2-b6', 'ReDimNet2-B6 (max accuracy)']], 'redimnet2-b3'))
     + row('Decision threshold', 'auto tunes from your calibration; or pin a fixed 0\u20131 score.',
       txt('speaker.threshold', { w: 120, ph: 'auto' }))
-    + row('Minimum speech', 'Seconds of speech gathered before a decision.', flt('speaker.min_speech_secs', 3.0, 'seconds'))
+    + row('Minimum speech', 'A recording with less speech than this is left untagged.', flt('speaker.min_speech_secs', 2.0, 'seconds'))
     + row('Unrecognised voices may use tools', 'Home Assistant and other tools, when the wake word or a satellite opened the microphone. '
       + 'The assistant key always may. With voice ID off, every voice is unrecognised.', toggle('speaker.anyone_tools', true))
     + row('Unrecognised voices may hand work to agents', 'Off: only the assistant key, or a voice ticked under Agents below.',

@@ -138,7 +138,7 @@ use it for speech input and audio output. The tools are:
 
 | Tool | Purpose |
 |---|---|
-| `fono.speak { text, importance? }` | Synthesise `text` and block until audio finishes. With `importance: "status"` the line is skipped when another agent is talking. |
+| `fono.speak { text, language?, importance? }` | Synthesise `text` and block until audio finishes. `language` (`"ro"`, `"en-GB"`) names the language of the text, for voices that are tied to one. With `importance: "status"` the line is skipped when another agent is talking. |
 | `fono.listen { prompt?, max_seconds? }` | Optionally speak `prompt`, then record until silence; returns transcript. |
 | `fono.confirm { question, choices, timeout_seconds? }` | Speak question + choices, listen for a spoken A/B/C answer; returns matched choice or `timeout`. |
 | `fono.screen { mode }` | Capture the focused window (`automatic`) or a region you select (`interactive`) and return the image. See [providers.md → Screen capture](providers.md#screen-capture). |
@@ -168,11 +168,16 @@ friendly positional labels (`Female 1`, `Male 2`); see
 
 ## Dictate-in, pipe-speak-out
 
-Before or alongside the MCP server, you can use `fono speak stream` as a
-pipe to give any tool a voice. It reads from stdin, sanitises markdown, sentence-splits
-the text, and speaks each sentence through your configured TTS backend.
+Before or alongside the MCP server, you can use `fono speak` to give any
+tool a voice. It takes the text as arguments or reads it from stdin,
+sanitises markdown, sentence-splits the text, and speaks each sentence
+through your configured TTS backend. `fono speak stream` is the same
+command reading stdin only.
 
 ```sh
+# Speak a line; --lang names its language, --voice and --out also work
+fono speak "Haideți la masă" --lang ro
+
 # Speak any command's output
 echo "Hello there. This is sentence two." | fono speak stream
 

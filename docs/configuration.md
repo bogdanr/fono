@@ -403,8 +403,8 @@ model = "redimnet2-b3"      # embedding model (registry name); "-b6" is the
 threshold = "auto"          # "auto" resolves from the shipped impostor cohort
                             # + your own calibration; or pin a float for a
                             # strict, fixed operating point
-min_speech_secs = 3.0       # speech gathered (wake phrase + command) before a
-                            # decision; short commands accumulate until met
+min_speech_secs = 2.0       # a recording with less speech than this stays
+                            # untagged; silence in it does not count
 anyone_tools = true         # a voice Fono does not recognise may use tools when
                             # the wake word or a satellite opened the microphone
 anyone_agents = false       # … and may hand work to coding agents

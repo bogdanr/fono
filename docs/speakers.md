@@ -41,7 +41,7 @@ Enable it in `config.toml` (or the browser settings **Speakers** page):
 enabled = true              # off by default; no model is loaded until true
 model = "redimnet2-b3"      # "-b6" is the larger, slightly more accurate tier
 threshold = "auto"          # see "Thresholds" below
-min_speech_secs = 3.0       # speech gathered before a decision is made
+min_speech_secs = 2.0       # less speech than this stays untagged
 ```
 
 The first time it is enabled, Fono downloads the small embedding model
@@ -111,15 +111,24 @@ voice directly improves accuracy.
 
 - **`"auto"` (default)** — resolved from the shipped impostor cohort plus
   your own calibration stats. Good for most people; it adapts as you run
-  "test my voice".
+  "test my voice". It never goes below 7, the score that keeps out about
+  99% of other voices and every clip of silence or background noise we
+  measured. A voice that scores lower stays untagged.
 - **A fixed float** — pins a strict operating point that never moves.
   Prefer this for deployments where you want a predictable false-accept
   rate regardless of calibration.
 
-`min_speech_secs` controls how much speech (the wake phrase plus the
-command) is gathered before a decision. Short commands keep accumulating
-audio until the minimum is met, so a one-word command doesn't force a
-low-confidence guess.
+`min_speech_secs` is how much speech a recording must hold to be checked
+at all. Too little speech makes a poor voice print, so a recording with
+less stays untagged rather than being guessed at. Only speech counts:
+pauses and a silent tail do not. A sentence spoken at a normal pace is
+speech for about three quarters of its length, so the default of 2
+seconds is a sentence of about 2.5 seconds.
+
+An untagged voice is an unrecognised one (see the next section). With the
+wake word, a short command such as "lights off" is therefore handled as
+any other voice in the room would be. Set `min_speech_secs = 0` to check
+every recording.
 
 ## What a voice may do
 
@@ -181,5 +190,4 @@ warning if verification is on but nobody is enrolled).
 - **Not a security boundary** — see the note at the top.
 - Accuracy depends on enrollment quality. Enroll on the mic and in the
   room you actually use; run "test my voice" to confirm.
-- Very short utterances below `min_speech_secs` accumulate more audio
-  before a decision, so the very first words may be untagged.
+- A recording with less than `min_speech_secs` of speech is never tagged.

@@ -6506,6 +6506,9 @@ pub(crate) async fn run_calibration(
     }
 
     let report = calibrate(&genuine, &impostor, DEFAULT_TARGET_FAR);
+    // What `auto` enforces, so the page and `fono speaker test` show the same
+    // strict cut-off a dictation is held to.
+    let far_threshold = report.far_threshold.max(cohort.auto_threshold_floor());
     let latency = latency_stats(&latencies_ms);
 
     // Persist the genuine distribution for `threshold = "auto"` resolution.
@@ -6533,7 +6536,7 @@ pub(crate) async fn run_calibration(
         "eer": report.eer,
         "eer_threshold": report.eer_threshold,
         "target_far": report.target_far,
-        "far_threshold": report.far_threshold,
+        "far_threshold": far_threshold,
         "latency_ms": { "count": latency.count, "mean": latency.mean_ms, "p50": latency.p50_ms, "p95": latency.p95_ms },
     }))
 }
@@ -6709,6 +6712,8 @@ pub(crate) struct SpeakerVerify {
     model: String,
     #[cfg(feature = "speaker-onnx")]
     threshold: fono_core::config::SpeakerThreshold,
+    #[cfg(feature = "speaker-onnx")]
+    min_speech_secs: f32,
 }
 
 impl SpeakerVerify {
@@ -6723,22 +6728,21 @@ impl SpeakerVerify {
             speakers_db: paths.speakers_db(),
             model: config.speaker.model.clone(),
             threshold: config.speaker.threshold,
+            min_speech_secs: config.speaker.min_speech_secs,
         }
     }
 
     /// Embed `pcm` (16 kHz mono) and return the enrolled speaker whose AS-Norm
     /// score cleared the decision threshold, or `None` when nobody matched, no
-    /// speaker is enrolled, or the engine is unavailable. **Only the name is
+    /// speaker is enrolled, the capture holds less than
+    /// `[speaker].min_speech_secs` of speech, or the engine is unavailable.
+    /// The speech is measured here, so every caller is held to the same
+    /// minimum whatever silence its buffer carries. **Only the name is
     /// ever returned — the biometric embedding never leaves this function.**
     /// The embed runs off the async runtime so it composes under
     /// `tokio::join!` with the STT call.
     #[cfg(feature = "speaker-onnx")]
-    pub(crate) async fn verify(
-        &self,
-        pcm: &[f32],
-        sample_rate: u32,
-        sufficient_audio: bool,
-    ) -> Option<String> {
+    pub(crate) async fn verify(&self, pcm: &[f32], sample_rate: u32) -> Option<String> {
         use fono_audio::speaker::{
             self, centroid, cosine, resolve_auto_threshold, Cohort, DEFAULT_AS_NORM_TOP_K,
             DEFAULT_TARGET_FAR,
@@ -6754,6 +6758,16 @@ impl SpeakerVerify {
 
         if sample_rate != speaker::SAMPLE_RATE {
             warn!("speaker verify: expected {} Hz, got {sample_rate} Hz", speaker::SAMPLE_RATE);
+            return None;
+        }
+        // Too little speech makes a poor voice print, and a capture with
+        // none at all still produces one.
+        let speech = fono_audio::speech_secs(pcm, sample_rate);
+        if speech < self.min_speech_secs {
+            info!(
+                "speaker verify: {speech:.1} s of speech, under the {:.1} s minimum; not tagged",
+                self.min_speech_secs
+            );
             return None;
         }
 
@@ -6811,18 +6825,20 @@ impl SpeakerVerify {
         let (best_c, score) = best?;
 
         // Resolve the operating point: a pinned float, or the auto point from
-        // this speaker's calibration + the cohort's impostor distribution.
+        // this speaker's calibration + the cohort's impostor distribution,
+        // never below the floor measured on real strangers and noise.
         let threshold = match self.threshold {
             SpeakerThreshold::Fixed(f) => f,
             SpeakerThreshold::Auto => {
                 let impostor = cohort.impostor_scores(&best_c.centroid, top_k);
                 resolve_auto_threshold(best_c.calibration, &impostor, DEFAULT_TARGET_FAR)
+                    .max(cohort.auto_threshold_floor())
             }
         };
         let matched = score >= threshold;
         info!(
             "speaker verify: best='{}' score={score:.3} threshold={threshold:.3} \
-             matched={matched} sufficient_audio={sufficient_audio}",
+             matched={matched} speech={speech:.1}s",
             best_c.name
         );
         matched.then(|| best_c.name.clone())
@@ -6831,12 +6847,7 @@ impl SpeakerVerify {
     /// No-op verification when the build lacks the `speaker-onnx` feature.
     #[cfg(not(feature = "speaker-onnx"))]
     #[allow(clippy::unused_async)]
-    pub(crate) async fn verify(
-        &self,
-        _pcm: &[f32],
-        _sample_rate: u32,
-        _sufficient_audio: bool,
-    ) -> Option<String> {
+    pub(crate) async fn verify(&self, _pcm: &[f32], _sample_rate: u32) -> Option<String> {
         None
     }
 

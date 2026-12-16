@@ -195,9 +195,20 @@ pub enum TtsEndpoint {
         /// reject unknown request fields (e.g. Groq's Orpheus).
         stream_format: Option<&'static str>,
     },
+    /// OpenAI's Realtime API over WebSocket (`wss://…/v1/realtime`). The
+    /// Speech API models (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`) shut
+    /// down on 2027-01-06 and OpenAI's replacement, a Realtime model,
+    /// is not served on `/audio/speech`. The client sends each
+    /// utterance as a stateless `response.create` and reads base64
+    /// int16 LE mono PCM (24 kHz) from `response.output_audio.delta`.
+    OpenAiRealtime {
+        /// WebSocket URL up to (not including) the `?model=` query.
+        ws_url: &'static str,
+    },
     /// Cartesia's bespoke `POST /v1/tts/bytes` endpoint.
     Cartesia,
-    /// Deepgram's `POST /v1/speak` endpoint.
+    /// Deepgram's `POST /v2/speak` (Flux voices) and `POST /v1/speak`
+    /// (Aura voices) endpoints. The model id picks the endpoint.
     Deepgram,
     /// Speechmatics' preview `POST /generate/<voice>` endpoint. The
     /// client appends the voice id to `base_url` and requests
@@ -473,33 +484,38 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             badges: &[Badge::Stt, Badge::Polish, Badge::Assistant, Badge::Tts, Badge::Vision],
         }),
         tts: Some(TtsDefaults {
-            model: "tts-1",
-            default_voice: "alloy",
-            // The six voices supported by `tts-1`. Gender labels follow
-            // OpenAI's commonly attributed presentation; `alloy` is the
-            // neutral default.
+            // OpenAI retires every `/audio/speech` model on 2027-01-06
+            // and names this Realtime model as the replacement. It is a
+            // speech-to-speech model, so the client instructs it to read
+            // the text word for word. Verified 2026-12-16: 7 of 7 probe
+            // texts (a question and a prompt-injection line among them)
+            // came back verbatim, in English and Romanian.
+            model: "gpt-realtime-2.1-mini",
+            // `marin` and `cedar` are the two voices OpenAI recommends
+            // for best quality.
+            default_voice: "marin",
+            // The Realtime voice set. `fable`, `nova` and `onyx` from
+            // the Speech API do not exist here; the client maps them to
+            // the nearest Realtime voice so old configs keep working.
+            // Gender labels follow OpenAI's commonly attributed
+            // presentation; `alloy` is the neutral one.
             voices: &[
-                PaletteEntry { backend_id: "nova", gender: Gender::Female },
+                PaletteEntry { backend_id: "marin", gender: Gender::Female },
+                PaletteEntry { backend_id: "coral", gender: Gender::Female },
                 PaletteEntry { backend_id: "shimmer", gender: Gender::Female },
+                PaletteEntry { backend_id: "sage", gender: Gender::Female },
                 PaletteEntry { backend_id: "alloy", gender: Gender::Neutral },
+                PaletteEntry { backend_id: "cedar", gender: Gender::Male },
+                PaletteEntry { backend_id: "ash", gender: Gender::Male },
                 PaletteEntry { backend_id: "echo", gender: Gender::Male },
-                PaletteEntry { backend_id: "fable", gender: Gender::Male },
-                PaletteEntry { backend_id: "onyx", gender: Gender::Male },
+                PaletteEntry { backend_id: "ballad", gender: Gender::Male },
+                PaletteEntry { backend_id: "verse", gender: Gender::Male },
             ],
-            endpoint: TtsEndpoint::OpenAiCompat {
-                base_url: "https://api.openai.com/v1",
-                response_format: "pcm",
-                // `tts-1` already streams audio bytes by default, but
-                // setting this explicitly future-proofs the entry for
-                // model overrides like `gpt-4o-mini-tts` where the
-                // server otherwise buffers the entire synthesis
-                // before opening the response body.
-                stream_format: Some("audio"),
-            },
+            endpoint: TtsEndpoint::OpenAiRealtime { ws_url: "wss://api.openai.com/v1/realtime" },
             runtime_probe: false,
             // OpenAI's TTS voice set is fixed (no per-account listing endpoint).
             discovery: None,
-            // OpenAI's TTS models are multilingual.
+            // The Realtime models are multilingual.
             english_only: false,
         }),
     },
@@ -794,7 +810,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
     CloudProvider {
         id: "deepgram",
         display_name: "Deepgram",
-        tagline: "Real-time Nova STT and Aura voice TTS.",
+        tagline: "Real-time Nova STT and Flux voice TTS.",
         console_url: "https://console.deepgram.com/",
         key_env: "DEEPGRAM_API_KEY",
         key_validation: Some(KeyValidation {
@@ -812,28 +828,34 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
         polish: None,
         assistant: None,
         tts: Some(TtsDefaults {
-            model: "aura-2-thalia-en",
+            // Flux TTS, Deepgram's current model, served on `/v2/speak`.
+            // Aura-2 ids (`aura-2-…`) still work as an override: the
+            // client sends those to `/v1/speak`.
+            model: "flux-sienna-en",
             // Deepgram TTS selects a voice via the `model` parameter
-            // (e.g. `aura-2-thalia-en` *is* the voice). Keep an empty
+            // (e.g. `flux-sienna-en` *is* the voice). Keep an empty
             // default_voice rather than duplicating the model id.
             default_voice: "",
             // Deepgram selects a voice via the `model` parameter, so each
-            // palette id is a full Aura-2 model id. The resolver maps a
+            // palette id is a full Flux model id. The resolver maps a
             // chosen palette voice onto the request `model` for this
-            // backend.
+            // backend. These are six of Deepgram's featured voices.
             voices: &[
-                PaletteEntry { backend_id: "aura-2-thalia-en", gender: Gender::Female },
-                PaletteEntry { backend_id: "aura-2-andromeda-en", gender: Gender::Female },
-                PaletteEntry { backend_id: "aura-2-apollo-en", gender: Gender::Male },
-                PaletteEntry { backend_id: "aura-2-arcas-en", gender: Gender::Male },
+                PaletteEntry { backend_id: "flux-sienna-en", gender: Gender::Female },
+                PaletteEntry { backend_id: "flux-jess-en", gender: Gender::Female },
+                PaletteEntry { backend_id: "flux-heather-en", gender: Gender::Female },
+                PaletteEntry { backend_id: "flux-jordan-en", gender: Gender::Male },
+                PaletteEntry { backend_id: "flux-cole-en", gender: Gender::Male },
+                PaletteEntry { backend_id: "flux-warren-en", gender: Gender::Male },
             ],
             endpoint: TtsEndpoint::Deepgram,
             runtime_probe: false,
-            // Aura-2's voice set is a fixed catalogue of model ids; no
-            // per-account listing endpoint, so discovery is skipped.
+            // `GET /v1/models` lists only Aura voices (observed
+            // 2026-12-16), so the Flux set cannot be discovered.
             discovery: None,
-            // Aura-2 ships voices in several languages (the model id
-            // carries the locale, e.g. `…-en`/`…-es`); not English-only.
+            // Flux speaks 42 languages, each with its own voices (the
+            // model id carries the language, e.g. `…-en`/`…-ro`). The
+            // client swaps in a voice for the language being spoken.
             english_only: false,
         }),
     },
@@ -870,7 +892,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
         key_validation: Some(KeyValidation {
             url: "https://api.cartesia.ai/voices",
             auth: KeyAuth::Header("X-Api-Key"),
-            extra_headers: &[("Cartesia-Version", "2026-03-01")],
+            extra_headers: &[("Cartesia-Version", "2026-08-14")],
         }),
         // Cartesia's batch endpoint (`POST /stt`) requires the
         // `ink-whisper` family of models; `ink-2` is reachable only
@@ -887,7 +909,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
         polish: None,
         assistant: None,
         tts: Some(TtsDefaults {
-            model: "sonic-3.5",
+            model: "sonic-3.6",
             // Cartesia's "Sonic English Female" preset voice id.
             default_voice: "a0e99841-438c-4a64-b679-ae501e7d6091",
             // Only the default preset is pinned; Cartesia voice ids are
@@ -906,7 +928,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             discovery: Some(VoiceDiscovery {
                 list_url: "https://api.cartesia.ai/voices",
                 auth: KeyAuth::Header("X-Api-Key"),
-                extra_headers: &[("Cartesia-Version", "2026-03-01")],
+                extra_headers: &[("Cartesia-Version", "2026-08-14")],
                 map: VoiceFieldMap {
                     array_pointer: Some("/data"),
                     id_field: "id",
@@ -919,11 +941,11 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             english_only: false,
         }),
     },
-    // ----- ElevenLabs (STT Scribe + TTS Eleven v3) --------------------
+    // ----- ElevenLabs (STT Scribe + TTS Eleven v4) --------------------
     CloudProvider {
         id: "elevenlabs",
         display_name: "ElevenLabs",
-        tagline: "Scribe speech-to-text plus the expressive Eleven v3 voice model.",
+        tagline: "Scribe speech-to-text plus the expressive Eleven v4 voice model.",
         console_url: "https://elevenlabs.io/app/settings/api-keys",
         key_env: "ELEVENLABS_API_KEY",
         key_validation: Some(KeyValidation {
@@ -943,18 +965,21 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
         polish: None,
         assistant: None,
         tts: Some(TtsDefaults {
-            // Eleven v3 — the expressive flagship voice model. The
-            // client posts plain dictation text; v3's audio-tag /
-            // IPA prompting features (see ElevenLabs' v3 best-
-            // practices) are available to users who type them into
-            // the assistant reply, but Fono adds none itself.
-            model: "eleven_v3",
+            // Eleven v4 Turbo, from the expressive Eleven v4 family. The
+            // client posts plain text; v4's audio tags (`[whispering]`,
+            // `[laughing]`) pass through when a reply contains them,
+            // but Fono adds none itself. The Turbo variant is the one
+            // ElevenLabs builds for real-time use: first audio after
+            // about 0.26 s against 0.8 to 1.1 s for `eleven_v4`
+            // (measured 2026-12-16), at half the price per character and
+            // slightly lower quality.
+            model: "eleven_v4_turbo",
             // "Sarah" — a *current* default premade voice present in
             // every account (including new free-tier ones), so it
             // synthesises via the API without a paid plan. Multilingual,
             // so it serves every configured language. NOTE: do NOT use
             // the legacy "Rachel" id (`21m00Tcm4TlvDq8ikWAM`) from the
-            // v3 docs examples — it is a *library* voice absent from
+            // ElevenLabs docs examples — it is a *library* voice absent from
             // modern accounts, and the API rejects it for free users
             // with `402 paid_plan_required` ("Free users cannot use
             // library voices via the API"). Verified 2026-06-15.
@@ -964,7 +989,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             // voices are intentionally excluded (they 402 for free keys).
             voices: &[
                 PaletteEntry { backend_id: "EXAVITQu4vr4xnSDxMaL", gender: Gender::Female }, // Sarah
-                PaletteEntry { backend_id: "XB0fDUnXU5powFXDhCwa", gender: Gender::Female }, // Charlotte
+                PaletteEntry { backend_id: "XrExE9yKIg1WjnnlVkGX", gender: Gender::Female }, // Matilda
                 PaletteEntry { backend_id: "Xb7hH8MSUJpSbSDYk0k2", gender: Gender::Female }, // Alice
                 PaletteEntry { backend_id: "JBFqnCBsd6RMkjVDRZzb", gender: Gender::Male }, // George
                 PaletteEntry { backend_id: "TX3LPaxmHKxFdv7VOQHJ", gender: Gender::Male }, // Liam
@@ -987,7 +1012,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
                 },
                 custom: None,
             }),
-            // Eleven v3 renders 70+ languages — not English-only.
+            // Eleven v4 renders 90+ languages — not English-only.
             english_only: false,
         }),
     },
@@ -1606,10 +1631,10 @@ mod tests {
     #[test]
     fn tts_palette_sizes_pinned() {
         let cases: &[(&str, usize)] = &[
-            ("openai", 6),
+            ("openai", 10),
             ("groq", 6),
             ("openrouter", 1),
-            ("deepgram", 4),
+            ("deepgram", 6),
             ("cartesia", 1),
             ("elevenlabs", 6),
             ("speechmatics", 1),

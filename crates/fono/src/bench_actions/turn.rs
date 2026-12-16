@@ -28,7 +28,8 @@ use fono_assistant::ConversationHistory;
 use fono_core::config::Config;
 use fono_core::paths::Paths;
 use fono_core::Secrets;
-use tokio::sync::{mpsc, Mutex, Notify};
+use tokio::sync::{mpsc, Mutex};
+use tokio_util::sync::CancellationToken;
 
 use crate::assistant::{run_assistant_turn, AssistantSessionState, AssistantTurnInputs};
 
@@ -240,9 +241,9 @@ impl TurnDriver {
             vocabulary: fono_core::correction::VocabularyTable::default(),
         };
 
-        let notify = Arc::new(Notify::new());
+        let cancel = Arc::new(CancellationToken::new());
         let started = std::time::Instant::now();
-        let produced = run_assistant_turn(state.clone(), inputs, notify)
+        let produced = run_assistant_turn(state.clone(), inputs, cancel)
             .await
             .context("assistant turn failed")?;
         let wall = started.elapsed();

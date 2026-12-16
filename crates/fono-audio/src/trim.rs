@@ -82,6 +82,20 @@ fn rms(frame: &[f32]) -> f32 {
     (sum_sq / frame.len() as f32).sqrt()
 }
 
+/// Seconds of `pcm` spent in frames at or above the silence threshold
+/// [`trim_silence`] uses: how much speech a capture holds, however much
+/// silence surrounds or interrupts it.
+#[must_use]
+pub fn speech_secs(pcm: &[f32], sample_rate: u32) -> f32 {
+    let cfg = TrimConfig { sample_rate, ..Default::default() };
+    let frame_len = (u64::from(sample_rate) * u64::from(cfg.frame_ms) / 1000) as usize;
+    if frame_len == 0 {
+        return 0.0;
+    }
+    let loud = pcm.chunks_exact(frame_len).filter(|f| rms(f) >= cfg.threshold).count();
+    (loud * frame_len) as f32 / sample_rate as f32
+}
+
 /// Trim leading/trailing silence and hand back a buffer ready for STT,
 /// borrowing when there was nothing to remove.
 ///
@@ -123,6 +137,15 @@ mod tests {
         v.extend(std::iter::repeat_n(0.5_f32, body));
         v.extend(std::iter::repeat_n(0.0_f32, suffix));
         v
+    }
+
+    #[test]
+    fn speech_secs_counts_only_the_loud_frames() {
+        // 1 s silence + 0.5 s body + 1 s silence @ 16 kHz.
+        assert!((speech_secs(&pulse(16_000, 8_000, 16_000), 16_000) - 0.5).abs() < 1e-6);
+        // A capture of nothing but silence holds no speech, however long.
+        assert!(speech_secs(&vec![0.0; 64_000], 16_000).abs() < 1e-6);
+        assert!(speech_secs(&[], 16_000).abs() < 1e-6);
     }
 
     #[test]

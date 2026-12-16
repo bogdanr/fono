@@ -238,13 +238,15 @@ async fn main() -> Result<()> {
                 cloud: Some(TtsCloud {
                     provider: "openai".into(),
                     api_key_ref: "OPENAI_API_KEY".into(),
-                    model: "tts-1".into(),
+                    model: String::new(),
                 }),
                 ..TtsCfg::default()
             };
             match exercise_tts(&cfg, &secrets).await {
                 Ok(samples) => {
-                    println!("[ OK ] tts/openai (tts-1, alloy): synthesised {samples} samples");
+                    println!(
+                        "[ OK ] tts/openai (default model, alloy): synthesised {samples} samples"
+                    );
                 }
                 Err(e) => {
                     println!("[FAIL] tts/openai: {e:#}");

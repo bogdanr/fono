@@ -7,7 +7,7 @@ use tracing::info;
 
 use crate::protocol::ToolCallResult;
 use crate::tools::{ClientIdentityHandle, McpContext, Tool};
-use crate::voice_io::{resolve_program_voice, speak_text, FloorGuard};
+use crate::voice_io::{resolve_program_voice, speak_text_in, FloorGuard};
 
 /// Result of a `status` line that was not spoken because another agent
 /// session had the floor.
@@ -15,8 +15,8 @@ pub(crate) const SKIPPED: &str = "{\"spoken\": false, \"reason\": \"floor_busy\"
 
 /// `fono.speak` tool.
 ///
-/// Accepts `{ "text": string }` and optionally `{ "voice": string }` and
-/// `{ "importance": "status" | "important" }`. A `status` line is dropped
+/// Accepts `{ "text": string }` and optionally `{ "voice": string }`,
+/// `{ "language": string }` and `{ "importance": "status" | "important" }`. A `status` line is dropped
 /// when another agent session has the floor; anything else waits its turn.
 /// Synthesises the text through the configured TTS backend and blocks
 /// until the audio finishes draining through the playback queue.
@@ -62,6 +62,13 @@ impl Tool for SpeakTool {
                     "type": "string",
                     "description": "Optional voice override (backend-specific)."
                 },
+                "language": {
+                    "type": "string",
+                    "description": "Optional language of `text`, as a code such as \"ro\" \
+                                    or \"en-GB\". Pass it when the text is not in the \
+                                    user's usual language, so a voice for that language \
+                                    is used."
+                },
                 "importance": {
                     "type": "string",
                     "enum": ["status", "important"],
@@ -81,6 +88,7 @@ impl Tool for SpeakTool {
             _ => return ToolCallResult::failure("fono.speak: missing or empty `text` argument"),
         };
         let voice = arguments.get("voice").and_then(|v| v.as_str()).map(String::from);
+        let language = arguments.get("language").and_then(|v| v.as_str());
         let program = crate::tools::client_program(&self.client_identity);
         let resolved = resolve_program_voice(&self.cfg, program.as_deref(), voice.as_deref());
         let tts_backend = fono_core::providers::tts_backend_str(&self.cfg.tts.backend);
@@ -96,11 +104,12 @@ impl Tool for SpeakTool {
             return ToolCallResult::success(SKIPPED);
         };
 
-        match speak_text(
+        match speak_text_in(
             &self.cfg,
             &self.secrets,
             &text,
             resolved.as_deref(),
+            language,
             &self.daemon_ipc_candidates,
         )
         .await

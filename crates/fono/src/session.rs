@@ -51,6 +51,7 @@ use serde_json::json;
 use std::sync::Mutex as StdMutex;
 use std::thread::JoinHandle;
 use tokio::sync::{mpsc, Mutex, Notify};
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
 use crate::assistant::{run_assistant_turn, AssistantSessionState, AssistantTurnInputs};
@@ -702,7 +703,7 @@ pub struct SessionOrchestrator {
     /// Rebuilt on every `reload` alongside `server_assistant_extra`.
     server_upstream: Arc<StdRwLock<Option<Arc<fono_assistant::CloudUpstream>>>>,
     /// Per-orchestrator assistant runtime state: rolling history,
-    /// cancellation `Notify`, and lazy [`fono_audio::AudioPlayback`]
+    /// cancellation token, and lazy [`fono_audio::AudioPlayback`]
     /// handle. Shared with the pump task spawned in
     /// [`Self::on_assistant_hold_release`].
     assistant_session: Arc<Mutex<AssistantSessionState>>,
@@ -3035,7 +3036,7 @@ impl SessionOrchestrator {
     /// [`Self::on_start_recording`] but writes into a dedicated
     /// capture slot, skips the dictation overlay / mute path, and
     /// does not flip `pipeline_in_flight` (the assistant pipeline
-    /// gates on its own cancellation `Notify`).
+    /// gates on its own cancellation token).
     ///
     /// When `[interactive].enabled = true` and a streaming-capable STT
     /// backend is loaded, the press takes the streaming path: same
@@ -3320,11 +3321,7 @@ impl SessionOrchestrator {
                 // Embed the retained voiced PCM (see `LiveSession::with_collect_pcm`)
                 // and resolve the enrolled speaker. The live pipeline is 16 kHz.
                 assistant_speaker = match self.speaker_verify(&cfg) {
-                    Some(v) => {
-                        let secs = transcript.voiced_pcm.len() as f32 / 16_000.0;
-                        let sufficient = secs >= cfg.speaker.min_speech_secs;
-                        v.verify(&transcript.voiced_pcm, 16_000, sufficient).await
-                    }
+                    Some(v) => v.verify(&transcript.voiced_pcm, 16_000).await,
                     None => None,
                 };
             }
@@ -3377,10 +3374,10 @@ impl SessionOrchestrator {
             #[cfg(not(feature = "interactive"))]
             let thinking_task: Option<tokio::task::AbortHandle> = None;
             let overlay_for_task = self.overlay.read().ok().and_then(|g| g.clone());
-            let notify = Arc::new(Notify::new());
+            let cancel = Arc::new(CancellationToken::new());
             {
                 let mut s = self.assistant_session.lock().await;
-                s.current_turn = Some(notify.clone());
+                s.current_turn = Some(cancel.clone());
             }
             let active_window_context =
                 assistant_focus_info.as_ref().and_then(assistant_window_context_for_cache);
@@ -3419,9 +3416,8 @@ impl SessionOrchestrator {
             };
             let state_for_task = self.assistant_session.clone();
             state_for_task.lock().await.set_speak_on(Some(&cfg.tts));
-            let notify_for_task = notify.clone();
-            let turn_fut = Box::pin(run_realtime_turn(state_for_task, inputs, notify_for_task));
-            self.spawn_assistant_pump(turn_fut, notify, thinking_task, overlay_for_task);
+            let turn_fut = Box::pin(run_realtime_turn(state_for_task, inputs, cancel.clone()));
+            self.spawn_assistant_pump(turn_fut, cancel, thinking_task, overlay_for_task);
             return;
         }
         let stt = self.current_stt();
@@ -3471,10 +3467,10 @@ impl SessionOrchestrator {
         #[cfg(not(feature = "interactive"))]
         let thinking_task: Option<tokio::task::AbortHandle> = None;
         let overlay_for_task = self.overlay.read().ok().and_then(|g| g.clone());
-        let notify = Arc::new(Notify::new());
+        let cancel = Arc::new(CancellationToken::new());
         {
             let mut s = self.assistant_session.lock().await;
-            s.current_turn = Some(notify.clone());
+            s.current_turn = Some(cancel.clone());
         }
         // Build the screen-capture closure when prefer_vision is on
         // and the configured assistant backend is vision-capable.
@@ -3501,10 +3497,7 @@ impl SessionOrchestrator {
         // path already matched or when verification is off.
         if assistant_speaker.is_none() && !pcm.is_empty() {
             if let Some(v) = self.speaker_verify(&cfg) {
-                let sr = self.capture_cfg.target_sample_rate;
-                let secs = if sr > 0 { pcm.len() as f32 / sr as f32 } else { 0.0 };
-                let sufficient = secs >= cfg.speaker.min_speech_secs;
-                assistant_speaker = v.verify(&pcm, sr, sufficient).await;
+                assistant_speaker = v.verify(&pcm, self.capture_cfg.target_sample_rate).await;
             }
         }
         // Option 1 (speaker verification): when the voice matched an enrolled
@@ -3572,9 +3565,8 @@ impl SessionOrchestrator {
         };
         let state_for_task = self.assistant_session.clone();
         state_for_task.lock().await.set_speak_on(Some(&cfg.tts));
-        let notify_for_task = notify.clone();
-        let turn_fut = Box::pin(run_assistant_turn(state_for_task, inputs, notify_for_task));
-        self.spawn_assistant_pump(turn_fut, notify, thinking_task, overlay_for_task);
+        let turn_fut = Box::pin(run_assistant_turn(state_for_task, inputs, cancel.clone()));
+        self.spawn_assistant_pump(turn_fut, cancel, thinking_task, overlay_for_task);
     }
 
     /// Hide the standalone-waveform overlay. Best-effort — silently
@@ -3922,7 +3914,7 @@ impl SessionOrchestrator {
     fn spawn_assistant_pump(
         &self,
         turn_fut: std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send>>,
-        notify: Arc<Notify>,
+        cancel: Arc<CancellationToken>,
         thinking_task: Option<tokio::task::AbortHandle>,
         overlay_for_task: Option<fono_overlay::OverlayHandle>,
     ) {
@@ -3944,7 +3936,7 @@ impl SessionOrchestrator {
             let still_current = {
                 let mut s = state_for_clear.lock().await;
                 match s.current_turn.as_ref() {
-                    Some(active) if Arc::ptr_eq(active, &notify) => {
+                    Some(active) if Arc::ptr_eq(active, &cancel) => {
                         s.current_turn = None;
                         true
                     }
@@ -4913,11 +4905,7 @@ impl SessionOrchestrator {
         // embedding) for both the summary log line and the history row. The
         // live pipeline is fixed at 16 kHz.
         let live_speaker = match self.speaker_verify(&cfg) {
-            Some(v) => {
-                let secs = transcript.voiced_pcm.len() as f32 / 16_000.0;
-                let sufficient = secs >= cfg.speaker.min_speech_secs;
-                v.verify(&transcript.voiced_pcm, 16_000, sufficient).await
-            }
+            Some(v) => v.verify(&transcript.voiced_pcm, 16_000).await,
             None => None,
         };
         info!(
@@ -5068,12 +5056,10 @@ async fn run_pipeline(
     // matched speaker name comes back — and it is joined before we tag
     // history. `stt_ms` therefore measures the STT+embed envelope (embed is
     // the shorter leg), which is what the operator waits on.
-    let speech_secs = pcm_for_stt.len() as f32 / sample_rate.max(1) as f32;
-    let sufficient_audio = speech_secs >= config.speaker.min_speech_secs;
     let stt_future = stt.transcribe_with_opts(&pcm_for_stt, sample_rate, &stt_opts);
     let verify_future = async {
         match speaker_verify.as_ref() {
-            Some(v) => v.verify(&pcm_for_stt, sample_rate, sufficient_audio).await,
+            Some(v) => v.verify(&pcm_for_stt, sample_rate).await,
             None => None,
         }
     };

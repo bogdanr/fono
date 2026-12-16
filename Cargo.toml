@@ -45,6 +45,7 @@ categories = ["command-line-utilities", "multimedia::audio"]
 # Async runtime / utilities
 tokio = { version = "1.40", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = { version = "0.7", default-features = false }
 futures = "0.3"
 async-trait = "0.1"
 # Cross-platform local IPC: Unix-domain socket on Linux/macOS, named pipe

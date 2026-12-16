@@ -511,16 +511,33 @@ pub fn from_catalog(
     ))
 }
 
-/// Thin constructor for the OpenAI provider. Pulls every default out
-/// of the catalogue so changes there flow through automatically.
+/// OpenAI's `/audio/speech` endpoint, for a model the user pinned that
+/// is served there. OpenAI's default TTS model runs on the Realtime
+/// API instead (see [`crate::openai_realtime`]), so `model` is always
+/// explicit here. The voice falls back to the catalogue default.
 #[must_use]
 pub fn openai_client(
     api_key: impl Into<String>,
-    model_override: Option<String>,
+    model: impl Into<String>,
     voice_override: Option<String>,
 ) -> OpenAiCompatTtsClient {
-    from_catalog("openai", "openai", api_key, model_override, voice_override)
-        .expect("openai catalogue entry must exist with an OpenAI-compat TTS endpoint")
+    let voice = voice_override.unwrap_or_else(|| {
+        provider_catalog::find("openai")
+            .and_then(|p| p.tts.as_ref())
+            .map_or("alloy", |t| t.default_voice)
+            .to_string()
+    });
+    // `stream_format: "audio"` makes the server send audio as it is
+    // generated instead of buffering the whole reply first.
+    OpenAiCompatTtsClient::with_response_format(
+        "openai",
+        "https://api.openai.com/v1",
+        model,
+        voice,
+        "pcm",
+        Some("audio"),
+        AuthHeader::Bearer(api_key.into()),
+    )
 }
 
 /// Thin constructor for the Groq provider (Canopy Labs Orpheus on
@@ -606,7 +623,7 @@ mod tests {
 
     #[tokio::test]
     async fn empty_text_returns_empty_audio_without_request() {
-        let tts = openai_client("sk-test", None, None);
+        let tts = groq_client("gsk-test", None, None);
         let audio = tts.synthesize("", None, None).await.unwrap();
         assert!(audio.pcm.is_empty());
         assert_eq!(audio.sample_rate, NATIVE_RATE);
@@ -626,16 +643,16 @@ mod tests {
         assert_eq!(truncate("hello", 10), "hello");
     }
 
-    /// F1 acceptance: every OpenAI-compat constructor picks up the
-    /// catalogue's base URL, model and voice without runtime HTTP.
+    /// A pinned `/audio/speech` model on OpenAI: explicit model, the
+    /// catalogue's default voice, streamed PCM.
     #[test]
-    fn openai_client_uses_catalogue_defaults() {
-        let c = openai_client("sk-x", None, None);
+    fn openai_client_targets_the_speech_endpoint() {
+        let c = openai_client("sk-x", "some-speech-model", None);
         assert_eq!(c.base_url(), "https://api.openai.com/v1");
         assert_eq!(c.speech_url(), "https://api.openai.com/v1/audio/speech");
         assert_eq!(c.models_url(), "https://api.openai.com/v1/models");
-        assert_eq!(c.default_model(), "tts-1");
-        assert_eq!(c.default_voice(), "alloy");
+        assert_eq!(c.default_model(), "some-speech-model");
+        assert_eq!(c.default_voice(), "marin");
         assert_eq!(c.native_sample_rate(), NATIVE_RATE);
         assert_eq!(c.response_format(), "pcm");
         assert_eq!(c.stream_format(), Some("audio"));
@@ -732,8 +749,11 @@ mod tests {
     /// Overrides win over the catalogue.
     #[test]
     fn overrides_take_precedence() {
-        let c = openai_client("sk-x", Some("tts-1-hd".to_string()), Some("nova".to_string()));
+        let c = openai_client("sk-x", "tts-1-hd", Some("nova".to_string()));
         assert_eq!(c.default_model(), "tts-1-hd");
         assert_eq!(c.default_voice(), "nova");
+        let c = groq_client("gsk-x", Some("other-model".to_string()), Some("troy".to_string()));
+        assert_eq!(c.default_model(), "other-model");
+        assert_eq!(c.default_voice(), "troy");
     }
 }

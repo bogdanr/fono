@@ -6,13 +6,23 @@
 //!   header: `X-Api-Key: <key>`
 //!   header: `Cartesia-Version: <YYYY-MM-DD>` (required; the API
 //!           rejects requests without it with HTTP 400)
-//!   body: `{ "model_id": "sonic-3.5", "transcript": <text>,
+//!   body: `{ "model_id": "sonic-3.6", "transcript": <text>,
 //!           "voice": { "mode": "id", "id": <voice_id> },
 //!           "output_format": { "container": "raw",
 //!                              "encoding": "pcm_s16le",
 //!                              "sample_rate": 24000 },
 //!           "language": "en" }`
 //!   response: raw int16 LE mono PCM at 24 kHz.
+//!
+//! ## Regional reading conventions
+//!
+//! Sonic 3.6 accepts a regional code such as `en-GB` in `language`
+//! and then reads dates, times and numbers the local way ("05/04/2026"
+//! is the fifth of April in `en-GB` and May fourth in `en`). When the
+//! caller's hint or an entry in `general.languages` carries a region,
+//! that region goes on the wire. A region Cartesia does not know is
+//! rejected with HTTP 400; the request is then repeated with the bare
+//! language code.
 //!
 //! ## Per-language voice routing
 //!
@@ -60,7 +70,7 @@ const VOICES_ENDPOINT: &str = "https://api.cartesia.ai/voices";
 /// a known-good date rather than tracking `latest` so wire-shape
 /// changes never break Fono silently. Matches the date the wizard's
 /// key-validation probe sends.
-const API_VERSION: &str = "2026-03-01";
+const API_VERSION: &str = "2026-08-14";
 
 pub struct CartesiaTts {
     api_key: String,
@@ -74,6 +84,15 @@ pub struct CartesiaTts {
     /// and provides the default language when the caller doesn't pass
     /// a per-call `lang` hint.
     user_languages: Vec<String>,
+    /// Regional codes the user configured, keyed by bare language
+    /// (`"en" -> "en-GB"`, `"pt" -> "pt-BR"`). English is kept here even
+    /// though `user_languages` drops it. The first region listed for a
+    /// language wins.
+    user_locales: HashMap<String, String>,
+    /// Set the first time Cartesia rejects a regional code. From then
+    /// on only bare language codes are sent, so no later synthesis pays
+    /// for the failed round-trip again.
+    locale_rejected: AtomicBool,
     /// True when the user pinned `tts.voice` explicitly — the factory
     /// promotes that into `fallback_voice_id` and we then skip
     /// language-based lookup entirely (user override always wins).
@@ -83,7 +102,7 @@ pub struct CartesiaTts {
     /// session). Populated lazily by [`Self::resolve_for_lang`] or
     /// eagerly by [`Self::prewarm`].
     voice_cache: Mutex<HashMap<String, Option<String>>>,
-    /// Set the first time sonic-3.5 returns `language_not_supported`
+    /// Set the first time the model rejects the language as unsupported
     /// for our resolved language. Subsequent synth calls short-circuit
     /// to the English fallback so we never re-pay the failed
     /// round-trip latency for the rest of the process lifetime.
@@ -114,6 +133,8 @@ impl CartesiaTts {
             model: model_override.unwrap_or_else(|| entry.model.to_string()),
             fallback_voice_id: voice_override.unwrap_or_else(|| entry.default_voice.to_string()),
             user_languages: normalised,
+            user_locales: configured_locales(languages),
+            locale_rejected: AtomicBool::new(false),
             voice_pinned,
             voice_cache: Mutex::new(HashMap::new()),
             sonic_rejected_language: AtomicBool::new(false),
@@ -182,7 +203,7 @@ impl CartesiaTts {
     /// of* voice routing.
     async fn resolve_for_lang(&self, lang: Option<&str>) -> (String, String) {
         // Explicit `tts.voice` pin beats language routing entirely.
-        // Echo the caller's lang on the wire so sonic-3.5 pronounces
+        // Echo the caller's lang on the wire so the model pronounces
         // correctly with whatever voice the user pinned.
         if self.voice_pinned {
             let wire = effective_lang(lang, &self.user_languages);
@@ -270,9 +291,49 @@ impl CartesiaTts {
         Ok(pick_native_voice(lang, &parsed.data))
     }
 
+    /// The `language` value to send for bare code `language`: the
+    /// regional form from the caller's hint if it names a region of
+    /// that language, else the one the user configured, else the bare
+    /// code. Bare only, once Cartesia has rejected a regional code.
+    fn wire_language(&self, language: &str, hint: Option<&str>) -> String {
+        if self.locale_rejected.load(Ordering::Relaxed) {
+            return language.to_string();
+        }
+        hint.and_then(canonical_locale)
+            .filter(|(bare, _)| bare == language)
+            .map(|(_, full)| full)
+            .or_else(|| self.user_locales.get(language).cloned())
+            .unwrap_or_else(|| language.to_string())
+    }
+
+    /// Synthesise with the regional form of `language` when one is
+    /// known, repeating the request with the bare code if Cartesia
+    /// does not accept that region.
+    async fn post_localised(
+        &self,
+        text: &str,
+        voice_id: &str,
+        language: &str,
+        hint: Option<&str>,
+    ) -> Result<TtsAudio> {
+        let wire = self.wire_language(language, hint);
+        match self.post_synthesize(text, voice_id, &wire).await {
+            Err(e) if wire != language && is_language_not_supported(&e) => {
+                tracing::warn!(
+                    target: "fono::tts::cartesia",
+                    locale = %wire,
+                    "Cartesia rejected the regional code; using bare language codes this session"
+                );
+                self.locale_rejected.store(true, Ordering::Relaxed);
+                self.post_synthesize(text, voice_id, language).await
+            }
+            other => other,
+        }
+    }
+
     /// POST one synth request and decode the PCM body. Factored out
-    /// so the retry path for `language_not_supported` can reuse the
-    /// exact same wire shape.
+    /// so the retry paths for a rejected language can reuse the exact
+    /// same wire shape.
     async fn post_synthesize(
         &self,
         text: &str,
@@ -316,6 +377,27 @@ fn normalise_languages(input: &[String]) -> Vec<String> {
         if !out.contains(&bare) {
             out.push(bare);
         }
+    }
+    out
+}
+
+/// Split a language tag into `(bare, regional)` with Cartesia's casing:
+/// `"EN_gb"` → `("en", "en-GB")`. `None` when the tag has no region.
+fn canonical_locale(tag: &str) -> Option<(String, String)> {
+    let mut parts = tag.trim().split(['-', '_']);
+    let bare = parts.next().filter(|p| !p.is_empty())?.to_lowercase();
+    // Two letters only: a script subtag (`zh-Hans`) is not a region.
+    let region = parts.next().filter(|p| p.len() == 2)?.to_uppercase();
+    let full = format!("{bare}-{region}");
+    Some((bare, full))
+}
+
+/// Regional codes in a raw `general.languages` slice, keyed by bare
+/// language. The first region listed for a language wins.
+fn configured_locales(input: &[String]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for (bare, full) in input.iter().filter_map(|tag| canonical_locale(tag)) {
+        out.entry(bare).or_insert(full);
     }
     out
 }
@@ -496,10 +578,10 @@ impl TextToSpeech for CartesiaTts {
         } else {
             self.resolve_for_lang(lang).await
         };
-        match self.post_synthesize(text, &voice_id, &language).await {
+        match self.post_localised(text, &voice_id, &language, lang).await {
             Ok(audio) => Ok(audio),
             Err(e) => {
-                // Sonic-3.5 supports a broad but finite set of
+                // Sonic supports a broad but finite set of
                 // languages; if Cartesia's voice catalogue drifts
                 // ahead and returns a voice in a language the model
                 // itself doesn't accept, retry once with the English
@@ -514,7 +596,7 @@ impl TextToSpeech for CartesiaTts {
                         "Cartesia model rejected language; falling back to English for this session"
                     );
                     self.sonic_rejected_language.store(true, Ordering::Relaxed);
-                    self.post_synthesize(text, &self.fallback_voice_id, "en").await
+                    self.post_localised(text, &self.fallback_voice_id, "en", None).await
                 } else {
                     Err(e)
                 }
@@ -543,15 +625,18 @@ impl TextToSpeech for CartesiaTts {
     }
 }
 
-/// Cartesia returns 400 with body `{"error_code":"language_not_supported",
-/// "message":"The language is not supported by this model.", …}` when
-/// the model is paired with a language outside its supported set. We
-/// pattern-match on the `error_code` field rather than the
-/// human-facing message so a wording change doesn't silently turn the
-/// retry path off.
+/// Whether Cartesia refused the request because of its language. Two
+/// shapes exist, both HTTP 400. Cartesia now answers
+/// `{"error_code":null,"message":"Your request was invalid:
+/// unsupported language 'xx'. …"}` (observed 2026-12-16 on API versions
+/// 2026-03-01 and 2026-08-14; `unsupported locale` when the code was
+/// sent in the `locale` field). It used to answer
+/// `{"error_code":"language_not_supported", …}`.
 fn is_language_not_supported(err: &anyhow::Error) -> bool {
     let s = format!("{err:#}");
     s.contains("language_not_supported")
+        || s.contains("unsupported language")
+        || s.contains("unsupported locale")
 }
 
 fn pcm_i16_le_to_f32(bytes: &[u8]) -> Vec<f32> {
@@ -580,7 +665,7 @@ mod tests {
     #[test]
     fn cartesia_client_uses_catalogue_defaults() {
         let c = CartesiaTts::new("ck-test", None, None, &[]);
-        assert_eq!(c.model(), "sonic-3.5");
+        assert_eq!(c.model(), "sonic-3.6");
         assert_eq!(c.fallback_voice_id(), "a0e99841-438c-4a64-b679-ae501e7d6091");
         assert!(c.user_languages().is_empty());
         assert_eq!(c.endpoint(), "https://api.cartesia.ai/tts/bytes");
@@ -594,7 +679,7 @@ mod tests {
         let c = CartesiaTts::new("ck-test", None, None, &[]);
         let body =
             c.build_request_body("hello world", "a0e99841-438c-4a64-b679-ae501e7d6091", "en");
-        assert_eq!(body["model_id"], "sonic-3.5");
+        assert_eq!(body["model_id"], "sonic-3.6");
         assert_eq!(body["transcript"], "hello world");
         assert_eq!(body["voice"]["mode"], "id");
         assert_eq!(body["voice"]["id"], "a0e99841-438c-4a64-b679-ae501e7d6091");
@@ -627,7 +712,7 @@ mod tests {
 
     /// Explicit `tts.voice` config pin beats per-language routing —
     /// the pinned voice is used and no network lookup fires. Wire
-    /// `language` echoes the caller's hint so sonic-3.5 pronounces
+    /// `language` echoes the caller's hint so the model pronounces
     /// correctly with that voice.
     #[tokio::test]
     async fn pinned_voice_skips_language_lookup() {
@@ -708,6 +793,58 @@ mod tests {
              \"message\":\"The language is not supported by this model.\"}}"
         );
         assert!(is_language_not_supported(&err));
+    }
+
+    /// The shape Cartesia returns today: no `error_code`.
+    #[test]
+    fn detects_unsupported_language_message() {
+        let err = anyhow!(
+            "cartesia TTS returned 400 Bad Request: {{\"error_code\":null,\"message\":\
+             \"Your request was invalid: unsupported language 'ro-MD'. See …\"}}"
+        );
+        assert!(is_language_not_supported(&err));
+    }
+
+    // ---- regional codes --------------------------------------------
+
+    #[test]
+    fn canonical_locale_normalises_case_and_separator() {
+        assert_eq!(canonical_locale("en-GB"), Some(("en".into(), "en-GB".into())));
+        assert_eq!(canonical_locale(" EN_gb "), Some(("en".into(), "en-GB".into())));
+        assert_eq!(canonical_locale("ro"), None);
+        assert_eq!(canonical_locale("ro-"), None);
+        assert_eq!(canonical_locale("zh-Hans"), None);
+        assert_eq!(canonical_locale(""), None);
+    }
+
+    /// A region in `general.languages` reaches the wire, English
+    /// included, and the first region listed for a language wins.
+    #[test]
+    fn configured_region_goes_on_the_wire() {
+        let langs = ["en-GB", "ro", "pt-BR", "en-US"].map(String::from);
+        let c = CartesiaTts::new("ck-test", None, None, &langs);
+        assert_eq!(c.wire_language("en", None), "en-GB");
+        assert_eq!(c.wire_language("pt", Some("pt")), "pt-BR");
+        assert_eq!(c.wire_language("ro", Some("ro")), "ro");
+        assert_eq!(c.wire_language("de", None), "de");
+    }
+
+    /// A region on the caller's hint beats the configured one, but
+    /// only for the language actually being synthesised.
+    #[test]
+    fn hint_region_beats_configured_region() {
+        let c = CartesiaTts::new("ck-test", None, None, &["en-GB".to_string()]);
+        assert_eq!(c.wire_language("en", Some("en-au")), "en-AU");
+        // English fallback after a rejected Romanian request: the
+        // Romanian hint must not leak onto the English retry.
+        assert_eq!(c.wire_language("en", Some("ro-RO")), "en-GB");
+    }
+
+    #[test]
+    fn rejected_region_falls_back_to_bare_codes() {
+        let c = CartesiaTts::new("ck-test", None, None, &["en-GB".to_string()]);
+        c.locale_rejected.store(true, Ordering::Relaxed);
+        assert_eq!(c.wire_language("en", Some("en-AU")), "en");
     }
 
     #[test]

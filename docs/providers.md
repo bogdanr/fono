@@ -20,16 +20,16 @@ rationale.
 
 | Provider       | STT | polish | Assistant chat | Vision                       | Web search                      | TTS                       |
 |----------------|-----|-------------|----------------|------------------------------|----------------------------------|---------------------------|
-| **OpenAI**     | ✓   | ✓           | ✓              | ✓ (`gpt-5.6-luna`)          | ✓ `web_search_preview`           | ✓ `tts-1`                 |
+| **OpenAI**     | ✓   | ✓           | ✓              | ✓ (`gpt-5.6-luna`)          | ✓ `web_search_preview`           | ✓ Realtime mini           |
 | **Groq**       | ✓   | ✓           | ✓              | —                            | —                                | ✓ Orpheus                 |
 | **Anthropic**  | —   | ✓           | ✓              | ✓ (Claude Haiku 5.5)         | ✓ `web_search_20250305`          | —                         |
 | **Cerebras**   | —   | ✓           | ✓              | —                            | —                                | —                         |
 | **Gemini**     | ✓   | ✓           | ✓              | ✓ (`gemini-flash-lite-latest`) | native `google_search` *(not wired)* | ✓ native (24 kHz, 30 voices) |
 | **OpenRouter** | ✓   | ✓           | ✓              | *(route-dependent)*          | *(route-dependent)*              | ✓ Grok Voice              |
-| **Cartesia**   | ✓   | —           | —              | —                            | —                                | ✓ Sonic-3.5               |
-| **Deepgram**   | ✓   | —           | —              | —                            | —                                | ✓ Aura-2                  |
+| **Cartesia**   | ✓   | —           | —              | —                            | —                                | ✓ Sonic-3.6               |
+| **Deepgram**   | ✓   | —           | —              | —                            | —                                | ✓ Flux                    |
 | **Speechmatics** | ✓ | —           | —              | —                            | —                                | ✓ preview (English)       |
-| **ElevenLabs** | ✓   | —           | —              | —                            | —                                | ✓ Eleven v3               |
+| **ElevenLabs** | ✓   | —           | —              | —                            | —                                | ✓ Eleven v4               |
 
 Picking any cloud provider as the *primary* now walks its whole row:
 every capability the provider covers with a wired backend is taken
@@ -568,7 +568,8 @@ English-only local fallback.
 
 **Streaming TTS.** Gemini TTS streams via `streamGenerateContent?alt=sse`:
 Fono plays each PCM frame gaplessly as it arrives instead of waiting for the
-whole clip, cutting assistant time-to-first-audio. Streaming is automatic for
+whole clip, cutting assistant time-to-first-audio. OpenAI, ElevenLabs and
+Deepgram stream too (see their sections under *Text-to-speech*). Streaming is automatic for
 streaming-capable cloud backends (the assistant pump, `fono speak`, and the MCP
 `fono.speak` tool all use it); local engines and batch-only cloud backends keep
 the synthesize-then-enqueue path unchanged. A small fixed jitter buffer
@@ -688,19 +689,65 @@ Supertonic only.
 | Backend       | Type       | Default model       | Endpoint                                               | Auth header                  |
 |---------------|------------|---------------------|--------------------------------------------------------|------------------------------|
 | Wyoming       | local LAN  | server-side voice   | `tcp://<host>:10200`                                   | —                            |
-| OpenAI        | cloud HTTP | `tts-1`             | `https://api.openai.com/v1/audio/speech`               | `Authorization: Bearer <k>`  |
+| OpenAI        | cloud WebSocket | `gpt-realtime-2.1-mini` | `wss://api.openai.com/v1/realtime`                 | `Authorization: Bearer <k>`  |
 | Groq          | cloud HTTP | `canopylabs/orpheus-v1-english` | `https://api.groq.com/openai/v1/audio/speech`          | `Authorization: Bearer <k>`  |
 | OpenRouter    | cloud HTTP | `x-ai/grok-voice-tts-1.0` | `https://openrouter.ai/api/v1/audio/speech`            | `Authorization: Bearer <k>`  |
-| Cartesia      | cloud HTTP | `sonic-3.5`         | `https://api.cartesia.ai/tts/bytes`                    | `X-API-Key: <k>`             |
-| Deepgram      | cloud HTTP | `aura-2-thalia-en`  | `https://api.deepgram.com/v1/speak`                    | `Authorization: Token <k>`   |
+| Cartesia      | cloud HTTP | `sonic-3.6`         | `https://api.cartesia.ai/tts/bytes`                    | `X-API-Key: <k>`             |
+| Deepgram      | cloud HTTP | `flux-sienna-en`    | `https://api.deepgram.com/v2/speak`                    | `Authorization: Token <k>`   |
 | Speechmatics  | cloud HTTP | preview (voice in URL) | `https://preview.tts.speechmatics.com/generate/<voice>` | `Authorization: Bearer <k>`  |
-| ElevenLabs    | cloud HTTP | `eleven_v3` (voice in URL) | `https://api.elevenlabs.io/v1/text-to-speech/<voice>` | `xi-api-key: <k>`            |
+| ElevenLabs    | cloud HTTP | `eleven_v4_turbo` (voice in URL) | `https://api.elevenlabs.io/v1/text-to-speech/<voice>/stream` | `xi-api-key: <k>`     |
 | Gemini        | cloud HTTP | `gemini-3.8-flash-tts` (voice in body) | `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` | `x-goog-api-key: <k>` |
 
 `CARTESIA_API_KEY` and `DEEPGRAM_API_KEY` may already be in
 `secrets.toml` from STT usage — the assistant reuses them, so flipping
 the assistant onto Cartesia or Deepgram TTS doesn't require a fresh
 key prompt for existing users.
+
+**Default models are not written to the config.** An empty `model`
+under `[stt.cloud]`, `[polish.cloud]`, `[assistant.cloud]` or
+`[tts.cloud]` means "the provider's current default", and that is what
+the setup wizard writes. When a provider's default changes in a new
+Fono release, every such config follows it. Set `model` only to pin a
+specific one.
+
+Older releases wrote the default's name instead. A config that holds a
+provider's current default or one of its earlier ones (`whisper-1`,
+`tts-1`, `sonic-3.5`, `aura-2-thalia-en`, `eleven_v3`, …) is read as
+empty. Any other model is kept as written.
+
+### OpenAI TTS (Realtime)
+
+OpenAI shuts down every model on its `/v1/audio/speech` endpoint
+(`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`) on **January 6, 2027**. The
+replacement it names, `gpt-realtime-2.1-mini`, is served only by the
+Realtime API, so Fono's OpenAI TTS now opens a WebSocket to
+`wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini` and
+sends each sentence as one `response.create` event. Audio comes back
+as base64 24 kHz PCM in `response.output_audio.delta` events and is
+played as it arrives.
+
+A Realtime model converses rather than reads, so Fono instructs it to
+speak the text word for word and sends each sentence with
+`"conversation": "none"`, which keeps every request stateless. On
+2026-12-16, 7 of 7 probe texts came back verbatim in English and
+Romanian, including a question and a line telling the model to ignore
+its instructions. Fono compares the model's own transcript with the
+text it sent and logs a warning if they ever differ.
+
+Voices: `marin` (default), `coral`, `shimmer`, `sage`, `alloy`,
+`cedar`, `ash`, `echo`, `ballad`, `verse`. The Speech API voices
+`nova`, `fable` and `onyx` do not exist on the Realtime API; a config
+that names one gets `coral`, `ballad` or `cedar` instead. A config
+that pins one of the three retired models uses the default model.
+
+The socket is kept open between sentences, because opening one takes
+0.8 to 1.7 s. After a long pause OpenAI closes it and the next
+sentence opens a new one. First audio arrives about 0.6 s after a
+sentence is sent on an open socket.
+
+Cost: the Realtime model bills by token ($20 per 1M audio output
+tokens on 2026-12-16). For speech that is roughly twice the `tts-1`
+price.
 
 ### Groq TTS
 
@@ -744,10 +791,13 @@ provider = "openrouter"
 model = "openai/gpt-4o-mini-tts-2025-12-15"
 ```
 
+OpenAI retires `gpt-4o-mini-tts` and `tts-1` on January 6, 2027, so
+expect the `openai/…` speech models to leave OpenRouter then; pick
+another model before that date.
+
 Not every model behind the proxy streams well: with
 `openai/gpt-4o-mini-tts` OpenRouter was observed to hold back most of
 the audio until synthesis finished, which made long replies time out.
-If that happens, use OpenAI directly.
 
 ### OpenRouter app attribution
 
@@ -770,19 +820,25 @@ each model it routes through, and gets a public usage dashboard at
 https://openrouter.ai/apps?url=https://fono.page. The shared source
 of truth is `fono_core::openrouter_attribution`.
 
-### Cartesia TTS (Sonic-3.5)
+### Cartesia TTS (Sonic-3.6)
 
 Cartesia uses a native (non-OpenAI-compatible) `POST /tts/bytes`
 endpoint at `https://api.cartesia.ai/tts/bytes`. Fono pins model
-`sonic-3.5` and voice id `a0e99841-438c-4a64-b679-ae501e7d6091`
+`sonic-3.6` and voice id `a0e99841-438c-4a64-b679-ae501e7d6091`
 (Cartesia's neutral English preset) as the fallback voice. The
 request asks for raw `pcm_s16le` @ 24 kHz to match the assistant's
 audio pipeline; the response body is contiguous PCM with no header.
 Auth headers are `X-API-Key: <CARTESIA_API_KEY>` and
-`Cartesia-Version: 2026-03-01` (the version pin is required — the
-API 400s without it). Sonic-3.5 is the latest premium voice in the
-catalogue with broad multilingual support — recommended for users
-who want natural-sounding replies in any language.
+`Cartesia-Version: 2026-08-14` (the version pin is required — the
+API 400s without it). Sonic-3.6 speaks 44 languages and is backwards
+compatible with Sonic-3.5: same voices, same request.
+
+**Regional reading conventions.** Sonic-3.6 reads dates, times and
+numbers the way the region does when `language` carries one:
+"05/04/2026" is "the fifth of April" for `en-GB` and "May fourth" for
+`en`. Put the regional code in `general.languages` (`"en-GB"`,
+`"pt-BR"`, `"de-AT"`) and Fono sends it. A region Cartesia does not
+know is retried with the bare language code.
 
 **Per-language voice selection.** Each non-English code in
 `general.languages` (and each language STT detects at runtime) gets
@@ -800,14 +856,40 @@ fallback. Any failure (offline, auth, no voices for that language,
 or a language code the model itself rejects) silently falls back to
 the English voice — TTS never errors out *because of* voice routing.
 
-### Deepgram TTS (Aura-2)
+### Deepgram TTS (Flux)
 
-Deepgram's `POST /v1/speak` endpoint at
-`https://api.deepgram.com/v1/speak` takes a JSON body of the shape
-`{"text": "..."}`. The voice is encoded in the model id; the default
-is `aura-2-thalia-en` (English, female, calm). Response is linear16
-PCM at 24 kHz. Auth header is `Authorization: Token <DEEPGRAM_API_KEY>`
-(the literal word `Token`, not `Bearer` — a frequent confusion).
+Deepgram's current model is Flux TTS, on `POST
+https://api.deepgram.com/v2/speak` with a JSON body of the shape
+`{"text": "..."}`. The voice is encoded in the model id,
+`flux-<voice>-<language>`; the default is `flux-sienna-en` (American
+English, female). Fono asks for `encoding=linear16&sample_rate=24000
+&container=none` and plays the PCM as it arrives. Auth header is
+`Authorization: Token <DEEPGRAM_API_KEY>` (the literal word `Token`,
+not `Bearer` — a frequent confusion). A request is limited to 2,000
+characters.
+
+The palette holds six featured voices: `flux-sienna-en`,
+`flux-jess-en`, `flux-heather-en` (female) and `flux-jordan-en`,
+`flux-cole-en`, `flux-warren-en` (male). Any other Flux voice from
+[Deepgram's list](https://developers.deepgram.com/docs/flux-tts/voices)
+works as `[tts].voice` or `[tts.cloud].model`.
+
+**Per-language voices.** A Flux voice speaks one language well; an
+English voice reading Romanian is unintelligible. Flux has voices for
+42 languages, so when Fono knows the language of the text (the
+assistant passes the language it transcribed) and the selected voice
+is for another one, it uses a Flux voice of the same gender for that
+language: Romanian text with `flux-sienna-en` selected is spoken by
+`flux-ioana-ro`. `fono speak` and the `fono.speak` tool do not know
+the language unless told: pass `--lang ro` or `"language": "ro"`.
+Languages Deepgram marks Early Access, Romanian
+among them, have no text normalisation yet: numbers and dates are
+read as written.
+
+**Aura voices still work.** Aura-2 ids such as `aura-2-apollo-en` are
+served on `/v1/speak`, and Fono sends them there. A config that holds
+the old default, `aura-2-thalia-en`, moves to `flux-sienna-en`; set
+`[tts].voice = "aura-2-thalia-en"` to keep Thalia.
 
 ### Speechmatics TTS (preview)
 
@@ -825,24 +907,39 @@ Limitation: the preview service is **English-only** with four voices
 limitation, not a bug — broaden voice/language coverage when
 Speechmatics promotes the endpoint out of preview.
 
-### ElevenLabs TTS (Eleven v3)
+### ElevenLabs TTS (Eleven v4)
 
 ElevenLabs synthesises via
-`POST https://api.elevenlabs.io/v1/text-to-speech/<voice_id>?output_format=pcm_24000`
-with a JSON body of `{"text": "...", "model_id": "eleven_v3"}` and the
+`POST https://api.elevenlabs.io/v1/text-to-speech/<voice_id>/stream?output_format=pcm_24000`
+with a JSON body of `{"text": "...", "model_id": "eleven_v4_turbo"}` and the
 `xi-api-key: <ELEVENLABS_API_KEY>` header. The **voice is the path
 segment** (not a body/query field); the catalogue default is
 `EXAVITQu4vr4xnSDxMaL` ("Sarah" — a current default premade voice
 present in every account, multilingual, and usable on the free tier).
 Set `[tts].voice` to a different voice id to pin another speaker. The
-response is raw signed 16-bit little-endian PCM at 24 kHz.
+response is raw signed 16-bit little-endian PCM at 24 kHz, played as
+it arrives.
 
-Eleven v3 is the expressive flagship model: it understands inline
-**audio tags** like `[whispers]`, `[laughs]`, or `[excited]` and IPA
-pronunciation hints for emotional/phonetic control (see the
-[v3 prompting best-practices](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/best-practices#prompting-eleven-v3)).
-Fono posts plain dictation text and adds none of these itself, but
-tags typed into an assistant reply pass through verbatim.
+The default is Eleven v4 Turbo, the low-latency variant of the
+expressive Eleven v4 model. Both understand inline
+**audio tags** like `[whispering]`, `[laughing]`, or `[excited]` (see the
+[v4 prompting best-practices](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/best-practices#prompting-eleven-v4)).
+Fono posts plain text and adds none of these itself, but tags in an
+assistant reply pass through verbatim. v4 has no Style or Speed
+setting and does not accept SSML.
+
+**Turbo or full v4.** Measured 2026-12-16 on one sentence, Turbo gave
+first audio after about 0.26 s, against 0.8 to 1.1 s for `eleven_v4`.
+It costs $0.04 per 1,000 characters against $0.08, and the free tier
+includes 20,000 characters a month on it against 10,000. ElevenLabs
+describes its quality as slightly below `eleven_v4`. For the highest
+quality:
+
+```toml
+[tts.cloud]
+provider = "elevenlabs"
+model = "eleven_v4"
+```
 
 Plan note: the **free tier can use this API** (you get a monthly
 character quota), but only with voices your account actually owns —
@@ -852,7 +949,7 @@ require a paid plan and are rejected for free users with
 `402 paid_plan_required` ("Free users cannot use library voices via
 the API"). The catalogue default ("Sarah") is a premade voice, so it
 works out of the box; if you pin `[tts].voice` to a library voice on a
-free key you'll get that 402. Eleven v3 renders 70+ languages, so it
+free key you'll get that 402. Eleven v4 renders 90+ languages, so it
 is **not** flagged English-only.
 
 ### Gemini TTS (native, single key)
@@ -887,8 +984,7 @@ arrives (see *Streaming TTS* above).
 ### English-only voices and the automatic local fallback
 
 Some cloud voices only render intelligible English: Groq's Orpheus
-`…-english`, the Speechmatics preview above, and Deepgram's
-`aura-2-…-en` voices. Sending them non-English text yields an English
+`…-english` and the Speechmatics preview above. Sending them non-English text yields an English
 phonemization of the foreign words — gibberish, not speech in that
 language. The capability catalogue flags these backends with a single
 `english_only` boolean (it defaults to `false`, so any unflagged or

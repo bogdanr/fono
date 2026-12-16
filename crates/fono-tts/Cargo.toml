@@ -16,20 +16,23 @@ workspace = true
 # Wyoming TTS client ships in default builds — no native deps, lets users
 # point at a wyoming-piper or sibling fono-server without recompiling.
 default = ["wyoming"]
-# Cloud — each behind a feature flag. The four cloud features below
-# share the OpenAI-compatible client in `openai_compat.rs` (OpenAI,
-# Groq, OpenRouter) or a thin bespoke client (Cartesia, Deepgram);
-# all of them just need `reqwest` and the catalogue. Each provider is
+# Cloud — each behind a feature flag. The cloud features below
+# share the OpenAI-compatible client in `openai_compat.rs` (Groq,
+# OpenRouter) or a thin bespoke client (Cartesia, Deepgram);
+# most of them just need `reqwest` and the catalogue. Each provider is
 # feature-gated to keep the linker output minimal.
-openai = ["dep:reqwest", "dep:fono-http"]
+# OpenAI TTS speaks the Realtime API over a WebSocket (base64 PCM in
+# JSON events). `tokio-tungstenite` and `base64` are already in the
+# binary graph via fono-stt, so this adds nothing to the shipped
+# artefact.
+openai = ["dep:reqwest", "dep:fono-http", "dep:tokio-tungstenite", "dep:base64"]
 groq = ["dep:reqwest", "dep:fono-http"]
 openrouter = ["dep:reqwest", "dep:fono-http"]
 cartesia = ["dep:reqwest", "dep:fono-http"]
 deepgram = ["dep:reqwest", "dep:fono-http"]
-# ElevenLabs TTS — bespoke `POST /v1/text-to-speech/<voice>` REST
-# client, default model Eleven v3. Raw `pcm_24000` output requires a
-# paid ElevenLabs plan. Just needs reqwest + the catalogue, like
-# Deepgram.
+# ElevenLabs TTS — bespoke `POST /v1/text-to-speech/<voice>/stream`
+# REST client, default model Eleven v4 Turbo. Just needs reqwest + the
+# catalogue, like Deepgram.
 elevenlabs = ["dep:reqwest", "dep:fono-http"]
 # Speechmatics TTS (preview) — bespoke `POST /generate/<voice>` REST
 # client; English-only during the preview. Just needs reqwest + the
@@ -74,6 +77,7 @@ serde_json = { workspace = true }
 reqwest = { workspace = true, optional = true }
 fono-http = { path = "../fono-http", optional = true }
 base64 = { version = "0.22", optional = true }
+tokio-tungstenite = { workspace = true, optional = true }
 fono-net-codec = { path = "../fono-net-codec", optional = true }
 ort = { workspace = true, optional = true }
 espeak-ng = { workspace = true, optional = true }
