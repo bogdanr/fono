@@ -160,9 +160,10 @@ both paths, each checked against the API:
   more (`gpt-5`, `o1`, `o3`, `o4` matches and their tests are gone). A config
   that pins an OpenAI model which does not reason (`gpt-4o-mini`) will now be
   sent `reasoning_effort` and is expected to get a 400; not tested.
-- `OLD_DEFAULT_*_MODELS` gained `gpt-5.6-luna` so a config that stored it
-  follows the new default. Those lists still name old ids: they are what
-  moves a stored old default onto the current one.
+- `OLD_DEFAULT_POLISH_MODELS` and `OLD_DEFAULT_ASSISTANT_MODELS` are removed
+  (no users yet). A stored cleanup or assistant model equal to the current
+  default is still cleared; any other is kept, old defaults included. The
+  STT and TTS lists stay.
 
 **OpenRouter assistant default moved to `qwen/qwen4-35b-a3b`**, text and
 vision, from `anthropic/claude-haiku-5.5` with no vision model. OpenRouter
@@ -171,10 +172,8 @@ out; `deepseek/deepseek-v4.1-flash-1214` (what `~deepseek/deepseek-flash-latest`
 costs too) $0.15 in, $0.60 out; `anthropic/claude-haiku-5.5` $0.10 in, $0.50
 out. A plain question took 1.1 s with 134 reasoning tokens; a question about
 the screen called `fono_screen` in 2.1 s. Answer quality against Haiku not
-compared. The wizard's table now shows Vision for OpenRouter. Haiku 5.5 is
-not in `OLD_DEFAULT_ASSISTANT_MODELS`: the list is applied on every load, so
-listing it would make Haiku impossible to choose. A 0.23.0 config where the
-wizard stored it stays on Haiku.
+compared. The wizard's table now shows Vision for OpenRouter. A config
+where the wizard stored Haiku 5.5 stays on Haiku.
 - Checked by raw request, not through a running daemon: cleanup's request
   shape on OpenAI and OpenRouter, and the assistant's (stream, tool,
   `"none"`). `gpt-6-luna` spent 33 and 46 reasoning tokens on a one-line

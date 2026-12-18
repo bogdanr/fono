@@ -35,7 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **OpenAI cleanup and the OpenAI assistant use `gpt-6-luna`**, up from
   `gpt-5.6-luna`. Through OpenRouter, cleanup uses `openai/gpt-6-luna`. A
-  config that names the old model follows the new one.
+  config that names a model for cleanup or the assistant keeps it: clear
+  `model` under `[polish.cloud]` or `[assistant.cloud]` to follow the
+  default.
 - **The OpenRouter assistant uses `qwen/qwen4-35b-a3b`** instead of Claude
   Haiku 5.5, and can now look at the screen. It costs about a quarter as much
   per token. A config that names a model keeps it; to keep Haiku, set

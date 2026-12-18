@@ -876,31 +876,13 @@ pub enum TtsBackend {
 /// the user picked on purpose is kept, unless it happens to be one of
 /// these.
 ///
+/// Cleanup and the assistant keep no such list: a stored model that is
+/// not the current default is taken as the user's choice.
+///
 /// Nothing needs adding here when a default changes: new configs hold
 /// no model name.
 const OLD_DEFAULT_STT_MODELS: &[(&str, &str)] =
     &[("openai", "whisper-1"), ("deepgram", "nova-2"), ("cartesia", "sonic-transcribe")];
-const OLD_DEFAULT_POLISH_MODELS: &[(&str, &str)] = &[
-    ("openai", "gpt-5.4-nano"),
-    ("openai", "gpt-5.6-luna"),
-    ("openrouter", "openai/gpt-5.6-luna"),
-    ("groq", "openai/gpt-oss-20b"),
-    ("groq", "openai/gpt-oss-120b"),
-    ("anthropic", "claude-haiku-4-5-20251001"),
-    ("cerebras", "llama3.1-8b"),
-    ("gemini", "gemini-1.5-flash"),
-    ("openrouter", "openai/gpt-5.4-nano"),
-];
-const OLD_DEFAULT_ASSISTANT_MODELS: &[(&str, &str)] = &[
-    ("openai", "gpt-5.4-mini"),
-    ("openai", "gpt-5.6-luna"),
-    ("groq", "openai/gpt-oss-120b"),
-    ("anthropic", "claude-haiku-4-5-20251001"),
-    ("cerebras", "qwen-3-235b-a22b-instruct-2507"),
-    ("cerebras", "zai-glm-4.7"),
-    ("gemini", "gemini-1.5-flash"),
-    ("openrouter", "anthropic/claude-haiku-4.5"),
-];
 const OLD_DEFAULT_TTS_MODELS: &[(&str, &str)] = &[
     // Shut down by OpenAI on 2027-01-06.
     ("openai", "tts-1"),
@@ -2689,15 +2671,10 @@ impl Config {
         }
         let id = crate::providers::llm_backend_str(&self.polish.backend);
         let current = find(id).and_then(|p| p.polish).map(|d| d.model);
-        follow_default_model(&mut self.polish.cloud.model, id, current, OLD_DEFAULT_POLISH_MODELS);
+        follow_default_model(&mut self.polish.cloud.model, id, current, &[]);
         let id = crate::providers::llm_backend_str(&self.assistant.backend);
         let current = find(id).and_then(|p| p.assistant).map(|d| d.text_model);
-        follow_default_model(
-            &mut self.assistant.cloud.model,
-            id,
-            current,
-            OLD_DEFAULT_ASSISTANT_MODELS,
-        );
+        follow_default_model(&mut self.assistant.cloud.model, id, current, &[]);
         let id = crate::providers::tts_backend_str(&self.tts.backend);
         if let Some(cloud) = self.tts.cloud.as_mut() {
             let current = find(id).and_then(|p| p.tts.as_ref()).map(|d| d.model);
@@ -3184,8 +3161,8 @@ mod tests {
             api_key_ref: "OPENAI_API_KEY".into(),
             model: "whisper-1".into(),
         });
-        cfg.polish.backend = LlmBackend::Groq;
-        cfg.polish.cloud.model = "openai/gpt-oss-120b".into();
+        cfg.polish.backend = LlmBackend::OpenAI;
+        cfg.polish.cloud.model = "gpt-6-luna".into(); // current default
         cfg.assistant.backend = LlmBackend::Anthropic;
         cfg.assistant.cloud.model = "claude-haiku-5-5".into(); // current default
         cfg.tts.backend = TtsBackend::Cartesia;
