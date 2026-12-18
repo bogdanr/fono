@@ -3308,6 +3308,8 @@ fn test_inject_cmd(text: &str, no_inject: bool, no_clipboard: bool) {
                 println!("      ✗ inject + clipboard both failed: {e:#}");
             }
         }
+        // This process exits soon; put any borrowed keycodes back first.
+        fono_inject::settle_keymap();
     }
 
     if no_clipboard {

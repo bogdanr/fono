@@ -40,4 +40,9 @@ pub use terminal::{proc_enrichment_available, terminal_context};
 #[cfg(target_os = "linux")]
 pub use wayland_probe::compositor_supports_virtual_keyboard;
 #[cfg(feature = "x11-paste")]
-pub use xtest_type::type_via_xtest;
+pub use xtest_type::{settle_keymap, type_via_xtest};
+
+/// Nothing borrows keycodes without the XTEST typer; see
+/// `xtest_type::settle_keymap`.
+#[cfg(not(feature = "x11-paste"))]
+pub fn settle_keymap() {}

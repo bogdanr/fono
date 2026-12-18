@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dictated letters outside your keyboard layout are no longer lost in
+  busy terminals.** On X11, letters such as Romanian "ă" or "ș" could vanish
+  when typed into a terminal redrawing a heavy program ("să și" arrived as
+  "s i"). Fono now keeps the extra keys mapped until typing has been idle
+  for 1.5 s, then puts your keymap back as it was.
+
 ### Changed
 
 - **OpenAI cleanup and the OpenAI assistant use `gpt-6-luna`**, up from

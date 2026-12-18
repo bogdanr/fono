@@ -14,6 +14,8 @@
 
 use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::ConnectionExt as XprotoExt;
 use x11rb::protocol::xtest::ConnectionExt as XtestExt;
@@ -29,6 +31,78 @@ const XK_BACKSPACE: u32 = 0xff08;
 /// X event type codes (core protocol).
 const KEY_PRESS: u8 = 2;
 const KEY_RELEASE: u8 = 3;
+
+/// How long typing must stay idle before borrowed spare keycodes go back
+/// to `NoSymbol`. Long enough for a busy client to translate its queued
+/// key events; short enough that the keymap is clean soon after a
+/// dictation ends. Streaming injection types many chunks in a row, and
+/// each chunk pushes the restore back.
+const RESTORE_AFTER: Duration = Duration::from_millis(1500);
+
+/// Spare keycodes currently borrowed for out-of-layout characters.
+/// Holding the lock also serialises typing calls with the restore.
+struct RemapState {
+    remapped: Vec<u8>,
+    per: u8,
+    /// Bumped by every typing call; a scheduled restore runs only if no
+    /// call came after it.
+    generation: u64,
+}
+
+static STATE: Mutex<RemapState> =
+    Mutex::new(RemapState { remapped: Vec::new(), per: 0, generation: 0 });
+
+fn lock_state() -> MutexGuard<'static, RemapState> {
+    STATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn schedule_restore(generation: u64) {
+    let spawned = std::thread::Builder::new().name("fono-xtest-restore".into()).spawn(move || {
+        std::thread::sleep(RESTORE_AFTER);
+        let mut st = lock_state();
+        if st.generation != generation || st.remapped.is_empty() {
+            return;
+        }
+        if let Err(e) = restore_spares(&st.remapped, st.per) {
+            tracing::warn!("xtest-type: failed to restore spare keycodes: {e:#}");
+        }
+        st.remapped.clear();
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("xtest-type: cannot spawn keymap restore thread: {e}");
+    }
+}
+
+/// Wait out the restore delay, then put borrowed keycodes back now. For
+/// short-lived callers that would otherwise exit before the background
+/// restore runs. A no-op when nothing is borrowed.
+pub fn settle_keymap() {
+    if lock_state().remapped.is_empty() {
+        return;
+    }
+    std::thread::sleep(RESTORE_AFTER);
+    let mut st = lock_state();
+    if st.remapped.is_empty() {
+        return;
+    }
+    if let Err(e) = restore_spares(&st.remapped, st.per) {
+        tracing::warn!("xtest-type: failed to restore spare keycodes: {e:#}");
+    }
+    st.remapped.clear();
+}
+
+/// Map every borrowed keycode back to `NoSymbol`, leaving the user's
+/// keymap as we found it.
+fn restore_spares(keycodes: &[u8], per: u8) -> Result<()> {
+    let (conn, _screen) = x11rb::connect(None).context("cannot connect to display")?;
+    let zeros = vec![0_u32; usize::from(per)];
+    for &kc in keycodes {
+        conn.change_keyboard_mapping(1, kc, per, &zeros)
+            .with_context(|| format!("ChangeKeyboardMapping (restore {kc})"))?;
+    }
+    conn.sync().context("sync after restore")?;
+    Ok(())
+}
 
 /// Probe whether XTEST is available on the user's display. Used by
 /// `Injector::detect()` so we only choose this backend when it actually works.
@@ -60,6 +134,11 @@ pub fn type_via_xtest(text: &str) -> Result<()> {
     if text.is_empty() {
         return Ok(());
     }
+
+    // Serialise with other typing calls and with the deferred restore,
+    // so a restore never lands while keys are being typed. Keysyms left
+    // mapped by an earlier call are found by `lookup` below and reused.
+    let mut st = lock_state();
 
     let (conn, _screen) = x11rb::connect(None)
         .context("xtest-type: cannot connect to display (DISPLAY not set or unreachable)")?;
@@ -143,6 +222,12 @@ pub fn type_via_xtest(text: &str) -> Result<()> {
             .context("xtest-type: ChangeKeyboardMapping (remap) failed")?;
         assigned.insert(keysym, kc);
     }
+    // Record the remaps before anything can fail, so an error mid-typing
+    // still gets them restored by the next scheduled restore.
+    st.remapped.extend(assigned.values().copied());
+    st.remapped.sort_unstable();
+    st.remapped.dedup();
+    st.per = per_u8;
     if !assigned.is_empty() {
         // One round-trip so every remap is in effect before we type.
         conn.sync().context("xtest-type: sync after remap failed")?;
@@ -182,19 +267,20 @@ pub fn type_via_xtest(text: &str) -> Result<()> {
         }
     }
 
-    // Flush all key events so the receiving client has translated them
-    // against the batch mapping BEFORE we restore the spares below.
     conn.sync().context("xtest-type: sync after typing failed")?;
 
-    // Restore every spare keycode we touched to `NoSymbol`, leaving the
-    // user's keymap exactly as we found it.
-    let zeros: Vec<u32> = (0..per).map(|_| 0_u32).collect();
-    for &kc in assigned.values() {
-        if let Err(e) = conn.change_keyboard_mapping(1, kc, per_u8, &zeros) {
-            tracing::warn!("xtest-type: failed to restore spare keycode {kc}: {e}");
-        }
+    // Do NOT restore the spares now. `sync` only proves the X server
+    // queued the key events; the focused client translates them later,
+    // when it dequeues them, and may re-fetch the keymap at that point.
+    // A busy client (a terminal redrawing a heavy TUI) that reads the
+    // keymap after an immediate restore sees `NoSymbol` and silently
+    // drops every remapped character — Romanian "să și" arrived as
+    // "s i". Restore only once typing has been idle for a while.
+    if !st.remapped.is_empty() {
+        st.generation = st.generation.wrapping_add(1);
+        schedule_restore(st.generation);
     }
-    conn.sync().context("xtest-type: final server sync failed")?;
+    drop(st);
     tracing::debug!(
         target: "fono::inject::xtest_type",
         chars = text.chars().count(),
