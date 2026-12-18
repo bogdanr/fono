@@ -72,11 +72,15 @@ fn resolve_cloud(
     // multimodal model for this provider (e.g. user flipped primary
     // to Cerebras after toggling vision elsewhere), log a single
     // warning and stay on the text model.
-    let base_model =
-        model_override.unwrap_or_else(|| default_cloud_model(provider_name).to_string());
-    let model = if cfg.prefer_vision {
-        let mm = entry.and_then(|e| e.assistant?.multimodal_model);
-        mm.map_or_else(
+    //
+    // A model the user named is used as named. The swap is between two of
+    // the provider's own defaults; it must not replace a choice.
+    let vision_default = || {
+        let base_model = default_cloud_model(provider_name).to_string();
+        if !cfg.prefer_vision {
+            return base_model;
+        }
+        entry.and_then(|e| e.assistant?.multimodal_model).map_or_else(
             || {
                 tracing::warn!(
                     target: "fono.assistant",
@@ -87,9 +91,8 @@ fn resolve_cloud(
             },
             ToString::to_string,
         )
-    } else {
-        base_model
     };
+    let model = model_override.unwrap_or_else(vision_default);
 
     // Phase E5 — surface the catalogue's web-search tool id when the
     // user opted in. Providers whose catalogue entry says
@@ -887,6 +890,26 @@ mod tests {
         // a no-op-equivalent — but we assert the field source is the
         // catalogue's multimodal_model literal.
         assert_eq!(r.model, "claude-haiku-5-5");
+    }
+
+    /// With vision on (the default) a named model used to be replaced by the
+    /// provider's vision model, so `[assistant.cloud].model` did nothing.
+    #[cfg(feature = "openai-compat")]
+    #[test]
+    fn a_named_model_is_used_even_with_vision_on() {
+        let mut cfg = AssistantCfg {
+            enabled: true,
+            backend: LlmBackend::OpenRouter,
+            prefer_vision: true,
+            ..AssistantCfg::default()
+        };
+        cfg.cloud.model = "anthropic/claude-haiku-5.5".into();
+        let secrets = make_secrets("OPENROUTER_API_KEY");
+        let r = resolve_cloud(&cfg, &secrets, LlmBackend::OpenRouter, "openrouter").unwrap();
+        assert_eq!(r.model, "anthropic/claude-haiku-5.5");
+        cfg.cloud.model.clear();
+        let r = resolve_cloud(&cfg, &secrets, LlmBackend::OpenRouter, "openrouter").unwrap();
+        assert_eq!(r.model, "qwen/qwen4-35b-a3b");
     }
 
     #[cfg(feature = "openai-compat")]

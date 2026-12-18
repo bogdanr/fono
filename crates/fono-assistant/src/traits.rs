@@ -407,6 +407,10 @@ pub struct AssistantContext {
     /// `fono_screen` to capture the screen during a voice turn.
     /// Set from the F8 voice loop when a `GrabberProbe` is available.
     pub screen_capture: Option<ScreenCaptureFn>,
+    /// When `Some`, the model may mark a place on the screen after it has
+    /// looked at a screenshot. Set only when marks can be drawn and the
+    /// model's way of writing positions is known.
+    pub point: Option<crate::point::PointTool>,
     /// When `Some`, the model may also invoke the user's own tools —
     /// smart-home commands and the like. Set only on turns Fono is
     /// willing to act on.
@@ -473,6 +477,7 @@ impl std::fmt::Debug for AssistantContext {
             .field("history", &self.history)
             .field("active_window_context", &self.active_window_context)
             .field("screen_capture", &self.screen_capture.is_some())
+            .field("point", &self.point)
             .field("actions", &self.actions)
             .field("prefer_vision", &self.prefer_vision)
             .field("max_new_tokens", &self.max_new_tokens)

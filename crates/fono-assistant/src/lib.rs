@@ -15,6 +15,7 @@
 pub mod acp_client;
 pub mod factory;
 pub mod history;
+pub mod point;
 pub mod traits;
 
 #[cfg(any(feature = "openai-compat", feature = "anthropic", feature = "mcp-client"))]
@@ -46,6 +47,7 @@ pub use factory::{
 #[cfg(feature = "realtime")]
 pub use gemini_live::GeminiLive;
 pub use history::{ChatRole, ChatTurn, ConversationHistory, ToolCall};
+pub use point::{MarkFn, PointShape, PointTool, ScreenPoint};
 pub use traits::{
     compose_head, compose_system_prompt, ActionTools, Assistant, AssistantCacheTrigger,
     AssistantContext, AssistantPromptCacheSnapshot, AssistantPromptCacheWarmup, RealtimeAssistant,

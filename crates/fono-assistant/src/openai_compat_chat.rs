@@ -37,6 +37,7 @@
 use std::sync::Once;
 use std::time::Duration;
 
+use crate::point::Pointed;
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -291,6 +292,10 @@ struct ChunkDelta {
 
 #[derive(Deserialize, Default)]
 struct ToolCallDelta {
+    /// Which of several calls in one reply this fragment belongs to.
+    /// OpenAI sends it on every fragment; Gemini sends none.
+    #[serde(default)]
+    index: Option<u32>,
     #[serde(default)]
     id: Option<String>,
     #[serde(default)]
@@ -308,15 +313,29 @@ struct ToolFunctionDelta {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /// Build the `fono_screen` OpenAI function-calling tool descriptor.
-pub(crate) fn build_screen_tool() -> Vec<serde_json::Value> {
+///
+/// `can_point` adds the one sentence that tells the model a question about
+/// where something is can be answered by looking: the tool that marks the
+/// place is only offered once there is a screenshot to mark.
+pub(crate) fn build_screen_tool(can_point: bool) -> Vec<serde_json::Value> {
+    let mut description = String::from(
+        "Capture a screenshot to see what's on the user's screen. \
+         mode=automatic grabs the focused window instantly. \
+         mode=interactive lets the user frame a region. \
+         Only call when user references something visible.",
+    );
+    if can_point {
+        description.push_str(
+            " Also call it with mode=automatic when the user asks where a button, menu or \
+             setting is in the program in front of them: once you have seen the screen you \
+             can draw a ring around it for them.",
+        );
+    }
     vec![serde_json::json!({
         "type": "function",
         "function": {
             "name": "fono_screen",
-            "description": "Capture a screenshot to see what's on the user's screen. \
-                mode=automatic grabs the focused window instantly. \
-                mode=interactive lets the user frame a region. \
-                Only call when user references something visible.",
+            "description": description,
             "parameters": {
                 "type": "object",
                 "required": ["mode"],
@@ -531,7 +550,7 @@ impl Assistant for OpenAiCompatChat {
         let initial_messages = build_initial_messages(ctx, user_text);
         let mut descriptors: Vec<serde_json::Value> = Vec::new();
         if ctx.prefer_vision && ctx.screen_capture.is_some() {
-            descriptors.extend(build_screen_tool());
+            descriptors.extend(build_screen_tool(ctx.point.is_some()));
         }
         if let Some(actions) = &ctx.actions {
             descriptors.extend(actions.descriptors.iter().cloned());
@@ -539,6 +558,7 @@ impl Assistant for OpenAiCompatChat {
         let tools = if descriptors.is_empty() { None } else { Some(descriptors) };
         let buffer_first_turn = tools.is_some();
         let screen_cap_fn = ctx.screen_capture.clone();
+        let point = ctx.point.clone();
         let actions = ctx.actions.clone();
 
         let runner = ChatRunner {
@@ -705,8 +725,56 @@ impl Assistant for OpenAiCompatChat {
             let mut second_messages = initial_messages;
             append_tool_result_with_image(&mut second_messages, &call, &summary, &image);
 
-            // No `tools` field in the follow-up — the model must
-            // answer in prose now. Streaming is unbuffered.
+            // With the picture in hand the model may answer in prose, or,
+            // when marks can be drawn and this picture's place on the screen
+            // is known, point at something in it. Nothing else is offered.
+            let Some(point) = point.filter(|_| image.screen_rect.is_some()) else {
+                if let Err(e) = runner.run_chat_pump(second_messages, None, false, &tx).await {
+                    let _ = tx.send(Err(e)).await;
+                }
+                return;
+            };
+            let offer = vec![crate::point::descriptor(point.coords, &image)];
+            let second =
+                match runner.run_chat_pump(second_messages.clone(), Some(offer), true, &tx).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let _ = tx.send(Err(e)).await;
+                        return;
+                    }
+                };
+            let Some(call) = second.tool_call.filter(|c| c.name == crate::point::POINT_TOOL) else {
+                if !second.buffered_content.is_empty() {
+                    let _ = tx.send(Ok(TokenDelta::text(second.buffered_content))).await;
+                }
+                return;
+            };
+            let _ = tx.send(Ok(TokenDelta::tool(ToolEvent::Called(call.clone())))).await;
+            let pointed = crate::point::read(&call.arguments, point.coords, &image);
+            let drawn = match &pointed {
+                Ok(p) => (point.mark)(p.at.clone()).map(|()| crate::point::marked_summary(&p.at)),
+                Err(e) => Err(e.clone()),
+            };
+            let (summary, failed) = match &drawn {
+                Ok(s) => (s.clone(), false),
+                Err(e) => (e.clone(), true),
+            };
+            let _ = tx
+                .send(Ok(TokenDelta::tool(ToolEvent::Result {
+                    tool_call_id: call.id.clone(),
+                    summary: summary.clone(),
+                    failed,
+                    sent: None,
+                })))
+                .await;
+            // The model wrote its sentence along with the position, so a
+            // mark that went up needs no third request. One that did not is
+            // handed back, and the model says what went wrong.
+            if let (Ok(_), Ok(Pointed { say: Some(say), .. })) = (&drawn, &pointed) {
+                let _ = tx.send(Ok(TokenDelta::text(say.clone()))).await;
+                return;
+            }
+            append_tool_result(&mut second_messages, &call, &summary);
             if let Err(e) = runner.run_chat_pump(second_messages, None, false, &tx).await {
                 let _ = tx.send(Err(e)).await;
             }
@@ -990,6 +1058,17 @@ impl ChatRunner {
                     }
                     if let Some(tcs) = choice.delta.tool_calls {
                         for tc in tcs {
+                            // One call per reply is acted on. A model may
+                            // send several; their fragments must not be
+                            // run together into the first one's arguments.
+                            let another = tc.index.is_some_and(|i| i > 0)
+                                || tc
+                                    .id
+                                    .as_deref()
+                                    .is_some_and(|id| !tc_id.is_empty() && id != tc_id);
+                            if another {
+                                continue;
+                            }
                             if let Some(id) = tc.id {
                                 tc_id = id;
                             }
@@ -1031,6 +1110,12 @@ impl ChatRunner {
             outcome,
         );
 
+        // A call that arrived is a call, whatever the stream ended with:
+        // Gemini's OpenAI-compatible endpoint sends the tool call and then
+        // `finish_reason: "stop"` (observed 2026-12-16), where OpenAI sends
+        // `"tool_calls"`.
+        let finish_is_tool_calls =
+            finish_is_tool_calls || (!tc_id.is_empty() && !tc_name.is_empty());
         let tool_call = if finish_is_tool_calls && !tc_id.is_empty() && !tc_name.is_empty() {
             Some(ToolCall { id: tc_id, name: tc_name, arguments: tc_args })
         } else {
@@ -1120,6 +1205,7 @@ mod tests {
             history: vec![turn(ChatRole::User, "hi"), turn(ChatRole::Assistant, "hello")],
             active_window_context: None,
             screen_capture: None,
+            point: None,
             actions: None,
             prefer_vision: false,
             max_new_tokens: None,
@@ -1161,6 +1247,7 @@ mod tests {
             ],
             active_window_context: None,
             screen_capture: None,
+            point: None,
             actions: None,
             prefer_vision: false,
             max_new_tokens: None,
@@ -1197,6 +1284,7 @@ mod tests {
             width: 800,
             height: 600,
             tool: "scrot".into(),
+            screen_rect: None,
         };
         let summary = capture_summary(&img);
         append_tool_result_with_image(&mut msgs, &call, &summary, &img);
@@ -1228,6 +1316,7 @@ mod tests {
             width: 1280,
             height: 720,
             tool: "import".into(),
+            screen_rect: None,
         };
         let s = capture_summary(&img);
         assert!(s.contains("1280x720"), "{s}");
@@ -1411,7 +1500,7 @@ mod tests {
             reasoning_effort: None,
             think: None,
             chat_template_kwargs: None,
-            tools: Some(build_screen_tool()),
+            tools: Some(build_screen_tool(false)),
         };
         let body = serde_json::to_string(&req).unwrap();
         assert!(body.contains("fono_screen"), "body: {body}");

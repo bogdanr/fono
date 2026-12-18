@@ -122,6 +122,8 @@ struct Frame {
 struct Ask<'a> {
     frame: &'a Frame,
     coords: Coords,
+    /// Ask for the box around the button, not a place on it.
+    boxes: bool,
 }
 
 impl Ask<'_> {
@@ -136,9 +138,14 @@ impl Ask<'_> {
                 self.frame.w, self.frame.h
             ),
         };
+        let what = if self.boxes {
+            "the box that tightly encloses the control, as its left, top, right and bottom edges"
+        } else {
+            "the place to click"
+        };
         format!(
             "You help a user find a control on their screen. You are shown a screenshot. Answer \
-             by calling the point tool with the place to click: {how}"
+             by calling the point tool with {what}: {how}"
         )
     }
 
@@ -158,6 +165,15 @@ impl Ask<'_> {
 
     fn schema(&self) -> Value {
         let (sx, sy) = self.span();
+        if self.boxes {
+            let across = json!({ "type": "integer", "minimum": 0, "maximum": sx as u32 });
+            let down = json!({ "type": "integer", "minimum": 0, "maximum": sy as u32 });
+            return json!({
+                "type": "object",
+                "required": ["left", "top", "right", "bottom"],
+                "properties": { "left": across, "top": down, "right": across, "bottom": down }
+            });
+        }
         json!({
             "type": "object",
             "required": ["x", "y"],
@@ -182,6 +198,8 @@ pub struct Args {
     pub sizes: Vec<u32>,
     /// Coordinate conventions to try.
     pub coords: Vec<Coords>,
+    /// Ask for the box around each button instead of a place on it.
+    pub boxes: bool,
     pub concurrency: usize,
     /// Ask about only the first this many buttons of each size class.
     pub limit: Option<usize>,
@@ -402,24 +420,48 @@ fn xy(args: &Value) -> Option<(f64, f64)> {
     Some((number(args.get("x")?)?, number(args.get("y")?)?))
 }
 
-/// Read the point out of a reply, in either wire format.
-fn parse_point(wire: Wire, reply: &Value) -> Option<(f64, f64)> {
+/// `(left, top, right, bottom)` as the model wrote them.
+fn ltrb(args: &Value) -> Option<(f64, f64, f64, f64)> {
+    let n = |k: &str| number(args.get(k)?);
+    Some((n("left")?, n("top")?, n("right")?, n("bottom")?))
+}
+
+/// The arguments of the tool call in a reply, in either wire format.
+fn tool_args(wire: Wire, reply: &Value) -> Option<Value> {
     match wire {
         Wire::OpenAi(_) => {
             let call = reply.pointer("/choices/0/message/tool_calls/0/function/arguments")?;
-            let args: Value = match call {
-                Value::String(s) => serde_json::from_str(s).ok()?,
-                other => other.clone(),
-            };
-            xy(&args)
+            match call {
+                Value::String(s) => serde_json::from_str(s).ok(),
+                other => Some(other.clone()),
+            }
         }
         Wire::Anthropic => reply
             .get("content")?
             .as_array()?
             .iter()
             .find(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
-            .and_then(|b| xy(b.get("input")?)),
+            .and_then(|b| b.get("input").cloned()),
     }
+}
+
+/// Read the point out of a reply, in either wire format.
+fn parse_point(wire: Wire, reply: &Value) -> Option<(f64, f64)> {
+    xy(&tool_args(wire, reply)?)
+}
+
+/// How well an answered box matches a button: the share of their combined
+/// area that both cover (1.0 is exact), and the largest distance any one
+/// edge is from where it should be, in page pixels.
+fn box_fit(t: &Target, b: (f64, f64, f64, f64)) -> (f64, f64) {
+    let (l, top, r, bot) = (b.0.min(b.2), b.1.min(b.3), b.0.max(b.2), b.1.max(b.3));
+    let (tl, tt) = (f64::from(t.x), f64::from(t.y));
+    let (tr, tb) = (f64::from(t.x + t.w), f64::from(t.y + t.h));
+    let inter = (r.min(tr) - l.max(tl)).max(0.0) * (bot.min(tb) - top.max(tt)).max(0.0);
+    let union = (r - l).mul_add(bot - top, (tr - tl) * (tb - tt)) - inter;
+    let iou = if union > 0.0 { inter / union } else { 0.0 };
+    let edge = (l - tl).abs().max((top - tt).abs()).max((r - tr).abs()).max((bot - tb).abs());
+    (iou, edge)
 }
 
 /// One question and what came back.
@@ -432,6 +474,8 @@ struct Shot {
     at: Option<(f64, f64)>,
     hit: bool,
     distance: Option<f64>,
+    /// For a box: overlap with the button, and its worst edge in pixels.
+    fit: Option<(f64, f64)>,
     ms: u128,
     error: Option<String>,
 }
@@ -484,20 +528,32 @@ async fn shoot(http: &reqwest::Client, subject: &Subject, target: &Target, ask: 
         at: None,
         hit: false,
         distance: None,
+        fit: None,
         ms,
         error: None,
     };
-    match reply {
+    // A box is also scored as a point, by its middle, so the two ways of
+    // asking can be read side by side.
+    let answer = reply.map(|v| {
+        if ask.boxes {
+            tool_args(subject.wire, &v).as_ref().and_then(ltrb).map(|(l, t, r, b)| {
+                let (l, t) = ask.on_page(l, t);
+                let (r, b) = ask.on_page(r, b);
+                ((f64::midpoint(l, r), f64::midpoint(t, b)), Some((l, t, r, b)))
+            })
+        } else {
+            parse_point(subject.wire, &v).map(|(x, y)| (ask.on_page(x, y), None))
+        }
+    });
+    match answer {
         Err(e) => shot.error = Some(format!("{e:#}")),
-        Ok(v) => match parse_point(subject.wire, &v) {
-            None => shot.error = Some("no point in the reply".into()),
-            Some((x, y)) => {
-                let (px, py) = ask.on_page(x, y);
-                shot.at = Some((px, py));
-                shot.hit = target.contains(px, py);
-                shot.distance = Some(target.centre_distance(px, py));
-            }
-        },
+        Ok(None) => shot.error = Some("no point in the reply".into()),
+        Ok(Some(((px, py), boxed))) => {
+            shot.at = Some((px, py));
+            shot.hit = target.contains(px, py);
+            shot.distance = Some(target.centre_distance(px, py));
+            shot.fit = boxed.map(|b| box_fit(target, b));
+        }
     }
     shot
 }
@@ -523,7 +579,14 @@ struct Tally {
     median_px: Option<f64>,
     median_ms: Option<f64>,
     unanswered: usize,
+    /// For boxes: median overlap, how many have every edge within
+    /// [`EDGE_OK`] pixels, how many were boxes at all, and the median worst
+    /// edge.
+    boxes: Option<(f64, usize, usize, f64)>,
 }
+
+/// An outline drawn this far off still reads as "around this control".
+const EDGE_OK: f64 = 8.0;
 
 fn tally(shots: &[Shot]) -> Tally {
     let mut by_class = [(0usize, 0usize); 5];
@@ -542,7 +605,15 @@ fn tally(shots: &[Shot]) -> Tally {
     let mut px: Vec<f64> = shots.iter().filter_map(|s| s.distance).collect();
     let mut ms: Vec<f64> =
         shots.iter().filter(|s| s.error.is_none()).map(|s| s.ms as f64).collect();
+    let fits: Vec<(f64, f64)> = shots.iter().filter_map(|s| s.fit).collect();
+    let boxes = (!fits.is_empty()).then(|| {
+        let mut iou: Vec<f64> = fits.iter().map(|f| f.0).collect();
+        let mut edge: Vec<f64> = fits.iter().map(|f| f.1).collect();
+        let tight = fits.iter().filter(|f| f.1 <= EDGE_OK).count();
+        (median(&mut iou).unwrap_or(0.0), tight, fits.len(), median(&mut edge).unwrap_or(0.0))
+    });
     Tally {
+        boxes,
         by_class,
         gate_rate,
         median_px: median(&mut px),
@@ -559,6 +630,20 @@ fn row(subject: &Subject, ask: Ask<'_>, t: &Tally) -> String {
         ask.frame.edge,
         ask.coords.name()
     );
+    if let Some((iou, tight, of, edge)) = t.boxes {
+        let _ = write!(
+            s,
+            " boxes: overlap {iou:.2}  every edge within {EDGE_OK:.0} px {tight}/{of}  worst \
+             edge {edge:.0} px  middle on the button {}/{}  {} s",
+            t.by_class.iter().map(|c| c.0).sum::<usize>(),
+            t.by_class.iter().map(|c| c.1).sum::<usize>(),
+            t.median_ms.map_or_else(|| "-".into(), |v| format!("{:.1}", v / 1000.0)),
+        );
+        if t.unanswered > 0 {
+            let _ = write!(s, "  ({} unanswered)", t.unanswered);
+        }
+        return s;
+    }
     for (i, (hits, asked)) in t.by_class.iter().enumerate() {
         let _ = write!(s, " {:>3}px {hits}/{asked}", SIZES[i].0);
     }
@@ -652,6 +737,8 @@ fn report_entry(subject: &Subject, ask: Ask<'_>, t: &Tally, shots: &[Shot]) -> V
             "label": s.label, "width": s.width, "hit": s.hit,
             "at": s.at.map(|(x, y)| [x.round(), y.round()]),
             "distance": s.distance.map(f64::round),
+            "overlap": s.fit.map(|f| (f.0 * 100.0).round() / 100.0),
+            "worst_edge": s.fit.map(|f| f.1.round()),
             "ms": s.ms as u64, "error": s.error,
         })).collect::<Vec<_>>(),
     })
@@ -706,7 +793,7 @@ pub async fn run(paths: &Paths, args: &Args) -> Result<()> {
     for subject in &subjects {
         for frame in &images {
             for &coords in &args.coords {
-                let ask = Ask { frame, coords };
+                let ask = Ask { frame, coords, boxes: args.boxes };
                 let shots: Vec<Shot> = futures::stream::iter(&targets)
                     .map(|t| shoot(&http, subject, t, ask))
                     .buffered(args.concurrency.max(1))
@@ -791,13 +878,28 @@ mod tests {
     #[test]
     fn an_answer_is_mapped_to_the_page_under_either_convention() {
         let frame = Frame { edge: 1280, w: 1280, h: 800, png_b64: String::new() };
-        let scale = Ask { frame: &frame, coords: Coords::Scale };
-        let pixels = Ask { frame: &frame, coords: Coords::Pixels };
+        let scale = Ask { frame: &frame, coords: Coords::Scale, boxes: false };
+        let pixels = Ask { frame: &frame, coords: Coords::Pixels, boxes: false };
         assert_eq!(scale.on_page(500.0, 250.0), (960.0, 300.0));
         assert_eq!(pixels.on_page(640.0, 200.0), (960.0, 300.0));
         assert!(pixels.system().contains("1280 pixels wide and 800 pixels high"));
         assert_eq!(pixels.schema()["properties"]["y"]["maximum"], 800);
         assert_eq!(scale.schema()["properties"]["x"]["maximum"], 1000);
+    }
+
+    #[test]
+    fn a_box_is_scored_by_overlap_and_by_its_worst_edge() {
+        let t = Target { label: "x", x: 100, y: 200, w: 40, h: 20 };
+        let (iou, edge) = box_fit(&t, (100.0, 200.0, 140.0, 220.0));
+        assert!((iou - 1.0).abs() < 1e-9 && edge.abs() < 1e-9);
+        // Shifted right by half its width: a third of the combined area.
+        let (iou, edge) = box_fit(&t, (120.0, 200.0, 160.0, 220.0));
+        assert!((iou - 1.0 / 3.0).abs() < 1e-9, "{iou}");
+        assert!((edge - 20.0).abs() < 1e-9);
+        // Corners given the other way round are the same box.
+        let (iou, _) = box_fit(&t, (140.0, 220.0, 100.0, 200.0));
+        assert!((iou - 1.0).abs() < 1e-9);
+        assert!(box_fit(&t, (500.0, 500.0, 520.0, 510.0)).0.abs() < 1e-9);
     }
 
     #[test]
@@ -818,6 +920,7 @@ mod tests {
             at: Some((0.0, 0.0)),
             hit,
             distance: Some(1.0),
+            fit: None,
             ms: 10,
             error: None,
         };

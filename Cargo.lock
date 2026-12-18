@@ -1672,6 +1672,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "windows-sys 0.59.0",
  "winit",
+ "x11rb",
 ]
 
 [[package]]

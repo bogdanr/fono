@@ -79,6 +79,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Experimental, X11 only: ask where something is, and the assistant
+  circles it.** "Where do I set the margins?" makes the assistant look at
+  the window in front of you, draw a mark with a label on it, and say one
+  sentence: a ring on a small control, an outline around a field, a row or
+  a paragraph. It only draws: the mark takes no clicks and you press the
+  control yourself. The mark goes away the moment you press any key or
+  mouse button, or after 10 seconds. It needs an X11 session and the
+  assistant on OpenAI, Gemini or OpenRouter with their default models, with
+  "look at the screen" allowed. Wayland, HiDPI and multi-monitor setups are
+  not supported or tested yet. A screenshot of the focused window is sent
+  to that provider, as it already is when you ask about what is on screen.
+
 - **Fish Audio voices, with a free tier.** `fono use tts fish` speaks through
   Fish Audio's S3 Pro model in 68 languages. The default, `s3-pro-free`, costs
   nothing under Fish's fair-use limits; first audio takes 0.4 to 1.2 s. The
@@ -108,6 +120,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Tools work with the assistant on Gemini.** A tool the model asked for,
+  a screenshot or one of your own, was silently dropped, so it answered
+  without looking or acting.
+- **A model named under `[assistant.cloud]` is used.** With "look at the
+  screen" allowed (the default) the name was ignored on OpenAI, Anthropic
+  and Gemini, and the provider's default vision model was used instead.
 - **The OpenAI assistant answers again when it may look at the screen.**
   OpenAI's current models refuse a request that offers a tool unless
   reasoning is switched off, so with screenshots allowed (the default) a turn

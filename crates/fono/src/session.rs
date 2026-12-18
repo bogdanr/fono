@@ -2964,6 +2964,7 @@ impl SessionOrchestrator {
     /// streaming pipeline cleanly, not leave its threads/tasks running
     /// in the background.
     pub async fn on_cancel(&self) {
+        crate::marks::clear();
         let taken = self.capture.lock().await.take();
         if let Some(session) = taken {
             let _ = tokio::task::spawn_blocking(move || session.stop_and_drain()).await;
@@ -3055,6 +3056,9 @@ impl SessionOrchestrator {
         if let Ok(mut slot) = self.assistant_trigger.lock() {
             *slot = trigger;
         }
+        // A new question: whatever the last answer pointed at is stale, and
+        // must not be in the screenshot this one may take.
+        crate::marks::clear();
         // If a previous turn's playback is still finishing, stop it
         // — second-press semantics: barge-in.
         {
@@ -3488,6 +3492,10 @@ impl SessionOrchestrator {
             } else {
                 None
             };
+        // The model may point at things on the screen only where it can see
+        // the screen, a mark can be drawn, and its way of writing positions
+        // is known.
+        let point = screen_capture_fn.as_ref().and_then(|_| crate::marks::point_tool(&cfg));
         let active_window_context =
             assistant_focus_info.as_ref().and_then(assistant_window_context_for_cache);
         // Batch (record-then-send) path: the interactive live path resolves
@@ -3557,6 +3565,7 @@ impl SessionOrchestrator {
             pre_transcribed,
             prefer_vision,
             screen_capture_fn,
+            point,
             actions,
             learning,
             active_window_context,
@@ -3602,6 +3611,7 @@ impl SessionOrchestrator {
     /// this the cpal capture thread + bridge + run task would keep
     /// running after the FSM has already returned to Idle.
     pub async fn on_assistant_stop(&self) {
+        crate::marks::clear();
         {
             let mut s = self.assistant_session.lock().await;
             s.stop_current_turn();

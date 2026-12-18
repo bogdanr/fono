@@ -219,6 +219,9 @@ pub enum Cmd {
         /// pixels, or both.
         #[arg(long, value_delimiter = ',', default_value = "scale,pixels")]
         coords: Vec<String>,
+        /// Ask for the box around each button instead of a place on it.
+        #[arg(long)]
+        boxes: bool,
         /// Questions in flight at once, per model.
         #[arg(long, default_value_t = 4)]
         concurrency: usize,
@@ -1017,6 +1020,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             models,
             sizes,
             coords,
+            boxes,
             concurrency,
             limit,
             page_only,
@@ -1034,6 +1038,7 @@ pub async fn run(cli: Cli) -> Result<()> {
                 models,
                 sizes,
                 coords,
+                boxes,
                 concurrency,
                 limit,
                 page_only,

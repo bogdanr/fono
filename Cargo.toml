@@ -216,7 +216,7 @@ libc = "0.2"
 ash = { version = "0.38", default-features = false, features = ["loaded"] }
 
 # Focus detection
-x11rb = { version = "0.13", features = ["xtest"] }
+x11rb = { version = "0.13", features = ["xtest", "shape", "xinput"] }
 
 # Misc
 tempfile = "3.12"

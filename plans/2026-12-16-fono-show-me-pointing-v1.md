@@ -150,32 +150,41 @@ states.
 
 ### Phase 2 — Overlay surface and marks
 
-- [ ] 2.1. Renderer: ring, box, arrow, label, step number; unit tests on the
-  framebuffer.
-- [ ] 2.2. X11 backend: full-screen click-through surface per output.
-- [ ] 2.3. Layer-shell backend: same.
-- [ ] 2.4. `OverlayCmd::ShowMarks` / `ClearMarks`; clear on next turn, Escape
-  and a 60 s timeout.
-- [ ] 2.5. `fono overlay mark <x> <y> [label]` debug verb to check placement by
-  eye on multi-monitor and scaled outputs.
+- [x] 2.1. Renderer: ring, outline, underline, label, step number; unit
+  tests on the pixels. No arrow.
+- [x] 2.2. X11 backend. Built as one small shaped window per mark instead of
+  a full-screen surface: a full-screen transparent window blacks out the
+  screen when no compositor runs, and a shaped one does not.
+- [ ] 2.3. Layer-shell backend.
+- [x] 2.4. A `MarkLayer` handle of its own (show, clear) rather than
+  `OverlayCmd` variants, so the five panel backends are untouched; clears on
+  the next assistant key press, Escape and a 10 s timeout.
+- [x] 2.5. Looked at on one 1920 by 1200 output at 96 dpi, with and without
+  a compositor; not on two monitors or HiDPI. The debug command used for
+  this was removed again; `examples/smoke_point.rs` draws through a model.
 
 ### Phase 3 — `point` by coordinates
 
-- [ ] 3.1. Capture records the screen rectangle it covers (X11 window
-  geometry).
-- [ ] 3.2. `point` descriptor and executor beside the existing built-in tools;
-  a grammar row for local models.
-- [ ] 3.3. Check `fono_screen` on the Anthropic client; wire it if it is
-  missing (it is present for OpenAI-compatible providers).
-- [ ] 3.4. `point_coords` in the provider catalogue, set from Phase 0:
-  OpenAI and Gemini `Scale1000`, Anthropic `ImagePixels`.
-- [ ] 3.4a. Check tool calls on OpenAI through the assistant. The benchmark
-  had to send `reasoning_effort: "none"` before `gpt-5.6-luna` would accept a
-  function tool on chat completions; the assistant sends none.
-- [ ] 3.5. Tool result is templated ("Marked: Page Layout"), so the reply
-  cannot claim a mark that was not drawn.
-- [ ] 3.6. Tests: mock tool call → expected screen pixels for offset windows,
-  two monitors, 1.5x scale.
+- [x] 3.1. Capture records the screen rectangle it covers (`xwininfo` on the
+  window the tool grabbed; dropped when the proportions do not match).
+- [x] 3.2. `point` descriptor and reader in `fono-assistant/src/point.rs`,
+  offered on the request after a screenshot. It carries a `say` argument so
+  the turn needs no third request. No grammar row: local models have no
+  vision and are not offered it.
+- [ ] 3.3. Anthropic: the client has no `fono_screen`; wiring it and `point`
+  is its own piece of work.
+- [x] 3.4. `point_coords` in the provider catalogue: OpenAI and OpenRouter
+  `ImagePixels`, Gemini `Scale1000`, others none.
+- [x] 3.4a. The assistant sends `reasoning_effort: "none"` to OpenAI; a
+  pointing turn on `gpt-6-luna` ran end to end.
+- [x] 3.5. The tool result is templated; a mark that failed is handed back
+  to the model as a failure.
+- [x] 3.6. Unit tests for the mapping (offset window, reduced image, both
+  conventions, out of range). Live runs on Xvfb for three providers.
+- [x] 3.6a. `point` asks for a box and a shape; Fono draws a ring only for
+  things up to 36 px. Boxes measured with `fono bench-point --boxes`.
+- [ ] 3.7. Try it through the daemon on the real desktop, in daily programs.
+  One text question was run against the real screen; none by voice yet.
 
 ### Phase 4 — `point` by element
 

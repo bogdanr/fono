@@ -380,6 +380,10 @@ pub struct AssistantTurnInputs {
     /// `GrabberProbe` in the F8 voice loop when `prefer_vision` is
     /// true and the backend is vision-capable.
     pub screen_capture_fn: Option<ScreenCaptureFn>,
+    /// Lets the model mark a place on the screen after a screenshot. `None`
+    /// when marks cannot be drawn here or the model's way of writing
+    /// positions is not known.
+    pub point: Option<fono_assistant::PointTool>,
     /// The user's own tools this turn may invoke, when they have any
     /// switched on. `None` leaves the turn conversation-only.
     pub actions: Option<std::sync::Arc<fono_assistant::ActionTools>>,
@@ -486,6 +490,7 @@ pub async fn run_assistant_turn(
         pre_transcribed,
         prefer_vision,
         screen_capture_fn,
+        point,
         actions,
         learning,
         active_window_context,
@@ -788,6 +793,7 @@ pub async fn run_assistant_turn(
         history: history_snapshot,
         active_window_context,
         screen_capture: screen_capture_fn,
+        point,
         actions,
         prefer_vision,
         max_new_tokens: None,
@@ -2279,6 +2285,7 @@ pub async fn run_realtime_turn(
         history: history_snapshot,
         active_window_context,
         screen_capture: screen_capture_fn,
+        point: None,
         // The realtime backend speaks its own protocol; user tools ride
         // the chat path only.
         actions: None,
@@ -2562,6 +2569,7 @@ pub async fn run_live_session(
         history: history_snapshot,
         active_window_context,
         screen_capture: None,
+        point: None,
         actions: None,
         prefer_vision: false,
         max_new_tokens: None,

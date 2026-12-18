@@ -52,6 +52,11 @@ pub struct AssistantDefaults {
     /// means the provider has no multimodal endpoint Fono is willing
     /// to default to.
     pub multimodal_model: Option<&'static str>,
+    /// How `multimodal_model` writes a position on a screenshot, when it
+    /// can be trusted to. `None` means it is never asked for coordinates.
+    /// Applies to that model only: a model the user names instead is not
+    /// asked either, since which convention it follows is not known.
+    pub point_coords: Option<PointCoords>,
     /// Native web-search support advertised by the provider.
     pub web_search: WebSearchSupport,
     /// Realtime / speech-to-speech profile, when the provider exposes a
@@ -61,6 +66,21 @@ pub struct AssistantDefaults {
     pub realtime: Option<RealtimeProfile>,
     /// Capability badges to render in the wizard's provider picker.
     pub badges: &'static [Badge],
+}
+
+/// How a model writes a position on an image.
+///
+/// Models follow one of these whatever they are told. Measured 2026-12-16
+/// with `fono bench-point` on a page of 40 buttons: Gemini placed 80 of 80
+/// answers on the button on the scale and 2 of 80 in pixels; Claude Haiku
+/// 5.5 the reverse, 1 and 80; `gpt-6-luna` 70 and 80; `qwen4-35b-a3b` 45 and
+/// 77. So the convention is recorded per model and the model is asked in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointCoords {
+    /// 0 to 1000 across and down, whatever the image's size.
+    Scale1000,
+    /// Pixels of the image as it was sent.
+    ImagePixels,
 }
 
 /// A provider's realtime (speech-to-speech) voice profile. When the
@@ -483,6 +503,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             text_model: "gpt-6-luna",
             // GPT-5.6 Luna takes text and images; reuse it for both.
             multimodal_model: Some("gpt-6-luna"),
+            point_coords: Some(PointCoords::ImagePixels),
             web_search: WebSearchSupport::None,
             realtime: None,
             badges: &[Badge::Stt, Badge::Polish, Badge::Assistant, Badge::Tts, Badge::Vision],
@@ -546,6 +567,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
         assistant: Some(AssistantDefaults {
             text_model: "qwen/qwen3.8-27b",
             multimodal_model: None,
+            point_coords: None,
             // TODO: Groq's compound-beta / compound-beta-mini models
             // provide built-in web search via model swap. Wire as an
             // opt-in once we have a coherent search-via-model-swap
@@ -621,6 +643,9 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             text_model: "claude-haiku-5-5",
             // Claude Haiku 5.5 takes text and images; reuse it for both.
             multimodal_model: Some("claude-haiku-5-5"),
+            // Haiku 5.5 points well in image pixels, but the Anthropic
+            // client has no screenshot tool yet, so it is never asked.
+            point_coords: None,
             web_search: WebSearchSupport::NativeTool("web_search_20250305"),
             realtime: None,
             badges: &[Badge::Polish, Badge::Assistant, Badge::Vision, Badge::Search],
@@ -650,6 +675,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
         assistant: Some(AssistantDefaults {
             text_model: "gpt-oss-120b",
             multimodal_model: None,
+            point_coords: None,
             web_search: WebSearchSupport::None,
             realtime: None,
             badges: &[Badge::Polish, Badge::Assistant, Badge::Fast],
@@ -687,6 +713,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             // The Flash family is multimodal (image input supported); the
             // `-latest` alias tracks the current Flash-Lite model.
             multimodal_model: Some("gemini-flash-lite-latest"),
+            point_coords: Some(PointCoords::Scale1000),
             // Native grounding tool; not wired through the OpenAI-compat
             // staged client yet (see ADR 0034).
             web_search: WebSearchSupport::NativeTool("google_search"),
@@ -778,6 +805,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
             // tokens).
             text_model: "qwen/qwen4-35b-a3b",
             multimodal_model: Some("qwen/qwen4-35b-a3b"),
+            point_coords: Some(PointCoords::ImagePixels),
             // Web-search support is route-dependent; default to None
             // and let later phases enable per-route overrides.
             web_search: WebSearchSupport::None,
@@ -1207,6 +1235,14 @@ pub const TTS_PREFERENCE: &[&str] = &[
 #[must_use]
 pub fn tts_rank(id: &str) -> usize {
     TTS_PREFERENCE.iter().position(|p| *p == id).unwrap_or(TTS_PREFERENCE.len())
+}
+
+/// The convention to ask `model` for positions in, when `provider` is the
+/// assistant backend. `Some` only for the provider's own vision model.
+#[must_use]
+pub fn point_coords_for(provider: &str, model: &str) -> Option<PointCoords> {
+    let a = find(provider)?.assistant?;
+    (a.multimodal_model == Some(model)).then_some(a.point_coords).flatten()
 }
 
 /// Look up the first catalogue entry whose `key_env` matches `key_env`.
@@ -1696,6 +1732,33 @@ mod tests {
             assert_eq!(tts.voices.len(), *len, "palette size drift for {id}");
             // The runtime palette helper must agree.
             assert_eq!(tts_palette(id).voices().len(), *len, "tts_palette size drift for {id}");
+        }
+    }
+
+    #[test]
+    fn only_a_providers_own_vision_model_is_asked_for_positions() {
+        assert_eq!(
+            point_coords_for("gemini", "gemini-flash-lite-latest"),
+            Some(PointCoords::Scale1000)
+        );
+        assert_eq!(point_coords_for("openai", "gpt-6-luna"), Some(PointCoords::ImagePixels));
+        assert_eq!(
+            point_coords_for("openrouter", "qwen/qwen4-35b-a3b"),
+            Some(PointCoords::ImagePixels)
+        );
+        // A model the user named: which convention it follows is unknown.
+        assert_eq!(point_coords_for("openrouter", "anthropic/claude-haiku-5.5"), None);
+        // Groq's vision model placed 0 of 32 answers on the button.
+        assert_eq!(point_coords_for("groq", "qwen/qwen3.8-27b"), None);
+        assert_eq!(point_coords_for("nonesuch", "x"), None);
+        for p in CLOUD_PROVIDERS {
+            if let Some(a) = p.assistant {
+                assert!(
+                    a.point_coords.is_none() || a.multimodal_model.is_some(),
+                    "{}: a convention with no vision model to apply it to",
+                    p.id
+                );
+            }
         }
     }
 }

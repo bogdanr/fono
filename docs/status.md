@@ -64,6 +64,90 @@ Qwen, probed through OpenRouter only:
   `qwen-audio-3.1-tts-flash-senin_ro` spoke Romanian correctly, first
   byte 1.9 s. A voice is mandatory and must be the full id.
 
+## 2026-12-17 — Marks: three shapes, and gone on any key or click
+
+- **Shapes.** A mark is a ring, an outline (`Shape::Box`) or a line under
+  text (`Shape::Underline`). The `point` tool now always asks for the edges
+  of the thing (`left`, `top`, `right`, `bottom`) and a `shape`; a bare
+  `x`, `y` is still read and drawn as a ring.
+- **Boxes measured first** (`fono bench-point --boxes`, 40 buttons at
+  1920 px, each model in its own convention): `gpt-6-luna` 40 of 40 with
+  every edge within 8 px, median worst edge 0 px; Gemini 37 of 40, 2 px;
+  qwen4-35b 37 of 40, 3 px. The middle of the box was on the button 40 of 40
+  for all three. In the other convention: Gemini 0 of 40, qwen4 13 of 35.
+- **Live, on a form page** (button, text field, table, paragraph; three
+  providers, four questions). The search field and the cancelled order's row
+  were outlined tightly by all that marked them; the refund sentence was
+  outlined as a paragraph or a line. No model chose `underline` unasked.
+  Asked for the Save button (70 by 34 px), two of three said `ring`, and the
+  ring sat across the label, so Fono now decides ring or outline by size:
+  a ring only for things up to 36 px, an outline for anything larger.
+- **Clearing.** Marks go on the first key press, button press or touch
+  anywhere (XInput2 raw events on the root window, selected only while a
+  mark is up; a 0.3 s grace after it appears), and after 10 s. Escape alone
+  never reached the daemon once the turn was over.
+- `x11rb` gained the `xinput` feature, which the binary already had through
+  another crate.
+- Not checked: `underline` chosen by a model; scrolling as a way to clear;
+  the outline under a compositor (looked at only on Xvfb); the size gate.
+
+## 2026-12-16 — The assistant points at the screen (X11)
+
+Plan: `plans/2026-12-16-fono-show-me-pointing-v1.md`, Phases 2 and 3. Ask
+where a control is; the assistant looks at the focused window and draws a
+ring on it, with a label, and says one sentence. Fono draws only; it does
+not click.
+
+- **Marks** (`fono-overlay/src/marks.rs`, `backends/marks_x11.rs`). One
+  small override-redirect window per mark, drawn with `x11rb`, input shape
+  empty so clicks pass through, picture held as the background pixmap. With
+  a compositor it is a 32-bit window with soft edges; without one it is cut
+  to the shape of its solid pixels, so the screen is never covered. Marks
+  clear on the first key or button press anywhere, and after 10 s. Presses
+  are seen as XInput2 raw events on the root window, asked for only while a
+  mark is up; which key is not looked at. (Escape alone did not work: the
+  daemon only receives Escape while a turn is running, and a mark outlives
+  the turn.)
+  `x11rb` gained the `shape` feature; no new crate.
+- **Where a screenshot sits.** `CapturedImage::screen_rect`, read with
+  `xwininfo` for the window the capture tool grabbed, and dropped when the
+  image's proportions do not match it. Without it nothing is marked.
+- **`point` tool** (`fono-assistant/src/point.rs`). Offered on the request
+  that follows a screenshot, to the OpenAI-compatible backends, and only for
+  a provider's own vision model: `point_coords` in the catalogue says which
+  convention to ask in (OpenAI and OpenRouter image pixels, Gemini 0 to
+  1000). The model writes its spoken sentence in the same call (`say`), so a
+  pointing turn is two requests, not three. A position outside the image is
+  refused, not clamped.
+- **Checked against the live APIs** with `examples/smoke_point.rs` on an
+  Xvfb display showing the test page. "Where is the Margins button?" (centre
+  1610, 163): qwen4-35b marked 1607, 164 in 2.8 s; `gpt-6-luna` 1609, 163 in
+  2.4 s; Gemini 1609, 161 in 1.9 s. Under i3 with the window at 967, 7 and no
+  compositor, "Where is the Export button?" put the ring on the button for
+  qwen4 and Gemini (screenshot looked at). "Where is the Bluetooth switch?"
+  (not there) marked nothing and said so; "two plus two" took no screenshot.
+- **Two faults found on the way, both fixed.**
+  - A tool call from Gemini was dropped: the stream reader acted on a call
+    only when the stream ended with `finish_reason: "tool_calls"`, and
+    Gemini's OpenAI-compatible endpoint ends with `"stop"`. So `fono_screen`
+    and every user tool did nothing on Gemini. A call that arrived is now
+    acted on. Fragments of a second call in the same reply are ignored
+    rather than run into the first one's arguments.
+  - With `prefer_vision` on (the default) `[assistant.cloud].model` was
+    ignored wherever the provider has a vision model: the factory always
+    took the catalogue's. Giving OpenRouter a vision model would have
+    extended that to OpenRouter. A named model is now used as named.
+- **Not done.** Anthropic (no screenshot tool on that client). Wayland
+  (window positions are not available). The element route. The realtime
+  path. Several marks in one answer. `fono doctor` does not report any of
+  this. No ADR yet.
+- **Not checked.** Through a running daemon with the key and a voice, on
+  the real desktop: the example was not pointed at the real screen because
+  it would send the focused window to a provider. HiDPI (`Xft.dpi` is read,
+  only 96 dpi was looked at). Two monitors. The size gate: the disk has
+  about 2 GiB free, too little for a `release-slim` build.
+- The user's own config runs the assistant on Groq, which gets no `point`.
+
 ## 2026-12-16 — Pointing at the screen: Phase 0 measurements
 
 Plan: `plans/2026-12-16-fono-show-me-pointing-v1.md`. Nothing in the shipped
@@ -143,6 +227,27 @@ and once in image pixels. 480 questions, forced tool call.
   limit of 7,000 input tokens per minute (about 2,470 per question).
 - `qwen4-35b-a3b` in pixels: all 3 misses are at 1,600 px, on 96 and 200 px
   buttons.
+
+**Checking the benchmark, and repeat runs.**
+
+- Rectangles: headless Chromium's `getBoundingClientRect` for all 40 buttons
+  equals the generated rectangles exactly. On all three images, points just
+  outside each button are background.
+- Scoring: 1,813 answers from every run rescored by a separate script from
+  the HTML; 0 disagree with the benchmark's hit or miss.
+- `deepseek/deepseek-v4.1-flash-1017` (OpenRouter, $0.045 in, $0.25 out per
+  1M tokens), two runs: image pixels 79 of 80 and 79 of 80, median reply
+  0.6 s; 0 to 1000 scale 51 and 55 of 80.
+- `qwen/qwen4-35b-a3b`, three runs: image pixels 77, 78 and 78 of 80. All 7
+  misses are at 1,600 px, on wide buttons, right height, 123 to 406 px left
+  of centre; 5 of the 7 would hit if the x were read on the 0 to 1000 scale,
+  so on the larger image it sometimes writes x on the scale. At 1,280 px it
+  was 120 of 120. On the scale it scores 41 to 52 of 80 and left 2 to 11
+  questions unanswered.
+- Repeat runs moved a pixels score by at most 1 of 80, a scale score by up
+  to 7.
+- Still true of every figure: one easy page, forced tool call, one to three
+  runs.
 
 **OpenAI default moved to `gpt-6-luna`** (cleanup, assistant, vision; and
 `openai/gpt-6-luna` for cleanup on OpenRouter). The id alone would have broken

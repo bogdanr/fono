@@ -233,6 +233,7 @@ impl TurnDriver {
             pre_transcribed: Some(utterance.to_string()),
             prefer_vision: false,
             screen_capture_fn: None,
+            point: None,
             actions,
             active_window_context: None,
             // There is no audio to trim, and correcting spellings would edit

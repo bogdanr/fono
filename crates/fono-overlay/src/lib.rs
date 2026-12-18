@@ -319,6 +319,14 @@ pub mod r3d;
 ))]
 pub mod cortex;
 
+#[cfg(any(
+    feature = "real-window",
+    feature = "backend-x11",
+    feature = "backend-wlr",
+    feature = "backend-macos"
+))]
+pub mod marks;
+
 pub mod backend;
 pub mod backends;
 

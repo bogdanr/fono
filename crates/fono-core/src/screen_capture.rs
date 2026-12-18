@@ -29,6 +29,15 @@ pub enum CaptureSource {
     Region,
 }
 
+/// A rectangle of the screen, in screen pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// A successfully captured PNG image.
 #[derive(Debug, Clone)]
 pub struct CapturedImage {
@@ -37,6 +46,26 @@ pub struct CapturedImage {
     pub width: u32,
     pub height: u32,
     pub tool: String,
+    /// The part of the screen the image shows, when that is known. It is
+    /// what lets a position in the image be found again on the screen. Known
+    /// for automatic captures on X11; `None` for a region the user drew and
+    /// wherever the window's place cannot be asked for.
+    pub screen_rect: Option<ScreenRect>,
+}
+
+impl CapturedImage {
+    /// The screen pixel under a position in the image, given as fractions of
+    /// its width and height (0.0 is the left or top edge, 1.0 the right or
+    /// bottom). Fractions, so it does not matter whether the image was
+    /// reduced after capture. `None` when the image's place is unknown.
+    pub fn to_screen(&self, fx: f64, fy: f64) -> Option<(i32, i32)> {
+        let r = self.screen_rect?;
+        let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
+        Some((
+            r.x + (fx * f64::from(r.width)).round() as i32,
+            r.y + (fy * f64::from(r.height)).round() as i32,
+        ))
+    }
 }
 
 /// Errors returned by the capture pipeline.
@@ -354,12 +383,17 @@ impl GrabberProbe {
                         _ => CaptureSource::Region,
                     };
                     let (width, height) = parse_png_dimensions(&bytes).unwrap_or((0, 0));
+                    let screen_rect = (mode == CaptureMode::Automatic)
+                        .then(|| x11_rect_of(rung))
+                        .flatten()
+                        .filter(|r| same_shape(*r, width, height));
                     return Ok(CapturedImage {
                         png_bytes: bytes,
                         source,
                         width,
                         height,
                         tool: rung.tool_name().to_string(),
+                        screen_rect,
                     });
                 }
                 Err(CaptureError::Cancelled) => return Err(CaptureError::Cancelled),
@@ -639,6 +673,51 @@ fn active_window_id_xprop() -> Option<String> {
     }
 }
 
+/// Where on the screen an automatic capture by `rung` came from: the active
+/// window for the tools that grab it, the whole screen for the one that
+/// grabs everything. `None` off X11 and for tools whose target is not known.
+fn x11_rect_of(rung: RungKind) -> Option<ScreenRect> {
+    if std::env::var_os("DISPLAY").is_none() || !which_binary("xwininfo") {
+        return None;
+    }
+    let target = match rung {
+        RungKind::Scrot | RungKind::MaimAuto => vec!["-id".to_string(), active_window_id_xprop()?],
+        // `import` falls back to the whole screen when no window is active.
+        RungKind::ImportAuto => active_window_id_xprop()
+            .map_or_else(|| vec!["-root".to_string()], |id| vec!["-id".to_string(), id]),
+        RungKind::GnomeScreenshotAuto => vec!["-root".to_string()],
+        _ => return None,
+    };
+    let out = Command::new("xwininfo").args(&target).output().ok()?;
+    out.status.success().then(|| parse_xwininfo(&String::from_utf8_lossy(&out.stdout))).flatten()
+}
+
+/// Read a window's place on the screen out of `xwininfo`'s report.
+fn parse_xwininfo(text: &str) -> Option<ScreenRect> {
+    let field = |name: &str| {
+        text.lines().find_map(|l| l.trim().strip_prefix(name)).map(str::trim).map(str::to_owned)
+    };
+    Some(ScreenRect {
+        x: field("Absolute upper-left X:")?.parse().ok()?,
+        y: field("Absolute upper-left Y:")?.parse().ok()?,
+        width: field("Width:")?.parse().ok()?,
+        height: field("Height:")?.parse().ok()?,
+    })
+}
+
+/// Whether an image of `width` by `height` could be a picture of `rect`,
+/// possibly reduced: same proportions to within 1.5%. A mismatch means the
+/// tool captured something other than the window that was asked about, and
+/// a position mapped through the wrong rectangle is worse than none.
+fn same_shape(rect: ScreenRect, width: u32, height: u32) -> bool {
+    if rect.width == 0 || rect.height == 0 || width == 0 || height == 0 {
+        return false;
+    }
+    let a = f64::from(rect.width) / f64::from(rect.height);
+    let b = f64::from(width) / f64::from(height);
+    (a / b - 1.0).abs() < 0.015
+}
+
 // ── PNG dimension parser ──────────────────────────────────────────────────────
 
 /// Parse the width and height from a PNG header without pulling in an image
@@ -804,5 +883,45 @@ mod tests {
         // Non-private class with no rungs → NoToolAvailable (not PrivateWindow).
         let result = probe.capture(CaptureMode::Automatic, Some("firefox"));
         assert!(matches!(result, Err(CaptureError::NoToolAvailable)));
+    }
+
+    #[test]
+    fn xwininfo_report_is_read() {
+        let text = "\nxwininfo: Window id: 0x1c00003 \"kitty\"\n\n  Absolute upper-left X:  12\n  \
+                    Absolute upper-left Y:  34\n  Relative upper-left X:  0\n  Relative upper-left Y:  0\n  \
+                    Width: 1896\n  Height: 1130\n  Depth: 32\n";
+        assert_eq!(
+            parse_xwininfo(text),
+            Some(ScreenRect { x: 12, y: 34, width: 1896, height: 1130 })
+        );
+        assert_eq!(parse_xwininfo("xwininfo: error: No such window"), None);
+    }
+
+    #[test]
+    fn a_position_in_the_image_is_found_on_the_screen() {
+        let mut img = CapturedImage {
+            png_bytes: Vec::new(),
+            source: CaptureSource::Region,
+            width: 800,
+            height: 500,
+            tool: "test".into(),
+            screen_rect: Some(ScreenRect { x: 100, y: 50, width: 1600, height: 1000 }),
+        };
+        // The image is half the size of what it shows; fractions do not care.
+        assert_eq!(img.to_screen(0.0, 0.0), Some((100, 50)));
+        assert_eq!(img.to_screen(0.5, 0.5), Some((900, 550)));
+        assert_eq!(img.to_screen(1.0, 1.0), Some((1700, 1050)));
+        assert_eq!(img.to_screen(7.0, -3.0), Some((1700, 50)), "out of range is clamped");
+        img.screen_rect = None;
+        assert_eq!(img.to_screen(0.5, 0.5), None);
+    }
+
+    #[test]
+    fn a_rectangle_of_another_shape_is_not_trusted() {
+        let r = ScreenRect { x: 0, y: 0, width: 1920, height: 1200 };
+        assert!(same_shape(r, 1920, 1200));
+        assert!(same_shape(r, 1600, 1000), "reduced, same proportions");
+        assert!(!same_shape(r, 1896, 1130), "a window, not the screen");
+        assert!(!same_shape(r, 0, 0));
     }
 }

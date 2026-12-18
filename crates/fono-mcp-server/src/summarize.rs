@@ -384,6 +384,7 @@ async fn summarize_with_timeouts(
         history: Vec::new(),
         active_window_context: None,
         screen_capture: None,
+        point: None,
         actions: None,
         prefer_vision: false,
         max_new_tokens: Some(SUMMARY_MAX_NEW_TOKENS),

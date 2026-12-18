@@ -26,6 +26,9 @@ pub mod noop;
 #[cfg(all(feature = "backend-x11", target_os = "linux"))]
 pub mod winit_x11;
 
+#[cfg(all(feature = "backend-x11", target_os = "linux"))]
+pub mod marks_x11;
+
 #[cfg(all(feature = "backend-wlr", target_os = "linux"))]
 pub mod wayland_layer_shell;
 

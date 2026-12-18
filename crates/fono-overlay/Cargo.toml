@@ -45,7 +45,7 @@ real-window = [
 # X11 + winit + softbuffer backend (the original carryover path).
 # Linux X11 sessions only; on Wayland-only hosts the runtime probe
 # falls through to the wlr / xdg backends.
-backend-x11 = ["dep:winit", "dep:softbuffer", "dep:ab_glyph", "dep:libloading"]
+backend-x11 = ["dep:winit", "dep:softbuffer", "dep:ab_glyph", "dep:libloading", "dep:x11rb"]
 
 # wlr-layer-shell backend (sway, hyprland, river, KDE, COSMIC,
 # Wayfire, niri, labwc). On Wayland sessions without layer-shell
@@ -107,6 +107,9 @@ ab_glyph = { version = "0.2", optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { workspace = true, optional = true }
 softbuffer = { workspace = true, optional = true }
+# Draws the on-screen marks (`marks_x11`): shaped, click-through windows,
+# which winit does not offer. Already in the binary through fono-inject.
+x11rb = { workspace = true, optional = true }
 # Wayland-native backends. Pinned to SCTK 0.19 to match what winit
 # 0.30 already brings in transitively — keeps the lockfile graph
 # unified. wayland-protocols-wlr is direct only behind backend-wlr.
