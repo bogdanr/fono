@@ -1333,6 +1333,24 @@ async fn voices_cmd(paths: &Paths, action: VoicesCmd) -> Result<()> {
                 "Automatic assignment: {}",
                 if cfg.mcp.auto_assign_voices { "on" } else { "off" }
             );
+            let catalog = fono_mcp_server::voice_io::voice_catalog(&cfg);
+            let native = (cfg.mcp.auto_assign_voices && !palette.is_empty())
+                .then(|| {
+                    fono_mcp_server::voice_io::native_palette(&catalog, &cfg.general.languages)
+                })
+                .flatten();
+            if let Some((lang, native)) = native {
+                let names: Vec<&str> = native
+                    .voices()
+                    .iter()
+                    .filter_map(|v| catalog.find(&v.backend_id).map(|i| i.name.as_str()))
+                    .collect();
+                println!(
+                    "Automatic voices come from the {} voices for \"{lang}\": {}",
+                    names.len(),
+                    names.join(", ")
+                );
+            }
             if cfg.mcp.voices.is_empty() {
                 println!("\nNo per-program pins. Unpinned programs get a stable automatic voice.");
             } else {

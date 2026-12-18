@@ -31,6 +31,15 @@ Last updated: 2026-12-16
 - **Pins** still store what was typed (label, name or id). Labels stay
   because they survive a backend switch; an id does not.
 
+Native automatic voices: `VoiceCatalog::native_voices` (first
+non-English entry of `general.languages` with tagged voices, sorted by id)
+feeds `VoiceQuery::native`, used only by automatic assignment. Applies to
+Cartesia (ro 5, de 18) and Deepgram (ro 2, de 20); skipped when the backend
+has no palette (Fish, whose Romanian list includes novelty voices).
+Prompted by a Romanian `fono.speak` on Cartesia coming out in an English
+voice. The `language` sent to Cartesia made no audible difference with a
+Romanian voice reading English (listened 2026-12-16), so it is unchanged.
+
 Fish Audio, added as TTS backend `fish` (`crates/fono-tts/src/fish.rs`):
 
 - `POST /v1/tts`, model in a header, `format: pcm` with `sample_rate:

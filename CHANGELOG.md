@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Deepgram voice chosen in settings is used.** Fono ignored it and
+  always spoke with the default Deepgram voice, so every voice in the
+  settings list played the same.
 - **Dictated letters outside your keyboard layout are no longer lost in
   busy terminals.** On X11, letters such as Romanian "ă" or "ș" could vanish
   when typed into a terminal redrawing a heavy program ("să și" arrived as
@@ -16,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for 1.5 s, then puts your keymap back as it was.
 
 ### Changed
+
+- **The settings voice picker is always a list** with a play button per
+  voice and the number of voices above it. The search box appears only
+  when there are more than 30 voices; the language and gender filters
+  whenever the provider tags its voices that way.
+
+- **Agents get voices in your language.** When your languages include one
+  other than English, each agent's automatic voice is one of the provider's
+  voices for that language: on Cartesia, Romanian speakers get its five
+  Romanian voices instead of English ones that read Romanian with an
+  English accent. Cartesia and Deepgram tag their voices by language;
+  other providers are unchanged. Pinned voices and `tts.voice` are
+  unchanged.
 
 - **OpenAI cleanup and the OpenAI assistant use `gpt-6-luna`**, up from
   `gpt-5.6-luna`. Through OpenRouter, cleanup uses `openai/gpt-6-luna`. A

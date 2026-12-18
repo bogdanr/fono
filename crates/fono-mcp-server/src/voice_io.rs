@@ -544,6 +544,12 @@ pub fn resolve_program_voice(
     explicit: Option<&str>,
 ) -> Option<String> {
     let palette = active_palette(cfg);
+    let catalog = voice_catalog(cfg);
+    // A provider with no palette (Fish Audio) gives agents its default
+    // voice; its library is uncurated, so it does not get a native pool
+    // either.
+    let native =
+        (!palette.is_empty()).then(|| native_palette(&catalog, &cfg.general.languages)).flatten();
     let resolved =
         fono_core::voice_resolver::resolve_voice(&fono_core::voice_resolver::VoiceQuery {
             palette: &palette,
@@ -552,11 +558,32 @@ pub fn resolve_program_voice(
             pins: &cfg.mcp.voices,
             voice_gender: &cfg.mcp.voice_gender,
             auto_assign: cfg.mcp.auto_assign_voices,
+            native: native.as_ref().map(|(_, p)| p),
         })?;
     // The resolver passes anything that is not a label through as an id.
     // It may be a voice's name ("Ioana"): send that voice's id instead.
-    let named = voice_catalog(cfg).find(&resolved).map(|v| v.id.clone());
+    let named = catalog.find(&resolved).map(|v| v.id.clone());
     Some(named.unwrap_or(resolved))
+}
+
+/// The provider's voices for the user's first non-English language, as a
+/// palette for automatic per-program voices, with that language's code.
+/// `None` when the user speaks only English or the provider lists no
+/// voice for their languages; agents then get palette voices as before.
+#[must_use]
+pub fn native_palette(
+    catalog: &fono_core::voice_catalog::VoiceCatalog,
+    languages: &[String],
+) -> Option<(String, fono_core::voice_palette::Palette)> {
+    use fono_core::voice_palette::{Gender, Palette, PaletteVoice};
+    let (lang, voices) = catalog.native_voices(languages)?;
+    let voices = voices
+        .into_iter()
+        .map(|v| {
+            PaletteVoice::new(v.id.clone(), Gender::parse(&v.gender).unwrap_or(Gender::Neutral))
+        })
+        .collect();
+    Some((lang, Palette::new(voices)))
 }
 
 /// Every voice the active cloud TTS backend offers: the list cached from

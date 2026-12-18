@@ -397,6 +397,26 @@ pub fn parse_deepgram_models(body: &serde_json::Value) -> Vec<VoiceInfo> {
         .collect()
 }
 
+impl VoiceCatalog {
+    /// The voices for the first language in `languages` other than
+    /// English that this provider has voices for, with that language.
+    /// A voice counts only when it names the language; one tied to no
+    /// language is left out. Sorted by id, so a refreshed list with the
+    /// same voices keeps each agent's voice. `None` when the user speaks
+    /// only English or the provider has nothing for their languages.
+    #[must_use]
+    pub fn native_voices(&self, languages: &[String]) -> Option<(String, Vec<&VoiceInfo>)> {
+        languages.iter().map(|l| bare_lang(l)).filter(|l| !l.is_empty() && l != "en").find_map(
+            |lang| {
+                let mut voices: Vec<&VoiceInfo> =
+                    self.voices.iter().filter(|v| v.languages.contains(&lang)).collect();
+                voices.sort_by(|a, b| a.id.cmp(&b.id));
+                (!voices.is_empty()).then_some((lang, voices))
+            },
+        )
+    }
+}
+
 /// Parse one page of Fish Audio's `GET /model` (`{ "items": [ { _id,
 /// title, languages, tags, description } ] }`). Fish puts the gender in
 /// `tags` as `male`/`female`. The note is the start of the description.
@@ -443,6 +463,29 @@ pub fn parse_fish_page(body: &serde_json::Value) -> Vec<VoiceInfo> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn native_voices_take_the_first_language_with_voices() {
+        let v = |id: &str, langs: &[&str]| VoiceInfo {
+            id: id.into(),
+            name: id.into(),
+            gender: "female".into(),
+            languages: langs.iter().map(|l| (*l).to_string()).collect(),
+            note: String::new(),
+        };
+        let cat = VoiceCatalog {
+            backend: "x".into(),
+            fetched_at_unix: 0,
+            voices: vec![v("en1", &["en"]), v("ro2", &["ro"]), v("any", &[]), v("ro1", &["ro"])],
+        };
+        let langs = |l: &[&str]| l.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        // German has no voices here, so Romanian is used; English never is.
+        let (lang, voices) = cat.native_voices(&langs(&["en", "de", "ro-RO"])).unwrap();
+        assert_eq!(lang, "ro");
+        assert_eq!(voices.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["ro1", "ro2"]);
+        assert!(cat.native_voices(&langs(&["en"])).is_none());
+        assert!(cat.native_voices(&langs(&["de"])).is_none());
+    }
 
     #[test]
     fn parses_fish_models() {

@@ -472,9 +472,26 @@ fn build_cartesia(
 
 #[cfg(feature = "deepgram")]
 fn build_deepgram(cfg: &Tts, secrets: &Secrets) -> Result<Arc<dyn TextToSpeech>> {
-    let (key_ref, model_override, _voice_override) = resolve_cloud(cfg, &TtsBackend::Deepgram);
+    let (key_ref, model_override, voice_override) = resolve_cloud(cfg, &TtsBackend::Deepgram);
     let key = resolve_key(&key_ref, &TtsBackend::Deepgram, secrets)?;
-    Ok(Arc::new(crate::deepgram::DeepgramTts::new(key, model_override)))
+    Ok(Arc::new(crate::deepgram::DeepgramTts::new(
+        key,
+        deepgram_model(cfg, voice_override, model_override),
+    )))
+}
+
+/// Deepgram names the voice in the model id (`aura-2-thalia-en`), so a
+/// chosen Deepgram voice replaces the model. A voice left over from another
+/// provider (a Cartesia UUID) is ignored rather than sent as a model.
+#[cfg(feature = "deepgram")]
+fn deepgram_model(
+    cfg: &Tts,
+    voice_override: Option<String>,
+    model_override: Option<String>,
+) -> Option<String> {
+    resolve_voice(cfg, voice_override)
+        .filter(|v| v.starts_with("aura-") || v.starts_with("flux-"))
+        .or(model_override)
 }
 
 #[cfg(not(feature = "deepgram"))]
@@ -686,6 +703,20 @@ mod tests {
         let mut secrets = Secrets::default();
         secrets.insert("DEEPGRAM_API_KEY", "dg-test");
         assert!(build_tts(&cfg, &secrets, &[], std::path::Path::new("")).unwrap().is_some());
+    }
+
+    #[cfg(feature = "deepgram")]
+    #[test]
+    fn deepgram_voice_picks_the_model() {
+        let with = |voice: &str| TtsCfg { voice: voice.into(), ..TtsCfg::default() };
+        let model = Some("flux-sienna-en".to_string());
+        assert_eq!(
+            deepgram_model(&with("aura-2-orion-en"), None, model.clone()).as_deref(),
+            Some("aura-2-orion-en")
+        );
+        let cartesia = with("26aa0590-65e4-436e-8dd9-b02e6caa5a37");
+        assert_eq!(deepgram_model(&cartesia, None, model.clone()), model);
+        assert_eq!(deepgram_model(&with(""), None, None), None);
     }
 
     #[cfg(feature = "elevenlabs")]

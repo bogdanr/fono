@@ -18,7 +18,9 @@
 //! 3. **Automatic assignment** — when `auto_assign_voices` is on and a
 //!    program key is known, a deterministic hash of the (normalised)
 //!    program name selects a voice from the gender-filtered palette,
-//!    stable across restarts.
+//!    stable across restarts. When the caller passes a `native` pool
+//!    (the provider's voices for the user's language), the voice comes
+//!    from that pool instead.
 //! 4. **Default** — `None`; the caller uses the backend default voice.
 //!
 //! A gender preference (`[mcp].voice_gender`) filters the palette
@@ -47,6 +49,11 @@ pub struct VoiceQuery<'a> {
     pub voice_gender: &'a str,
     /// `[mcp].auto_assign_voices`.
     pub auto_assign: bool,
+    /// Voices native to the user's first non-English language, when the
+    /// provider has any. Automatic assignment picks from these instead
+    /// of the palette, so a Romanian speaker's agents get Romanian voices.
+    /// Labels and pins still resolve against `palette`.
+    pub native: Option<&'a Palette>,
 }
 
 /// Resolve the concrete backend voice id for a TTS call, per the
@@ -83,7 +90,8 @@ pub fn resolve_voice(q: &VoiceQuery) -> Option<String> {
     // 3. Automatic, deterministic per-program assignment.
     if q.auto_assign || force_auto {
         if let Some(program) = program {
-            return auto_assign(q.palette, program, parse_gender_pref(q.voice_gender));
+            let pool = q.native.filter(|p| !p.is_empty()).unwrap_or(q.palette);
+            return auto_assign(pool, program, parse_gender_pref(q.voice_gender));
         }
     }
 
@@ -207,7 +215,44 @@ mod tests {
         gender: &'a str,
         auto: bool,
     ) -> VoiceQuery<'a> {
-        VoiceQuery { palette: p, program, explicit, pins, voice_gender: gender, auto_assign: auto }
+        VoiceQuery {
+            palette: p,
+            program,
+            explicit,
+            pins,
+            voice_gender: gender,
+            auto_assign: auto,
+            native: None,
+        }
+    }
+
+    /// Automatic assignment draws from the native pool when there is one;
+    /// a label still names a palette voice, and an empty pool changes
+    /// nothing.
+    #[test]
+    fn native_pool_feeds_automatic_assignment_only() {
+        let p = palette();
+        let ro = Palette::new(vec![
+            PaletteVoice::new("ro-f", Gender::Female),
+            PaletteVoice::new("ro-m", Gender::Male),
+        ]);
+        let pins = BTreeMap::new();
+        let mut q = query(&p, Some("opencode"), None, &pins, "", true);
+        q.native = Some(&ro);
+        let got = resolve_voice(&q).unwrap();
+        assert!(got.starts_with("ro-"), "{got}");
+        q.voice_gender = "male";
+        assert_eq!(resolve_voice(&q).as_deref(), Some("ro-m"));
+        q.explicit = Some("female 1");
+        assert_eq!(
+            resolve_voice(&q).as_deref(),
+            Some(p.by_label("female 1").unwrap().backend_id.as_str())
+        );
+        let empty = Palette::default();
+        let mut q = query(&p, Some("opencode"), None, &pins, "", true);
+        let plain = resolve_voice(&q);
+        q.native = Some(&empty);
+        assert_eq!(resolve_voice(&q), plain);
     }
 
     #[test]

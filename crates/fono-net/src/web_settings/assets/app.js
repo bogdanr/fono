@@ -526,13 +526,12 @@ function ttsLocalPanel() {
 }
 
 // Cloud voice picker. The provider's voices come from /api/voices, loaded
-// the first time its panel is shown. A short list is a dropdown. A long
-// one (Cartesia has 1,000 voices) is a search box with a language and a
-// gender filter over a list capped at VOICE_SHOWN. A provider with no
-// list (OpenRouter), or one still loading, gets the free-text box, and a
-// voice id already in the config that is not in the list stays selected.
+// the first time its panel is shown, as a list with a play button per
+// voice. Above VOICE_SHOWN voices (Cartesia has 1,000) the list gets a
+// search box with a language and a gender filter and shows VOICE_SHOWN
+// matches. A provider with no list (OpenRouter), or one still loading,
+// gets the free-text box.
 const voiceLists = {};
-const VOICE_DROPDOWN_MAX = 30;
 const VOICE_SHOWN = 30;
 // What the search box and filters hold, kept across section re-renders.
 // `lang` is 'mine' (the configured languages), 'all', or one code.
@@ -597,9 +596,11 @@ function voiceResults(p) {
   const found = voiceMatches(list.voices, myVoiceLangs(), voicePick);
   // Each row is a play button, which speaks the Test sentence in that
   // voice without choosing it, and the name, which chooses it.
+  // The "Provider default" row has no play button: an empty voice would
+  // play the configured one, not the provider's.
   const item = (id, name, detail) => '<div class="voice-opt' + (id === cur ? ' on' : '') + '">'
-    + '<button type="button" class="voice-play" data-voice-play="' + esc(id) + '" title="Hear this voice" aria-label="Hear '
-    + esc(name) + '">' + ICON.play + '</button>'
+    + (id ? '<button type="button" class="voice-play" data-voice-play="' + esc(id) + '" title="Hear this voice" aria-label="Hear '
+      + esc(name) + '">' + ICON.play + '</button>' : '<span class="voice-play"></span>')
     + '<button type="button" class="voice-name" data-voice-pick="' + esc(id) + '" aria-pressed="' + (id === cur) + '">'
     + '<span class="lbl">' + esc(name) + '</span><span class="desc">' + esc(detail) + '</span></button>'
     + '<span class="voice-st"></span></div>';
@@ -615,8 +616,14 @@ function voiceResults(p) {
     : 'No voice matches. Try another language or fewer words.') + '</div>';
   return out;
 }
-function voiceSearch(p, list) {
+function voicePicker(p, list) {
   if (voicePick.backend !== p) voicePick = { backend: p, q: '', lang: 'mine', gender: '' };
+  const cur = gv('tts.voice', '');
+  const known = list.voices.find((v) => v.id === cur);
+  const now = cur ? (known ? voiceLabel(known) : cur) : 'Provider default';
+  const n = list.voices.length;
+  const label = n.toLocaleString('en') + (n === 1 ? ' voice' : ' voices');
+  const desc = 'Now: ' + esc(now) + '.' + (list.problem ? ' ' + esc(list.problem) : '');
   const mine = myVoiceLangs();
   const count = {};
   list.voices.forEach((v) => (v.languages || []).forEach((l) => { count[l] = (count[l] || 0) + 1; }));
@@ -624,20 +631,25 @@ function voiceSearch(p, list) {
     .sort((x, y) => langName(x).localeCompare(langName(y)));
   const o = (val, lbl, cur) => '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(lbl) + '</option>';
   const langOpt = (c) => o(c, langName(c) + ' (' + (count[c] || 0) + ')', voicePick.lang);
-  const langSel = '<select class="select" data-voice-lang aria-label="Language">'
-    + (mine.length ? o('mine', 'Your languages', voicePick.lang) : '')
-    + mine.map(langOpt).join('') + others.map(langOpt).join('')
-    + o('all', 'All languages', mine.length ? voicePick.lang : 'all') + '</select>';
-  const genderSel = '<select class="select" data-voice-gender aria-label="Gender">'
-    + o('', 'Any gender', voicePick.gender) + o('female', 'Female', voicePick.gender)
-    + o('male', 'Male', voicePick.gender) + '</select>';
-  const cur = gv('tts.voice', '');
-  const known = list.voices.find((v) => v.id === cur);
-  const now = cur ? (known ? voiceLabel(known) : cur) : 'Provider default';
-  return row('Voice', 'Now: ' + esc(now) + '. ' + list.voices.length.toLocaleString('en')
-    + ' voices. Press \u25b6 to hear one, its name to use it.' + (list.problem ? ' ' + esc(list.problem) : ''),
-    '<input class="input" type="search" data-voice-q placeholder="Search name, accent, style…" value="'
-    + esc(voicePick.q) + '" style="width:220px" aria-label="Search voices" />' + langSel + genderSel)
+  // Each control appears only when it can narrow the list: the search box
+  // above VOICE_SHOWN voices, the language filter when voices name their
+  // language, the gender filter when voices name their gender.
+  const search = n > VOICE_SHOWN
+    ? '<input class="input" type="search" data-voice-q placeholder="Search name, accent, style…" value="'
+      + esc(voicePick.q) + '" style="width:220px" aria-label="Search voices" />'
+    : '';
+  const langSel = Object.keys(count).length
+    ? '<select class="select" data-voice-lang aria-label="Language">'
+      + (mine.length ? o('mine', 'Your languages', voicePick.lang) : '')
+      + mine.map(langOpt).join('') + others.map(langOpt).join('')
+      + o('all', 'All languages', mine.length ? voicePick.lang : 'all') + '</select>'
+    : '';
+  const genderSel = list.voices.some((v) => v.gender === 'male' || v.gender === 'female')
+    ? '<select class="select" data-voice-gender aria-label="Gender">'
+      + o('', 'Any gender', voicePick.gender) + o('female', 'Female', voicePick.gender)
+      + o('male', 'Male', voicePick.gender) + '</select>'
+    : '';
+  return row(label, desc, search + langSel + genderSel)
     + '<div class="voice-list" id="voice-results">' + voiceResults(p) + '</div>';
 }
 function voiceRow(p) {
@@ -648,25 +660,7 @@ function voiceRow(p) {
   if (!list.voices.length) {
     return row('Voice', esc(list.problem || 'Voice id. Empty = provider default.'), free);
   }
-  if (list.voices.length > VOICE_DROPDOWN_MAX) return voiceSearch(p, list);
-  const cur = gv('tts.voice', '');
-  const mine = myVoiceLangs();
-  const forMe = (v) => !v.languages || !v.languages.length || v.languages.some((l) => mine.indexOf(l) >= 0);
-  const opt = (v) => '<option value="' + esc(v.id) + '"' + (v.id === cur ? ' selected' : '') + '>'
-    + esc(voiceLabel(v)) + '</option>';
-  const first = list.voices.filter(forMe), rest = list.voices.filter((v) => !forMe(v));
-  let opts = '<option value=""' + (cur ? '' : ' selected') + '>Provider default</option>';
-  if (cur && !list.voices.some((v) => v.id === cur)) {
-    opts += '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>';
-  }
-  opts += rest.length
-    ? '<optgroup label="Your languages">' + first.map(opt).join('') + '</optgroup>'
-      + '<optgroup label="Other languages">' + rest.map(opt).join('') + '</optgroup>'
-    : first.map(opt).join('');
-  const desc = list.voices.length + ' voices. Press Test to hear the one you picked.'
-    + (list.problem ? ' ' + esc(list.problem) : '');
-  return row('Voice', desc,
-    '<select class="select" data-bind="tts.voice" data-kind="text" style="max-width:340px">' + opts + '</select>');
+  return voicePicker(p, list);
 }
 // Redraw only the result list, so the search box keeps its focus.
 function voiceFilterChanged() {

@@ -629,6 +629,15 @@ Resolution precedence, highest first:
 3. Automatic stable assignment (when `auto_assign_voices = true`).
 4. The backend default voice.
 
+**Automatic voices speak your language.** When `general.languages` has a
+language other than English and the backend has voices tagged with it,
+automatic assignment picks from those, using the first such language in
+the list. With `languages = ["en", "ro"]` on Cartesia, agents get one of
+its five Romanian voices, which read English too, with an accent. Backends
+whose voices carry no language (ElevenLabs, OpenAI, Gemini, Groq) use their
+palette as before, and Fish Audio keeps its default voice. `fono voices
+list` names the voices automatic assignment draws from.
+
 A pin that names a slot the active backend doesn't have (e.g. after you
 switch backends) degrades gracefully to automatic assignment rather than
 erroring. Manage everything through the guided CLI:
@@ -663,12 +672,11 @@ it. Use a voice by its **name** or its id anywhere a voice is accepted:
 `fono voices preview Ioana`, `fono speak --voice Ioana`, `fono voices set
 chat-cli Ioana`, or `voice = "…"` under `[tts]`. When two voices share a
 name, the name picks the first one listed and the id picks exactly one.
-The settings page offers the same list as a picker. Up to 30 voices it is
-a dropdown. Above that it is a search box (name, accent, style, language)
-with a language and a gender filter, showing 30 matches at a time. The
-play button beside a voice speaks the Test sentence in it without
-choosing it. The
-language filter starts on `general.languages`, the non-English ones first,
+The settings page offers the same list as a picker: click a voice's name
+to use it, or its play button to hear the Test sentence in it without
+choosing it. A language and a gender filter appear when the provider tags
+its voices that way, and above 30 voices a search box (name, accent,
+style, language) too, with 30 matches shown at a time. The language filter starts on `general.languages`, the non-English ones first,
 since a provider has few voices for those and hundreds for English.
 
 Where the list comes from:
