@@ -24,7 +24,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 async-trait = { workspace = true }
 futures = { workspace = true }
 fono-core = { path = "../fono-core" }
@@ -45,3 +44,7 @@ realfft = "3"
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
+
+# Empty on purpose: this crate does not yet pass the pedantic/nursery
+# workspace lints, so it does not inherit them.
+[lints]

@@ -13,9 +13,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fono-core = { path = "../fono-core" }
 anyhow = { workspace = true }
-thiserror = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }
 global-hotkey = { workspace = true }
@@ -30,8 +28,6 @@ x11-dl = "2.21"
 ashpd = { version = "0.9", default-features = false, features = ["tokio"] }
 futures = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-toml = "0.8"
-dirs = "5"
 
 # `RegisterHotKey` binds each hotkey to a message-only window owned by
 # the listener thread, so that thread must pump its Win32 message queue

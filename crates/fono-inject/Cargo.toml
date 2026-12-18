@@ -24,10 +24,8 @@ x11-focus = ["dep:x11rb"]
 x11-paste = ["dep:x11rb"]
 
 [dependencies]
-fono-core = { path = "../fono-core" }
 anyhow = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 tracing = { workspace = true }
 enigo = { workspace = true, optional = true }
 x11rb = { workspace = true, optional = true }

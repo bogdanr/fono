@@ -98,3 +98,7 @@ path = "src/bin/fono-bench.rs"
 [[bench]]
 name = "orchestrator"
 harness = false
+
+# Empty on purpose: this crate does not yet pass the pedantic/nursery
+# workspace lints, so it does not inherit them.
+[lints]
