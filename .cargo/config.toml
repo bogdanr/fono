@@ -58,6 +58,16 @@ rustflags = [
     "-C", "link-arg=-Wl,--hash-style=gnu",
 ]
 
+# Windows MSVC: link the C and C++ runtime into fono.exe (/MT), so it starts
+# on a Windows without the Visual C++ Redistributable. Every C/C++ library
+# in the link must be /MT too: `cc` follows this flag on its own, the
+# CMake builds of llama.cpp and whisper.cpp take LLAMA_STATIC_CRT and
+# CMAKE_MSVC_RUNTIME_LIBRARY from [env] below, and the prebuilt
+# onnxruntime.lib comes from fono-voice's `onnxruntime-1.24.2-mt` release.
+# A /MD object left in the link fails it with LNK2038.
+[target.'cfg(all(target_os = "windows", target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
+
 [target.'cfg(all(target_os = "windows", target_env = "gnu"))']
 rustflags = [
     "-C", "link-arg=-Wl,--gc-sections",
@@ -99,6 +109,19 @@ rustflags = [
 # `[env]` table values are only set if not already present in the
 # inherited environment, so the override above is non-destructive.
 [env]
+# 0. The static MSVC runtime for llama.cpp and whisper.cpp (see the
+#    windows-msvc rustflags above). Both are read only for MSVC targets:
+#    llama-cpp-sys-2 passes LLAMA_STATIC_CRT to the cmake crate's
+#    `static_crt`, and both sys crates forward CMAKE_* variables to CMake,
+#    whose runtime default would otherwise add /MD after the /MT flags.
+#    CMAKE_MSVC_RUNTIME_LIBRARY is read only under policy CMP0091 NEW, which
+#    whisper.cpp's old `cmake_minimum_required` leaves OLD: CMake then puts
+#    /MD in CMAKE_CXX_FLAGS_RELEASE, after cc's -MT, and /MD wins (LNK2038).
+#    The policy default turns it on; it means nothing to other compilers,
+#    so it is safe in this target-blind table, unlike the flags themselves.
+LLAMA_STATIC_CRT = "1"
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"
 # 4. Static libstdc++ for the `ort`/`ort-sys` link (Phase 1.2, ADR 0032).
 #    `ort-sys` defaults to emitting a *dynamic* `-lstdc++`
 #    (build/static_link/mod.rs:20-33), which pulls `libstdc++.so.6` into

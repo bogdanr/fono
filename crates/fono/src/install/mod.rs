@@ -38,7 +38,19 @@ pub use macos::{
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::{doctor_state, login_autostart, run_install, run_uninstall, set_login_autostart};
+pub use windows::{
+    adopt_on_launch, doctor_state, login_autostart, run_install, run_uninstall, set_login_autostart,
+};
+
+/// Install on a plain launch from outside the install folder, and hand
+/// over to the installed copy (`true`: this process should exit). Only
+/// Windows does this: a downloaded `.exe` is double-clicked there, while
+/// Linux and macOS installs go through `fono install` or a package.
+#[cfg(not(target_os = "windows"))]
+#[allow(clippy::unnecessary_wraps)] // same signature as the Windows one
+pub fn adopt_on_launch() -> anyhow::Result<bool> {
+    Ok(false)
+}
 
 /// Post-update hook: on macOS, re-seal the app bundle after `fono
 /// update` swapped the binary inside it, so the TCC Accessibility grant

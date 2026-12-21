@@ -86,6 +86,16 @@ fn log_file(home: &Path) -> PathBuf {
 // Embedded plists
 // ---------------------------------------------------------------------
 
+/// The app icon, `Contents/Resources/fono.icns`: what Finder, System
+/// Settings and the permission prompts show for Fono. The phi mark from
+/// the website on Apple's icon grid, 16 to 512 px.
+const APP_ICON: &[u8] = include_bytes!("../../../../packaging/assets/fono.icns");
+
+/// Put the icon in the bundle. Before signing: the seal covers it.
+fn write_icon(bundle: &Path) -> Result<()> {
+    write_atomic(&bundle.join("Contents").join("Resources").join("fono.icns"), APP_ICON, 0o644)
+}
+
 /// `Contents/Info.plist` for the assembled bundle. `LSUIElement` keeps
 /// Fono out of the Dock and Cmd+Tab (menu-bar app); the microphone
 /// usage string is mandatory for bundled apps — first mic access
@@ -103,6 +113,8 @@ fn info_plist(version: &str) -> String {
 	<key>CFBundleDisplayName</key>
 	<string>Fono</string>
 	<key>CFBundleExecutable</key>
+	<string>fono</string>
+	<key>CFBundleIconFile</key>
 	<string>fono</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
@@ -502,6 +514,8 @@ pub fn resign_after_update(installed_at: &Path, new_version: Option<&str>) -> Op
         let plist = bundle.join("Contents").join("Info.plist");
         if plist.exists() {
             let _ = write_atomic(&plist, info_plist(v).as_bytes(), 0o644);
+            // A bundle made before the icon existed gets it now.
+            let _ = write_icon(&bundle);
         }
     }
     let want = if signing_identity_present() { Signing::LocalCert } else { Signing::AdHoc };
@@ -553,6 +567,7 @@ pub fn run_install(mode: InstallModeArg, dry_run: bool) -> Result<()> {
         info_plist(env!("CARGO_PKG_VERSION")).as_bytes(),
         0o644,
     )?;
+    write_icon(&bundle)?;
     eprintln!("  · {}", bundle.display());
 
     // 2. Stable signing identity + signature
@@ -851,6 +866,9 @@ mod tests {
         // Mandatory for bundled apps: first mic access crashes without it.
         assert!(p.contains("NSMicrophoneUsageDescription"));
         assert!(p.contains(env!("CARGO_PKG_VERSION")));
+        // Finder and the permission prompts show this icon.
+        assert!(p.contains("<key>CFBundleIconFile</key>\n\t<string>fono</string>"));
+        assert!(APP_ICON.starts_with(b"icns"));
     }
 
     #[test]

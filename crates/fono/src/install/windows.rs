@@ -10,6 +10,14 @@
 //!    `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\fono`
 //!    pointing at the installed binary (quoted, so a profile path with
 //!    spaces still launches), so the daemon starts at the next login.
+//! 3. Puts a `Fono` shortcut in the Start menu and an entry in
+//!    Settings > Apps (`HKCU\...\Uninstall\Fono`) that runs
+//!    `fono uninstall`.
+//!
+//! Nobody has to type `fono install`: a `fono.exe` started with no
+//! arguments from anywhere else (a double click in Downloads) does the
+//! same, then starts the installed copy and exits ([`adopt_on_launch`]).
+//! An upgrade that way keeps the user's choice about starting at login.
 //!
 //! `fono doctor` tells a self-managed install apart from an ad-hoc
 //! binary on `PATH` by *inference* — the installed binary present under
@@ -25,8 +33,9 @@
 //! size is the top project priority, and registry writes work fine over
 //! a headless SSH session, unlike an interactive-window-station API).
 //!
-//! `fono uninstall` deletes the Run value and the `%LOCALAPPDATA%\fono\`
-//! directory, but deliberately keeps the user's config and history
+//! `fono uninstall` deletes the Run value, the shortcut, the Settings
+//! entry and the `%LOCALAPPDATA%\fono\` directory (after it exits, when
+//! it is the installed copy that runs it, as from Settings), but deliberately keeps the user's config and history
 //! under `%APPDATA%\fono\` — mirroring the Linux/macOS behaviour of
 //! preserving user data across a reinstall.
 //!
@@ -44,6 +53,15 @@ use crate::install::InstallModeArg;
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 /// Value name written under the Run key.
 const RUN_VALUE: &str = "fono";
+/// The Settings > Apps entry.
+const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fono";
+/// Names Fono's notifications "Fono", with its icon, instead of "Windows
+/// PowerShell" (`notify-rust`'s default sender). The id is
+/// [`fono_core::notify::WINDOWS_APP_ID`].
+const APP_ID_KEY: &str = r"HKCU\Software\Classes\AppUserModelId\org.fono.app";
+/// The icon notifications show, written beside the binary; the same
+/// file the `.exe` carries as a resource.
+const APP_ICON: &[u8] = include_bytes!("../../../../packaging/assets/fono.ico");
 
 // ---------------------------------------------------------------------
 // Layout (per-user, %LOCALAPPDATA%-relative)
@@ -64,14 +82,32 @@ fn installed_binary() -> Result<PathBuf> {
     Ok(install_dir()?.join("fono.exe"))
 }
 
+/// `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Fono.lnk`.
+fn start_menu_shortcut() -> Result<PathBuf> {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(r"Microsoft\Windows\Start Menu\Programs\Fono.lnk"))
+        .ok_or_else(|| anyhow!("%APPDATA% is not set; cannot place the Start menu shortcut"))
+}
+
 // ---------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------
 
 /// Run a command, capturing stdout+stderr. `Ok((success, combined))` on
 /// spawn success.
+///
+/// With no console window: the daemon is a GUI program, and each
+/// `reg.exe` or `powershell` it ran would otherwise flash one.
 fn run_out(prog: &str, args: &[&str]) -> Result<(bool, String)> {
-    let out = Command::new(prog).args(args).output().with_context(|| format!("spawn {prog}"))?;
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = Command::new(prog)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .with_context(|| format!("spawn {prog}"))?;
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&out.stderr));
     Ok((out.status.success(), text))
@@ -113,6 +149,87 @@ fn query_run_key() -> Option<String> {
         .and_then(|l| l.split("REG_SZ").nth(1))
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+// ---------------------------------------------------------------------
+// Start menu shortcut and the Settings > Apps entry
+// ---------------------------------------------------------------------
+
+/// Write the Start menu shortcut through the shell's own COM object,
+/// driven by PowerShell as the registry is by `reg.exe`: no COM
+/// bindings in the binary.
+fn write_shortcut(lnk: &Path, exe: &Path) -> Result<()> {
+    // PowerShell single-quoted strings: a quote is written twice.
+    let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
+    let icon = format!("'{},0'", exe.display().to_string().replace('\'', "''"));
+    let script = format!(
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut({lnk}); \
+         $s.TargetPath = {exe}; $s.WorkingDirectory = {dir}; $s.IconLocation = {icon}; \
+         $s.Description = 'Voice dictation and assistant'; $s.Save()",
+        lnk = quote(lnk),
+        exe = quote(exe),
+        dir = quote(exe.parent().unwrap_or(exe)),
+    );
+    if let Some(dir) = lnk.parent() {
+        std::fs::create_dir_all(dir)
+            .with_context(|| format!("create Start menu folder {}", dir.display()))?;
+    }
+    let (ok, out) = run_out("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script])?;
+    if !ok || !lnk.exists() {
+        bail!("could not write the Start menu shortcut {}: {}", lnk.display(), out.trim());
+    }
+    Ok(())
+}
+
+/// Register Fono in Settings > Apps so it can be removed from there.
+fn write_uninstall_entry(exe: &Path) -> Result<()> {
+    let quoted = format!("\"{}\"", exe.display());
+    let size_kb = std::fs::metadata(exe).map_or(0, |m| m.len() / 1024).to_string();
+    let dir = exe.parent().unwrap_or(exe).display().to_string();
+    let strings: [(&str, String); 8] = [
+        ("DisplayName", "Fono".into()),
+        ("DisplayVersion", env!("CARGO_PKG_VERSION").into()),
+        ("Publisher", "Fono".into()),
+        ("DisplayIcon", format!("{},0", exe.display())),
+        ("InstallLocation", dir),
+        ("UninstallString", format!("{quoted} uninstall")),
+        ("QuietUninstallString", format!("{quoted} uninstall")),
+        ("URLInfoAbout", "https://fono.page".into()),
+    ];
+    let dwords =
+        [("NoModify", "1".to_string()), ("NoRepair", "1".into()), ("EstimatedSize", size_kb)];
+    let values = strings
+        .iter()
+        .map(|(k, v)| (*k, "REG_SZ", v))
+        .chain(dwords.iter().map(|(k, v)| (*k, "REG_DWORD", v)));
+    for (name, kind, value) in values {
+        let (ok, out) =
+            run_out("reg", &["add", UNINSTALL_KEY, "/v", name, "/t", kind, "/d", value, "/f"])?;
+        if !ok {
+            bail!("could not register Fono in Settings > Apps ({name}): {}", out.trim());
+        }
+    }
+    Ok(())
+}
+
+fn delete_uninstall_entry() -> bool {
+    let _ = run_out("reg", &["delete", APP_ID_KEY, "/f"]);
+    run_out("reg", &["delete", UNINSTALL_KEY, "/f"]).map(|(ok, _)| ok).unwrap_or(false)
+}
+
+/// Register the notification sender name and icon.
+fn write_app_id(dir: &Path) -> Result<()> {
+    let icon = dir.join("fono.ico");
+    std::fs::write(&icon, APP_ICON).with_context(|| format!("write {}", icon.display()))?;
+    let icon = icon.display().to_string();
+    for (name, value) in [("DisplayName", "Fono"), ("IconUri", icon.as_str())] {
+        let (ok, out) =
+            run_out("reg", &["add", APP_ID_KEY, "/v", name, "/t", "REG_SZ", "/d", value, "/f"])?;
+        if !ok {
+            bail!("could not register Fono's notification name ({name}): {}", out.trim());
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -172,6 +289,7 @@ pub fn run_install(mode: InstallModeArg, dry_run: bool) -> Result<()> {
         println!("fono install --dry-run (Windows, per-user — no elevation) — would perform:");
         println!("  · copy the running binary -> {}", bin.display());
         println!("  · write autostart value {RUN_KEY}\\{RUN_VALUE} -> \"{}\"", bin.display());
+        println!("  · add a Start menu shortcut and a Settings > Apps entry");
         println!("  · the daemon then starts automatically at your next login");
         return Ok(());
     }
@@ -182,21 +300,12 @@ pub fn run_install(mode: InstallModeArg, dry_run: bool) -> Result<()> {
     // running fono.exe would otherwise lock the destination file).
     shutdown_existing_daemon();
 
-    // 1. Copy the binary into place.
     let src = std::env::current_exe().context("resolve current_exe")?;
-    let src = std::fs::canonicalize(&src).unwrap_or(src);
-    std::fs::create_dir_all(&dir)
-        .with_context(|| format!("create install dir {}", dir.display()))?;
-    if src != bin {
-        std::fs::copy(&src, &bin).with_context(|| {
-            format!("copy {} -> {} (is a fono daemon still running?)", src.display(), bin.display())
-        })?;
-    }
+    place(&src, &dir, &bin)?;
     eprintln!("  · {}", bin.display());
-
-    // 2. Autostart registry value.
     set_run_key(&bin)?;
     eprintln!("  · {RUN_KEY}\\{RUN_VALUE}");
+    eprintln!("  · Start menu and Settings > Apps");
 
     println!();
     println!("Fono installed. It will start automatically the next time you log in.");
@@ -207,12 +316,151 @@ pub fn run_install(mode: InstallModeArg, dry_run: bool) -> Result<()> {
     Ok(())
 }
 
+/// Copy `src` to `bin` and add the Start menu shortcut and the Settings
+/// entry. A `bin` still held by an old daemon that has not exited yet is
+/// moved aside first: Windows lets a running `.exe` be renamed, not
+/// overwritten.
+fn place(src: &Path, dir: &Path, bin: &Path) -> Result<()> {
+    let src = std::fs::canonicalize(src).unwrap_or_else(|_| src.to_path_buf());
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("create install dir {}", dir.display()))?;
+    if !same_file(&src, bin) && std::fs::copy(&src, bin).is_err() {
+        let aside = bin.with_extension("exe.old");
+        let _ = std::fs::remove_file(&aside);
+        std::fs::rename(bin, &aside)
+            .with_context(|| format!("move the old {} aside", bin.display()))?;
+        std::fs::copy(&src, bin)
+            .with_context(|| format!("copy {} -> {}", src.display(), bin.display()))?;
+    }
+    write_shortcut(&start_menu_shortcut()?, bin)?;
+    write_uninstall_entry(bin)?;
+    write_app_id(dir)?;
+    Ok(())
+}
+
+/// Two paths naming the same file. Windows paths are not case-sensitive.
+fn same_file(a: &Path, b: &Path) -> bool {
+    let canon = |p: &Path| {
+        std::fs::canonicalize(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+            .to_string_lossy()
+            .to_lowercase()
+    };
+    canon(a) == canon(b)
+}
+
+/// A binary cargo just built: its folder is a cargo profile folder.
+fn is_cargo_build(exe: &Path) -> bool {
+    exe.parent().is_some_and(|d| d.join(".fingerprint").is_dir() && d.join("deps").is_dir())
+}
+
+/// The version in a `fono.exe`'s version resource (`build.rs` writes it),
+/// read without running the file: an old build could open a dialog.
+/// `None` for builds from before the resource existed.
+fn version_of(exe: &Path) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, VS_FIXEDFILEINFO,
+    };
+    let path: Vec<u16> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let root: Vec<u16> = "\\".encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: the buffer is the size Windows asked for; the fixed info
+    // pointer points into it and is read only while it lives.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(path.as_ptr(), std::ptr::null_mut());
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        if GetFileVersionInfoW(path.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let mut fixed: *mut std::ffi::c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        if VerQueryValueW(data.as_ptr().cast(), root.as_ptr(), &raw mut fixed, &raw mut len) == 0
+            || fixed.is_null()
+            || (len as usize) < std::mem::size_of::<VS_FIXEDFILEINFO>()
+        {
+            return None;
+        }
+        let info = &*fixed.cast::<VS_FIXEDFILEINFO>();
+        Some(format!(
+            "{}.{}.{}",
+            info.dwFileVersionMS >> 16,
+            info.dwFileVersionMS & 0xFFFF,
+            info.dwFileVersionLS >> 16
+        ))
+    }
+}
+
+/// Install on a plain launch from anywhere but the install folder.
+///
+/// A `fono.exe` started with no arguments from Downloads or the Desktop
+/// copies itself to `%LOCALAPPDATA%\fono`, adds the Start menu shortcut
+/// and the Settings entry, starts at login when this is the first
+/// install, and hands over to the installed copy. Returns `true` when it
+/// did and this process should exit.
+///
+/// Left alone: the installed copy itself, a binary cargo built (a
+/// developer's), one under Program Files (placed there by someone with
+/// rights, as `fono update` already assumes), `FONO_NO_SELF_INSTALL=1`.
+/// A binary no newer than the installed one (and the same file at the
+/// same version) just starts the installed copy rather than downgrade it.
+pub fn adopt_on_launch() -> Result<bool> {
+    let exe = std::env::current_exe().context("resolve current_exe")?;
+    let bin = installed_binary()?;
+    if same_file(&exe, &bin)
+        || is_cargo_build(&exe)
+        || fono_update::is_package_managed(&exe)
+        || std::env::var_os("FONO_NO_SELF_INSTALL").is_some_and(|v| v == "1")
+    {
+        return Ok(false);
+    }
+    let first = !bin.exists();
+    let installed = if first { None } else { version_of(&bin) };
+    let ours = env!("CARGO_PKG_VERSION");
+    // Replace a copy that is older, or has no version (made before the
+    // resource existed). The same version is left alone unless the file
+    // differs, which is how a rebuilt test binary gets in.
+    let replace = match &installed {
+        None => true,
+        Some(v) if v == ours => {
+            std::fs::metadata(&bin).map(|m| m.len()).ok()
+                != std::fs::metadata(&exe).map(|m| m.len()).ok()
+        }
+        Some(v) => fono_update::is_newer(ours, v),
+    };
+    if replace {
+        // The daemon running now may be the old installed copy, or this
+        // same download started earlier; either holds files we replace.
+        shutdown_existing_daemon();
+        place(&exe, &install_dir()?, &bin)?;
+        if first {
+            set_run_key(&bin)?;
+        }
+        tracing::info!(
+            "installed {} to {} ({})",
+            env!("CARGO_PKG_VERSION"),
+            bin.display(),
+            if first { "first install" } else { "replacing the installed copy" }
+        );
+    }
+    std::process::Command::new(&bin)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .with_context(|| format!("start {}", bin.display()))?;
+    Ok(true)
+}
+
 pub fn run_uninstall(dry_run: bool) -> Result<()> {
     let dir = install_dir()?;
     let has_run_value = query_run_key().is_some();
     let has_dir = dir.exists();
+    let lnk = start_menu_shortcut()?;
 
-    if !has_run_value && !has_dir {
+    if !has_run_value && !has_dir && !lnk.exists() {
         bail!(
             "no fono installation detected ({}\\{} / {}); nothing to uninstall",
             RUN_KEY,
@@ -229,6 +477,7 @@ pub fn run_uninstall(dry_run: bool) -> Result<()> {
         if has_dir {
             println!("  · remove {}", dir.display());
         }
+        println!("  · remove the Start menu shortcut and the Settings > Apps entry");
         println!("  · keep %APPDATA%\\fono (config + history)");
         return Ok(());
     }
@@ -246,7 +495,41 @@ pub fn run_uninstall(dry_run: bool) -> Result<()> {
         }
     }
 
-    if has_dir {
+    let _ = std::fs::remove_file(&lnk);
+    delete_uninstall_entry();
+    eprintln!("  · removed the Start menu shortcut and the Settings > Apps entry");
+
+    // Run from Settings > Apps, this is the installed fono.exe, and a
+    // running .exe cannot be deleted. A detached `cmd` removes the
+    // folder once this process has exited.
+    let running_inside = std::env::current_exe().is_ok_and(|e| {
+        let (e, d) = (e.to_string_lossy().to_lowercase(), dir.to_string_lossy().to_lowercase());
+        e.starts_with(&d)
+    });
+    if has_dir && running_inside {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        let script = format!("ping -n 3 127.0.0.1 >NUL & rmdir /S /Q \"{}\"", dir.display());
+        // `raw_arg`: cmd.exe does not read the escaped quotes Rust would
+        // put round the script.
+        let started = Command::new("cmd")
+            .arg("/C")
+            .raw_arg(&script)
+            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .spawn();
+        match started {
+            Ok(_) => eprintln!("  · {} is removed once this exits", dir.display()),
+            Err(e) => eprintln!("  · could not remove {} ({e}); delete it manually", dir.display()),
+        }
+        fono_core::notify::send(
+            "Fono uninstalled",
+            "Your settings and history are kept in %APPDATA%\\fono.",
+            "dialog-information",
+            5_000,
+            fono_core::notify::Urgency::Normal,
+        );
+    } else if has_dir {
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => eprintln!("  · removed {}", dir.display()),
             Err(e) => eprintln!(

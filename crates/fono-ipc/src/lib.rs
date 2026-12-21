@@ -115,6 +115,10 @@ pub enum Request {
     Cancel,
     /// Graceful shutdown.
     Shutdown,
+    /// Open the settings page in the browser, as the tray's Settings item
+    /// does. Sent by a second plain `fono` launch (a click on the Start
+    /// menu shortcut while Fono already runs) instead of failing.
+    OpenSettings,
     /// MCP server is starting a voice interaction with the user
     /// (`fono.listen`, `fono.speak`, or `fono.confirm`). The daemon
     /// increments an internal depth counter and — on the 0→1

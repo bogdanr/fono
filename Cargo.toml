@@ -124,7 +124,12 @@ whisper-rs = { version = "0.16", features = ["tracing_backend", "llama-ggml"] }
 # `libstdc++` on the link line early enough for GNU ld to satisfy C++
 # references from both llama.cpp and whisper.cpp without retaining a
 # dynamic `libstdc++.so.6` `NEEDED` entry.
-llama-cpp-2 = { version = "0.1", default-features = false, features = ["openmp", "static-openmp", "static-stdcxx"] }
+#
+# OpenMP is switched on per platform in fono-core's manifest, not here:
+# Windows builds without it, because MSVC's OpenMP runtime (VCOMP140.DLL)
+# has no static form and would keep the Visual C++ Redistributable a
+# requirement. ggml then uses its own thread pool.
+llama-cpp-2 = { version = "0.1", default-features = false, features = ["static-stdcxx"] }
 # Raw bindings sibling of llama-cpp-2 (same version line, already in the
 # binary's graph via llama-cpp-2 — net-zero on size). Used only by
 # `fono-core::brain_tap` to reach `cb_eval` on the context params and the

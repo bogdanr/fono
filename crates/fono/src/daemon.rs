@@ -533,6 +533,18 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                                 "update check: new version available {current} -> {} ({})",
                                 rel.version, rel.html_url
                             );
+                            // Said once per start: the check runs only then.
+                            fono_core::notify::send(
+                                &format!("Fono {} is available", rel.version),
+                                &format!(
+                                    "You have {current}. Choose \"Update to {}\" in the \
+                                     Fono tray menu, or run `fono update`.",
+                                    rel.tag
+                                ),
+                                "software-update-available",
+                                10_000,
+                                fono_core::notify::Urgency::Normal,
+                            );
                         }
                     }
                     fono_update::UpdateStatus::UpToDate { current: c } => {
@@ -569,6 +581,9 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
     // exits cleanly while dictation + overlay continue.
     // ---------------------------------------------------------------
     let graphical = crate::is_graphical_session();
+    // Actions that arrive over IPC but belong to the tray's dispatcher
+    // (`Request::OpenSettings`); served beside the tray's own.
+    let (ipc_tray_tx, mut ipc_tray_rx) = mpsc::unbounded_channel::<TrayAction>();
     let (tray, mut tray_rx) = if !graphical {
         debug!("tray skipped (headless: no graphical session)");
         let (_tx, rx) = mpsc::unbounded_channel::<TrayAction>();
@@ -1258,7 +1273,12 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
         let web_ctl_for_tray = Arc::clone(&web_settings);
         let wake_tray = wake.clone();
         tokio::spawn(async move {
-            while let Some(ta) = tray_rx.recv().await {
+            loop {
+                let ta = tokio::select! {
+                    Some(ta) = tray_rx.recv() => ta,
+                    Some(ta) = ipc_tray_rx.recv() => ta,
+                    else => break,
+                };
                 debug!("tray action: {ta:?}");
                 match ta {
                     TrayAction::ToggleRecording => {
@@ -1703,11 +1723,12 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                 let wake_for_ipc = wake.clone();
                 let paths_for_ipc = paths.clone();
                 let shutdown_for_ipc = shutdown_tx.clone();
+                let tray_actions_for_ipc = ipc_tray_tx.clone();
                 tokio::spawn(async move {
                     if let Err(e) = handle_client(
                         stream, fsm, action_tx, orch, registry, tray_for_ipc, mcp_activity,
                         mcp_floor, mcp_cancel_tx, cancel_ctrl_for_ipc, wake_for_ipc,
-                        paths_for_ipc, shutdown_for_ipc,
+                        paths_for_ipc, shutdown_for_ipc, tray_actions_for_ipc,
                     )
                     .await
                     {
@@ -2204,6 +2225,7 @@ async fn handle_client(
     wake: crate::wake::WakeHandle,
     paths: Paths,
     shutdown_tx: mpsc::UnboundedSender<&'static str>,
+    tray_actions: mpsc::UnboundedSender<TrayAction>,
 ) -> Result<()> {
     let req: Request = read_frame(&mut stream).await?;
     // Read live-preview from the orchestrator's post-reload config
@@ -2433,6 +2455,15 @@ async fn handle_client(
                 }
             }
             return Ok(());
+        }
+        Request::OpenSettings => {
+            // Handled where the tray's own Settings item is, which starts
+            // the settings listener when it is not running yet.
+            if tray_actions.send(TrayAction::OpenSettingsWeb).is_ok() {
+                Response::Ok
+            } else {
+                Response::Error("the settings page cannot be opened from here".into())
+            }
         }
         Request::Shutdown => {
             // Reply first: the installers wait for this answer before they

@@ -29,6 +29,7 @@
 set -eu
 
 ORT_VERSION="${ORT_VERSION:-1.24.2}"
+RELEASE_TAG_FROM_ENV="${RELEASE_TAG:-}"
 RELEASE_TAG="${RELEASE_TAG:-onnxruntime-${ORT_VERSION}}"
 BASE_URL="${BASE_URL:-https://github.com/bogdanr/fono-voice/releases/download}"
 
@@ -103,7 +104,7 @@ sha_for_triple() {
 		echo "5c9136439fe6d29f80f441d925bff725c75cd211501537888b42270bf7f931f2"
 		;;
 	x86_64-pc-windows-msvc)
-		echo "d4a8b27573bc86a35655b2eb6f56c2cfe49f01d5fb6bfc37ad6ca4a8d3a0a857"
+		echo "1f6962a24fd3883cd6371301572fa029b0c5694c2a60ea24bf19541ef3b92e0e"
 		;;
 	*)
 		echo ""
@@ -118,6 +119,10 @@ case "${TRIPLE}" in
 *-pc-windows-*)
 	LIB_FILE="onnxruntime.lib"
 	ASSET="onnxruntime-${TRIPLE}.lib.xz"
+	# Built with the static C runtime (/MT) since 2026-12-19, to match
+	# fono.exe's `+crt-static`; published under its own tag so the /MD
+	# library older Fono versions pin stays where it is.
+	[ -n "${RELEASE_TAG_FROM_ENV}" ] || RELEASE_TAG="onnxruntime-${ORT_VERSION}-mt"
 	;;
 *)
 	LIB_FILE="libonnxruntime.a"

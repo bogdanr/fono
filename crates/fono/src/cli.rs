@@ -942,6 +942,26 @@ pub async fn run(cli: Cli) -> Result<()> {
 
     match cli.cmd {
         None => {
+            // Windows: a download started by double click installs itself
+            // and hands over to the installed copy. Failing to install
+            // is not a reason not to run.
+            match crate::install::adopt_on_launch() {
+                Ok(true) => return Ok(()),
+                Ok(false) => {}
+                Err(e) => tracing::warn!("could not install this copy of Fono: {e:#}"),
+            }
+            // Fono already runs: a click on its shortcut or icon opens the
+            // settings page, as a second launch of a desktop app brings the
+            // running one forward, instead of a "failed to start" error.
+            if !needs_wizard && crate::is_graphical_session() {
+                let sockets = paths.client_ipc_socket_candidates();
+                let ask = fono_ipc::request_any(&sockets, &Request::OpenSettings);
+                let answered = tokio::time::timeout(std::time::Duration::from_secs(2), ask).await;
+                if matches!(answered, Ok(Ok(fono_ipc::Response::Ok))) {
+                    tracing::info!("fono is already running; opened its settings page");
+                    return Ok(());
+                }
+            }
             if needs_wizard {
                 // The interactive wizard requires a TTY (`dialoguer` reads
                 // arrow keys / "yes" prompts straight from stdin and aborts

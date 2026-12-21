@@ -571,10 +571,10 @@ jobs:
   # release artefact ships (plan Phase 13/14), mirroring how the macOS
   # job was promoted in its Phase 12.
   #
-  # The Windows size + import-table gate is deliberately absent: the
-  # Linux `size-budget` job is ELF/readelf-based and structurally
-  # Linux-only, and `size-budget-macos` is its Mach-O sibling. The
-  # PE/dumpbin equivalent is deferred to Windows port plan Phase 14.
+  # There is no Windows size gate. The import-table gate (dumpbin: no
+  # debug C runtime, no DLL outside an allowlist) runs on the shipped
+  # release-slim .exe in release.yml, "Verify Windows DLL imports"; this
+  # job builds the dev profile, which is not what ships.
   windows:
     name: Build & test (windows-2022)
     runs-on: windows-2022

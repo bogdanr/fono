@@ -103,6 +103,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# OpenMP for ggml everywhere but Windows (see the workspace manifest).
+# Target-specific features do not leak to other targets with resolver 2.
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+llama-cpp-2 = { workspace = true, optional = true, features = ["openmp", "static-openmp"] }
+
 # Mach bindings for the hardware probe (hw.memsize, hw.physicalcpu,
 # host_statistics64). Linux keeps reading /proc directly.
 [target.'cfg(target_os = "macos")'.dependencies]

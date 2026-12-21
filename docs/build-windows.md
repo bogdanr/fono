@@ -442,21 +442,73 @@ elevation (`crates/fono/src/install/windows.rs`).
   the binary under `%LOCALAPPDATA%\fono\` plus the Run value — and
   reports "self-installed via `fono install`" (no marker file is
   written; this mirrors the marker-free macOS installer).
-- **`fono uninstall`.** Removes the Run value and the
-  `%LOCALAPPDATA%\fono\` directory, but keeps `%APPDATA%\fono\` (config
-  + history) so a reinstall picks up where you left off.
-- **`--server` is Linux-only.** `fono install --server` is refused on
-  Windows (there is no Windows service install), matching macOS. Run
-  `fono` manually with `[server.wyoming].enabled = true` if you need
-  the Wyoming server.
-- **Why `reg.exe`, not `winreg`.** The installer shells out to the
-  built-in `reg.exe` rather than adding the `winreg` crate — it mirrors
-  the macOS installer's `launchctl`/`security` subprocess style, needs
-  no `unsafe`, and keeps the binary dependency-free. Registry writes
-  (unlike `RegisterHotKey`) work fine over headless SSH, so the whole
-  install/uninstall roundtrip is verifiable remotely — no interactive
-  desktop needed. The only manual check is that the Run entry actually
-  launches the daemon at a real login.
+- **Start menu and Settings > Apps (2026-12-19).** The install also writes
+  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Fono.lnk` (through
+  PowerShell's `WScript.Shell`, so no COM bindings in the binary) and
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fono`, whose
+  `UninstallString` runs `fono.exe uninstall`.
+- **Installing by double click (2026-12-19).** `fono.exe` started with no
+  arguments from anywhere but `%LOCALAPPDATA%\fono\` installs itself as
+  above and starts the installed copy (`install::adopt_on_launch`). The
+  Run value is written on a first install only, so an upgrade keeps the
+  user's choice. Skipped for the installed copy, a binary in a cargo
+  profile folder (`deps\` and `.fingerprint\` beside it), anything under
+  Program Files, `FONO_NO_SELF_INSTALL=1`, and a binary older than the
+  installed one (which is started instead).
+- **Notifications as Fono (2026-12-19).** The install registers the
+  AppUserModelID `org.fono.app` under
+  `HKCU\Software\Classes\AppUserModelId` (`DisplayName`, `IconUri` to a
+  `fono.ico` written beside the binary); `fono_core::notify` sends as it
+  once that icon file exists, so toasts read "Fono" instead of
+  `notify-rust`'s default "Windows PowerShell". Checked on Windows 10 22H2.
+- **Second launch (2026-12-19).** A plain `fono` that finds a daemon asks
+  it over IPC (`Request::OpenSettings`) to open the settings page and
+  exits, instead of failing to bind the pipe. All platforms.
+- **No console flashes.** The installer's `reg.exe` and `powershell` run
+  with `CREATE_NO_WINDOW`: the daemon is a GUI-subsystem program and calls
+  them at start (autostart reconcile) and on a self-install.
+- **rsync keeps mtimes.** `scripts/win-remote.sh push` preserves the
+  Linux file times, so an edit older than the last remote build is not
+  seen as a change by cargo. Hit with `build.rs`; `touch` it remotely.
+- **Icon and version resource (2026-12-19).** `crates/fono/build.rs` writes
+  `fono.res` (the icon from `packaging/assets/fono.ico` and a
+  `VS_VERSIONINFO`) and hands it to `link.exe` as an input, so neither
+  `rc.exe` nor a build crate is needed. The version block is byte-identical
+  to `llvm-rc`'s for the same `.rc`.
+- **`fono uninstall`.** Removes the Run value, the shortcut, the Settings
+  entry and the `%LOCALAPPDATA%\fono\` directory, but keeps
+  `%APPDATA%\fono\` (config + history) so a reinstall picks up where you
+  left off. Run from Settings > Apps it is the installed `fono.exe`
+  itself; a detached `cmd` removes the folder a few seconds after it
+  exits.
+- **The C runtime (2026-12-19).** `fono.exe` links the C and C++ runtime
+  in (`+crt-static`, `.cargo/config.toml`), so it starts on a Windows
+  without the Visual C++ Redistributable. Before, release `.exe`s imported
+  `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, `MSVCP140.dll` and
+  `VCOMP140.DLL`, none of which ship with Windows. What it takes:
+  - every C/C++ object built `/MT`. `cc` follows `crt-static` on its own;
+    llama.cpp and whisper.cpp get `LLAMA_STATIC_CRT=1`,
+    `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` and
+    `CMAKE_POLICY_DEFAULT_CMP0091=NEW` from `[env]` (both sys crates
+    forward `CMAKE_*` to CMake; without the policy, whisper.cpp's old
+    `cmake_minimum_required` ignores the runtime variable and CMake's
+    default `/MD` beats cc's `-MT`); the minimal `onnxruntime.lib` is
+    built with `--enable_msvc_static_runtime` (fono-voice's
+    `build-onnxruntime.yml`) and published under the fono-voice release
+    `onnxruntime-1.24.2-mt`, which `scripts/fetch-onnxruntime.sh` uses
+    for the Windows triple. A `/MD` object left over fails the link with
+    LNK2038.
+  - after swapping `onnxruntime.lib` at the same path, delete
+    `target\<profile>\build\ort-sys*` and `deps\libort_sys-*`: `ort-sys`
+    copies the library's objects into its rlib, so the old ones stay in.
+    Likewise delete `build\whisper-rs-sys*` when the runtime flags change,
+    because CMake keeps its cached flags.
+  - no OpenMP on Windows: MSVC's runtime for it (`VCOMP140.DLL`) has no
+    static form. `fono-core` asks for llama-cpp-2's `openmp` features on
+    other targets only, and ggml uses its own thread pool.
+  The release workflow's "Verify Windows DLL imports" step allows system
+  DLLs only, and fails on the debug runtime (`ucrtbased.dll`, `*D.dll`),
+  which old dev builds linked.
 
 ## Self-update on Windows
 

@@ -267,7 +267,11 @@ fono-inject = { path = "../fono-inject", features = ["enigo-backend"] }
 # across module-feature unions between releases). windows-sys is already
 # in Cargo.lock (pulled transitively by cpal), so this adds no
 # new-to-project crate and is net-zero on binary size.
+#
+# `Win32_Storage_FileSystem`: the version resource of an installed
+# fono.exe (`install::windows::version_of`), read without running it.
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
+    "Win32_Storage_FileSystem",
     "Win32_System_Console",
 ] }

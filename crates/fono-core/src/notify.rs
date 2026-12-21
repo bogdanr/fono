@@ -19,7 +19,7 @@
 // macOS/Windows backends go through `notify-rust` (no subprocess).
 #[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::sync::OnceLock;
 
 /// Notification urgency. On Linux this maps to `notify-send --urgency`;
@@ -101,6 +101,26 @@ fn send_linux(summary: &str, body: &str, icon: &str, timeout_ms: u32, urgency: U
     }
 }
 
+/// The AppUserModelID Fono's Windows notifications are sent as. The
+/// installer registers it with the name "Fono" and the app icon
+/// (`HKCU\Software\Classes\AppUserModelId\org.fono.app`, beside a
+/// `fono.ico` in `%LOCALAPPDATA%\fono`).
+#[cfg(target_os = "windows")]
+pub const WINDOWS_APP_ID: &str = "org.fono.app";
+
+/// Whether the installer registered [`WINDOWS_APP_ID`]. Without that,
+/// notifications sent as it may not show, so an uninstalled `fono.exe`
+/// keeps `notify-rust`'s default sender. Its icon file stands in for the
+/// registry value: the installer writes both, and a file costs no process.
+#[cfg(target_os = "windows")]
+fn windows_app_id_registered() -> bool {
+    static REGISTERED: OnceLock<bool> = OnceLock::new();
+    *REGISTERED.get_or_init(|| {
+        std::env::var_os("LOCALAPPDATA")
+            .is_some_and(|d| std::path::Path::new(&d).join("fono").join("fono.ico").is_file())
+    })
+}
+
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn send_via_notify_rust(summary: &str, body: &str, icon: &str, timeout_ms: u32, urgency: Urgency) {
     use notify_rust::{Notification, Timeout};
@@ -110,13 +130,13 @@ fn send_via_notify_rust(summary: &str, body: &str, icon: &str, timeout_ms: u32, 
     // (NSUserNotification) and Windows (toast) backends have no urgency
     // concept, so it is consumed here without a wire equivalent.
     let _ = urgency;
-    match Notification::new()
-        .summary(summary)
-        .body(body)
-        .icon(icon)
-        .timeout(Timeout::Milliseconds(timeout_ms))
-        .show()
-    {
+    let mut note = Notification::new();
+    note.summary(summary).body(body).icon(icon).timeout(Timeout::Milliseconds(timeout_ms));
+    #[cfg(target_os = "windows")]
+    if windows_app_id_registered() {
+        note.app_id(WINDOWS_APP_ID);
+    }
+    match note.show() {
         Ok(_) => tracing::debug!("notify-rust: sent ({summary})"),
         Err(e) => tracing::warn!("notify-rust: failed to send ({summary}): {e}"),
     }

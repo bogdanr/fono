@@ -568,6 +568,45 @@ jobs:
           fi
           echo "${imports}"
 
+      - name: Verify Windows DLL imports
+        # PE analogue of the NEEDED and dylib gates: every DLL the shipped
+        # .exe imports must be on this list. Two failures it exists for:
+        #  - the debug C runtime (ucrtbased.dll, VCRUNTIME140D.dll, ...):
+        #    a C/C++ dependency built in its Debug configuration. Such a
+        #    binary pops "Debug Assertion Failed" dialogs and does not start
+        #    at all without Visual Studio installed. Old dev builds did both.
+        #  - a DLL that is not part of Windows. That includes the Visual C++
+        #    Redistributable's (VCRUNTIME140*, MSVCP140, VCOMP140,
+        #    api-ms-win-crt-*): fono.exe links the C runtime in
+        #    (`+crt-static`, docs/build-windows.md), so it starts on a
+        #    Windows without the Redistributable, and a /MD library slipping
+        #    back in shows up here.
+        # msvc-dev-cmd above puts dumpbin on PATH.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = Join-Path ($env:CARGO_TARGET_DIR ?? 'target') "release-slim\$env:BIN_NAME.exe"
+          $allowed = @(
+            'advapi32.dll', 'bcrypt.dll', 'bcryptprimitives.dll', 'comctl32.dll', 'dbghelp.dll',
+            'dwmapi.dll', 'gdi32.dll', 'gdiplus.dll', 'iphlpapi.dll', 'kernel32.dll', 'ntdll.dll',
+            'ole32.dll', 'oleaut32.dll', 'shell32.dll', 'user32.dll', 'version.dll', 'ws2_32.dll'
+          )
+          $imports = & dumpbin /nologo /dependents $bin |
+            ForEach-Object { $_.Trim() } | Where-Object { $_ -match '\.dll$' } |
+            ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique
+          if (-not $imports) { throw "dumpbin listed no imports for $bin" }
+          # api-ms-win-core-* and -shcore-* are Windows' own API sets;
+          # api-ms-win-crt-* would mean the C runtime is dynamic again.
+          $bad = $imports | Where-Object {
+            ($_ -notlike 'api-ms-win-*' -or $_ -like 'api-ms-win-crt-*') -and $allowed -notcontains $_
+          }
+          $imports
+          if ($bad) {
+            Write-Host "Unexpected DLL imports in ${bin}:"
+            $bad
+            exit 1
+          }
+
       - name: Stage release binary + internal staging tarball
         shell: bash
         run: |
