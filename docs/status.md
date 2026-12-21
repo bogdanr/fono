@@ -1,5 +1,123 @@
 # Fono — Project Status
-Last updated: 2026-12-16
+Last updated: 2026-12-21
+
+## 2026-12-21 — Release 0.24.0 prepared
+
+Version 0.24.0: every provider's voices in a picker (and by name), speech on
+each provider's current model (OpenAI Realtime, Eleven v4 Turbo, Sonic 3.6,
+Deepgram Flux, Fish Audio), agents' voices in your language, screen capture
+on macOS/Windows/Wayland, experimental pointing, Windows install on first
+launch with the static C runtime and an icon, and the wake-word model picker,
+meter and `sensitivity` → `threshold` rename. CHANGELOG (the Unreleased
+section had two Added and two Fixed lists, now one each), ROADMAP (v0.24.0 in
+Recently shipped and Shipped; "Hey Fono" back to in progress), README and
+docs/install.md (Windows: open the download, no Redistributable) updated.
+fono-voice's `windows-static-crt` branch is merged into its `main`, so a full
+rebuild of the minimal runtimes keeps Windows /MT.
+
+`owned_ttf_parser` 0.25.1 was yanked from crates.io (cargo-deny's advisory
+check fails on it); 0.25.3 needs `ab_glyph` 0.2.33, so both moved. `serde_json`
+in fono-inject is Linux-only now (an unused-dependency warning on macOS).
+
+Size: 25,693,232 B (`release-slim`), +455,168 B over 0.23.0's 25,238,064 B;
+under the 25 MiB budget. fmt, clippy, 2352 tests, cargo-deny (licenses,
+advisories, sources) pass on Linux; clippy on the Mac. Each of the three
+feature commits was checked on its own (fmt, clippy, tests). The final tree
+was not built on Windows (the ThinkPad was off); the release workflow builds
+it and checks its DLL imports.
+
+
+## 2026-12-19 — Windows: install on first launch, static C runtime
+
+- **Install on launch** (`install::windows::adopt_on_launch`): a plain
+  `fono.exe` started outside `%LOCALAPPDATA%\fono` copies itself there,
+  writes the Start menu shortcut (PowerShell `WScript.Shell`), the
+  Settings > Apps entry (`HKCU\...\Uninstall\Fono`), the notification
+  AppUserModelID (`org.fono.app`) and, on a first install only, the Run
+  value; then starts the installed copy. Versions compared through the
+  VERSIONINFO resource (`version.dll`), never by running the old file.
+  Checked on the ThinkPad (Windows 10 22H2): replaced the July debug
+  build, shortcut with icon, Settings entry, Run value, no dialogs.
+  Uninstall from Settings not run.
+- **Second launch** sends `Request::OpenSettings`; checked (Firefox opened
+  "Fono Settings"). **Notifications** read "Fono" with the icon; checked
+  with a toast sent as `org.fono.app`. **Update** check at start now also
+  notifies.
+- **Icons**: `packaging/assets/fono.{svg,ico,icns}` from the site's phi
+  mark. `build.rs` writes `fono.res` (icon group + VERSIONINFO) by hand
+  and passes it to `link.exe`; the VERSIONINFO bytes equal `llvm-rc`'s.
+  `Fono.app` gets `fono.icns` and `CFBundleIconFile` (built and tested on
+  the Mac; not looked at in Finder).
+- **Static CRT**: `+crt-static` for windows-msvc; `LLAMA_STATIC_CRT`,
+  `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` and
+  `CMAKE_POLICY_DEFAULT_CMP0091=NEW` in `[env]` (whisper.cpp's old
+  `cmake_minimum_required` left CMP0091 OLD, so /MD from CMake's default
+  release flags beat cc's -MT); OpenMP off on Windows (llama-cpp-2's
+  `openmp` features moved to a non-Windows target table in fono-core);
+  `onnxruntime.lib` rebuilt with `--enable_msvc_static_runtime` by
+  fono-voice's workflow (branch `windows-static-crt`, run 50492521688)
+  and published as release `onnxruntime-1.24.2-mt`, sha
+  `1f6962a2…`; `fetch-onnxruntime.sh` uses that tag for Windows only.
+  Result: imports are system DLLs only; 71,517,184 B (+594,944).
+  Whisper `small` q8 on 30 s of audio, same session: 8.5 to 8.9 s with
+  Vulkan and 14.3 s CPU-only for both the OpenMP /MD build and the new
+  one. The local LLM was not measured (no model on the box).
+  Gotcha: `ort-sys` bundles `onnxruntime.lib` into its rlib when it
+  builds, so swapping the library at the same path needs
+  `target\...\build\ort-sys` removed, or the old objects stay in.
+- **Release gate**: "Verify Windows DLL imports" in `release.yml` allows
+  system DLLs only (no `api-ms-win-crt-*`, no Redistributable, no debug
+  runtime). Checked against the new `.exe` (pass), the /MD build and the
+  July debug build (both fail).
+- Linux binary unchanged in size (25,697,200 B), NEEDED unchanged.
+
+## 2026-12-19 — Pointing and screen capture on Wayland, macOS and Windows
+
+Plan: `plans/2026-12-16-fono-show-me-pointing-v1.md`, Phase 3b. ADR 0031
+amended: whole-screen capture on Wayland and macOS.
+
+- **Positions as fractions.** `CapturedImage.screen_rect` became
+  `area: Option<CaptureArea>` (`Rect` in screen pixels, or `Screen`).
+  `ScreenPoint` keeps the model's edges as fractions of that area and
+  `ScreenPoint::place(screen)` turns them into the drawing layer's units,
+  given `MarkLayer::screen_size()`. That is what lets a Retina picture,
+  twice the size of the screen in points, land right.
+- **Wayland**: `RungKind::Portal` is real (`ashpd` Screenshot,
+  non-interactive, on a thread with its own small runtime, 30 s timeout
+  for the first-time dialog). Marks are drawn by the X11 layer through
+  Xwayland. Built and copied to the Ubuntu 26.04 GNOME 46 test machine;
+  the capture is blocked there on GNOME's "allow screenshots" dialog,
+  which nobody has clicked yet. Not run end to end.
+- **macOS**: `MacScreen` (`screencapture -x -m`) and `MacSelect` (`-i`)
+  rungs; `backends/marks_macos.rs` puts one `NSPanel` per mark up through
+  the daemon's AppKit main-thread pump, painted at the backing scale and
+  flipped to Cocoa's origin. Checked on the macOS 27 test machine: panels
+  at the expected places (window list), level 25, click-through. Capture
+  there fails with "could not create image from display" until Screen
+  Recording is granted. Not run end to end.
+- **Windows**: `WinWindow` rung (`screen_capture::win`): foreground
+  window's DWM frame bounds, `BitBlt` (`StretchBlt` with HALFTONE above
+  1920 px) off the screen DC, PNG through GDI+ flat API; the thread is
+  per-monitor DPI aware while it copies. `backends/marks_windows.rs`: one
+  layered, click-through, topmost tool window per mark, painted at the
+  monitor's DPI; low-level keyboard and mouse hooks while marks are up
+  clear them on a press (injected input ignored). No new crate:
+  `windows-sys` 0.59 was in the graph; new features `Win32_Graphics_Dwm`,
+  `Win32_Graphics_GdiPlus`. Run end to end on Windows 10 22H2, 2560 by
+  1440 at 100%, through OpenRouter qwen4-35b-a3b: "Where is the Edit
+  button for the IP settings?" and "Where do I turn on metered
+  connection?" in Settings were both marked on the control (screenshot
+  checked). Clear-on-press not checked (needs a person at the keyboard).
+- **Privacy gate**: `is_private_window` also matches `KeePassXC.exe` and
+  dotted bundle ids.
+- Fixed on the way: an automatic capture whose tool exits with an error is
+  reported as a failure, not "cancelled by user"; two old clippy findings
+  in the macOS tray and overlay.
+
+Testing notes: GUI programs on the Windows box have to be started in the
+signed-in session (a scheduled task with an interactive principal, run
+hidden through `wscript` so no console takes the focus). While the screen
+was asleep such tasks sat unstarted for minutes.
 
 ## 2026-12-16 — Voice lists for every cloud TTS provider
 

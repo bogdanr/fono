@@ -21,6 +21,11 @@ The home page is [fono.page](https://fono.page).
 
 ![Recently shipped](https://img.shields.io/badge/Recently_shipped-6e7681?style=for-the-badge)
 
+**[v0.24.0 — Pick any voice, and Fono installs itself on Windows](#shipped)**  
+Every voice your provider offers, by name, with a play button to hear it. Opening
+the Windows download installs Fono, and the assistant can look at the screen on
+macOS, Windows and Wayland too. *(2026-12-21)*
+
 **[v0.23.0 — The assistant hands work to coding agents](#shipped)**  
 Say "turn the volume up" or "ask OpenCode why the tests fail" and the assistant
 hands the job to OpenCode, Goose, Gemini CLI, Claude Code or Codex, then says
@@ -31,11 +36,6 @@ Nest Hubs and other Cast devices, Google Home speaker groups, UPnP receivers and
 ESPHome voice satellites, with a speech volume of their own. If a speaker is busy
 or off, the speech plays on your computer instead. *(2026-12-06)*
 
-**[v0.21.0 — Coding agents connect themselves and take turns](#shipped)**  
-Fono adds its voice tools to every coding agent it finds, the tray sets how much
-each one talks, and agents no longer talk over each other. A failed cloud speech
-request is redone by a local model that is already downloaded. *(2026-12-02)*
-
 [Full changelog ↓](#shipped)
 
 ---
@@ -44,7 +44,7 @@ request is redone by a local model that is already downloaded. *(2026-12-02)*
 
 ### "Hey Fono", a wake word of Fono's own
 
-*Ships in the next release.*
+*In progress.*
 
 The wake word works today with openWakeWord's community phrases ("Hey Jarvis",
 "Alexa", "Hey Mycroft"). Their license (CC-BY-NC-SA-4.0) allows non-commercial
@@ -209,6 +209,19 @@ assistant provider.
 ## Shipped
 
 Newest first.
+
+- ![v0.24.0](https://img.shields.io/badge/v0.24.0-2026--12--21-blue?style=flat-square)
+  **Pick any voice, and Fono installs itself on Windows.** The settings page
+  lists every voice your provider offers, with a play button, and `fono speak
+  --voice Ioana` takes a name. Agents get voices in your language. Speech
+  moves to each provider's current model: OpenAI over the Realtime API (the
+  old models shut down on January 6, 2027), Eleven v4 Turbo, Cartesia Sonic
+  3.6 and Deepgram Flux, plus Fish Audio with a free tier. On Windows,
+  opening `fono.exe` installs it with a Start menu entry and an uninstaller,
+  and it no longer needs the Visual C++ Redistributable. The assistant can
+  look at the screen on macOS, Windows and Wayland, and, as an experiment,
+  mark the control you ask about. The wake-word settings get a phrase list
+  and a meter.
 
 - ![v0.23.0](https://img.shields.io/badge/v0.23.0-2026--12--08-blue?style=flat-square)
   **The assistant hands work to coding agents.** Ask for something that needs

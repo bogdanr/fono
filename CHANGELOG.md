@@ -7,16 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [0.24.0] — 2026-12-21
 
-- **A Deepgram voice chosen in settings is used.** Fono ignored it and
-  always spoke with the default Deepgram voice, so every voice in the
-  settings list played the same.
-- **Dictated letters outside your keyboard layout are no longer lost in
-  busy terminals.** On X11, letters such as Romanian "ă" or "ș" could vanish
-  when typed into a terminal redrawing a heavy program ("să și" arrived as
-  "s i"). Fono now keeps the extra keys mapped until typing has been idle
-  for 1.5 s, then puts your keymap back as it was.
+### Added
+
+- **Experimental: ask where something is, and the assistant circles it.**
+  "Where do I set the margins?" makes the assistant look at the screen,
+  draw a mark with a label on it, and say one sentence: a ring on a small
+  control, an outline around a field, a row or a paragraph. It only draws:
+  the mark takes no clicks and you press the control yourself. It needs
+  the assistant on OpenAI, Gemini or OpenRouter with their default models,
+  with "look at the screen" allowed, and works on:
+  - **X11 and Windows**: the window in front of you is sent. The mark goes
+    away on any key or mouse button, or after 10 seconds.
+  - **macOS and GNOME on Wayland**: the whole screen is sent (the main
+    display on macOS), because neither lets Fono capture one window and
+    find it again. macOS asks for the Screen Recording permission, GNOME
+    asks once whether Fono may take screenshots. The mark goes away on the
+    next question, Escape, or after 10 seconds, not on any key.
+  Other Wayland desktops (KDE, sway, Hyprland), several monitors and
+  Retina screens are not tested yet.
+- **The assistant can look at the screen on macOS, Windows and Wayland.**
+  Asking about what is on screen used to work on X11 only: macOS had no
+  capture at all, Windows none, and Wayland's portal was a stub. macOS uses
+  `screencapture`, Windows copies the window in front with GDI, and
+  Wayland goes through the desktop portal. A password manager in front
+  still blocks the screenshot, now also when it is named
+  `KeePassXC.exe` or `com.bitwarden.desktop`.
+- **Windows: Fono installs itself when you open it.** Double-clicking the
+  downloaded `fono.exe` copies it into your user folder, adds Fono to the
+  Start menu and to Settings > Apps (where you can uninstall it), sets it
+  to start when you sign in, and starts it from there. No administrator
+  rights and no terminal needed; `fono install` still works. Opening a
+  newer download later replaces the installed copy and keeps your choice
+  about starting at sign-in; an older one just starts the installed copy.
+- **Fono has an app icon on Windows and macOS**, the φ mark from the
+  website, in Explorer, the Start menu, Settings, Task Manager, Finder and
+  the macOS permission prompts. `fono.exe` also carries its version, so
+  Explorer's Properties show it. Linux's menu icon is the same mark now,
+  in place of the blue microphone.
+- **A new version is announced when Fono starts.** The update check at
+  start-up now shows a notification, not just the tray entry.
+- **Pick a wake phrase from a list.** The wake-word settings list the
+  phrases Fono can download, with their license, and any model you put in
+  `~/.cache/fono/models/wakeword/`. A phrase that is not downloaded yet is
+  downloaded when you save. Newly hosted phrases appear without a Fono
+  update.
+- **See how close a sound came to waking Fono.** Each wake phrase in the
+  settings has a meter under its threshold slider with the live score, the
+  near misses and the times it woke, so you can set the threshold from
+  what your microphone hears.
+- **Fish Audio voices, with a free tier.** `fono use tts fish` speaks through
+  Fish Audio's S3 Pro model in 68 languages. The default, `s3-pro-free`, costs
+  nothing under Fish's fair-use limits; first audio takes 0.4 to 1.2 s. The
+  paid `s3-pro` answers in about 0.17 s. The key needs the `tts:write`
+  permission, which a "Classic" Fish key has.
+- **See and pick every voice a provider offers.** `fono voices list --all`
+  lists them with name, gender, language and id, and `--lang ro` or
+  `--gender female` narrows the list. The settings page has a voice picker in
+  place of the voice-id box. A provider with more than 30 voices gets a
+  search box with language and gender filters; it starts on your languages,
+  the non-English ones first, and each voice has a play button to hear it.
+  ElevenLabs, Cartesia, Fish Audio and Deepgram lists come from your account
+  and are refreshed daily; OpenAI, Gemini, Groq, Speechmatics and Deepgram's 356 Flux
+  voices are built in. OpenRouter has no list and keeps the text box.
+- **Use a voice by name.** `fono speak --voice Ioana`, `fono voices preview
+  George`, `fono voices set <program> Alice` and the `voice` field of
+  `fono.speak` take a voice's name as well as its id or a label such as
+  "female 1".
+- **`fono speak "Haideți la masă"`.** `fono speak` now takes the text as
+  arguments, with `--voice`, `--lang` and `--out`. With no text it reads
+  stdin, as `fono speak stream` does.
+- **Say which language a line is in.** `fono speak --lang ro` and the
+  `language` field of the `fono.speak` tool name the language of the text.
+  Deepgram and Cartesia then use a voice for that language, and an
+  English-only voice hands the line to the local one. Without it nothing
+  changes.
 
 ### Changed
 
@@ -24,7 +90,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   voice and the number of voices above it. The search box appears only
   when there are more than 30 voices; the language and gender filters
   whenever the provider tags its voices that way.
-
 - **Agents get voices in your language.** When your languages include one
   other than English, each agent's automatic voice is one of the provider's
   voices for that language: on Cartesia, Romanian speakers get its five
@@ -32,7 +97,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   English accent. Cartesia and Deepgram tag their voices by language;
   other providers are unchanged. Pinned voices and `tts.voice` are
   unchanged.
-
 - **OpenAI cleanup and the OpenAI assistant use `gpt-6-luna`**, up from
   `gpt-5.6-luna`. Through OpenRouter, cleanup uses `openai/gpt-6-luna`. A
   config that names a model for cleanup or the assistant keeps it: clear
@@ -76,50 +140,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same way, so on upgrade it moves to today's default. A model you chose
   yourself is kept. To stay on a specific model, set it under the matching
   `[*.cloud]` table.
-
-### Added
-
-- **Experimental, X11 only: ask where something is, and the assistant
-  circles it.** "Where do I set the margins?" makes the assistant look at
-  the window in front of you, draw a mark with a label on it, and say one
-  sentence: a ring on a small control, an outline around a field, a row or
-  a paragraph. It only draws: the mark takes no clicks and you press the
-  control yourself. The mark goes away the moment you press any key or
-  mouse button, or after 10 seconds. It needs an X11 session and the
-  assistant on OpenAI, Gemini or OpenRouter with their default models, with
-  "look at the screen" allowed. Wayland, HiDPI and multi-monitor setups are
-  not supported or tested yet. A screenshot of the focused window is sent
-  to that provider, as it already is when you ask about what is on screen.
-
-- **Fish Audio voices, with a free tier.** `fono use tts fish` speaks through
-  Fish Audio's S3 Pro model in 68 languages. The default, `s3-pro-free`, costs
-  nothing under Fish's fair-use limits; first audio takes 0.4 to 1.2 s. The
-  paid `s3-pro` answers in about 0.17 s. The key needs the `tts:write`
-  permission, which a "Classic" Fish key has.
-- **See and pick every voice a provider offers.** `fono voices list --all`
-  lists them with name, gender, language and id, and `--lang ro` or
-  `--gender female` narrows the list. The settings page has a voice picker in
-  place of the voice-id box. A provider with more than 30 voices gets a
-  search box with language and gender filters; it starts on your languages,
-  the non-English ones first, and each voice has a play button to hear it.
-  ElevenLabs, Cartesia, Fish Audio and Deepgram lists come from your account
-  and are refreshed daily; OpenAI, Gemini, Groq, Speechmatics and Deepgram's 356 Flux
-  voices are built in. OpenRouter has no list and keeps the text box.
-- **Use a voice by name.** `fono speak --voice Ioana`, `fono voices preview
-  George`, `fono voices set <program> Alice` and the `voice` field of
-  `fono.speak` take a voice's name as well as its id or a label such as
-  "female 1".
-- **`fono speak "Haideți la masă"`.** `fono speak` now takes the text as
-  arguments, with `--voice`, `--lang` and `--out`. With no text it reads
-  stdin, as `fono speak stream` does.
-- **Say which language a line is in.** `fono speak --lang ro` and the
-  `language` field of the `fono.speak` tool name the language of the text.
-  Deepgram and Cartesia then use a voice for that language, and an
-  English-only voice hands the line to the local one. Without it nothing
-  changes.
+- **The wake-word `sensitivity` setting is now called `threshold`.** It
+  always was the score a phrase must reach, so a higher value means fewer
+  wakes, the opposite of what "sensitivity" says. A config that uses
+  `sensitivity` still loads and is saved as `threshold`. The settings
+  slider runs from 0.2 to 0.8.
 
 ### Fixed
 
+- **Fono starts on Windows without the Visual C++ Redistributable.**
+  `fono.exe` needed `VCRUNTIME140.dll`, `MSVCP140.dll` and `VCOMP140.DLL`,
+  which Windows does not ship; on a PC without them it did not start. The
+  C runtime is now built in (about 0.6 MB). Local transcription runs as
+  fast as before. The release workflow refuses an `.exe` that imports any
+  DLL outside Windows', which also catches the debug runtime an old
+  development build linked (its "Debug Assertion Failed" dialogs).
+- **Opening Fono while it runs opens its settings page.** A second launch
+  (the Start menu shortcut, the app menu entry) used to fail with "daemon
+  failed to start" and, on Windows, an error naming `journalctl`.
+- **Windows notifications come from "Fono"** with its icon, not from
+  "Windows PowerShell", and installing or checking the sign-in setting no
+  longer flashes a console window.
 - **Tools work with the assistant on Gemini.** A tool the model asked for,
   a screenshot or one of your own, was silently dropped, so it answered
   without looking or acting.
@@ -161,6 +202,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   saved with speaker tagging on holds the old `min_speech_secs = 3.0`, which
   is now enforced as written; change it to `2.0`, or to `0` to check every
   recording.
+- **A Deepgram voice chosen in settings is used.** Fono ignored it and
+  always spoke with the default Deepgram voice, so every voice in the
+  settings list played the same.
+- **Dictated letters outside your keyboard layout are no longer lost in
+  busy terminals.** On X11, letters such as Romanian "ă" or "ș" could vanish
+  when typed into a terminal redrawing a heavy program ("să și" arrived as
+  "s i"). Fono now keeps the extra keys mapped until typing has been idle
+  for 1.5 s, then puts your keymap back as it was.
 
 ## [0.23.0] — 2026-12-08
 

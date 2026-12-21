@@ -2,7 +2,7 @@
 
 Fono is a single binary that links only four glibc libraries: about
 24 MiB for x86_64, or about 59 MiB for the GPU-accelerated (Vulkan)
-version. macOS (Apple Silicon, about 17 MB) and Windows (about 67 MB)
+version. macOS (Apple Silicon, about 17 MB) and Windows (about 72 MB)
 builds also ship, both experimental — see the Platforms section below.
 
 There are three ways to install:
@@ -169,10 +169,13 @@ inventory.
 - **Windows x86_64** — experimental (shipped in v0.16.0). An early port,
   built and exercised remotely rather than daily-driven; expect rough
   edges and please file an issue. To install: each release attaches a
-  `fono-vX.Y.Z-x86_64.exe` — download it and run `fono install`. It
-  copies the app into your user folder and starts it at login, no
-  administrator prompt; one download uses your GPU when a driver is
-  present and falls back to the processor otherwise. See
+  `fono-vX.Y.Z-x86_64.exe` — download it and open it. It copies itself
+  into `%LOCALAPPDATA%\fono`, adds a Start menu entry and an uninstaller
+  in Settings > Apps, starts at sign-in and starts from there; no
+  administrator prompt, and no Visual C++ Redistributable needed.
+  `fono install` from a terminal does the same. Opening a newer download
+  later replaces the installed copy. One download uses your GPU when a
+  driver is present and falls back to the processor otherwise. See
   [docs/build-windows.md](build-windows.md).
 
 ## Verification
