@@ -728,7 +728,7 @@ impl Assistant for OpenAiCompatChat {
             // With the picture in hand the model may answer in prose, or,
             // when marks can be drawn and this picture's place on the screen
             // is known, point at something in it. Nothing else is offered.
-            let Some(point) = point.filter(|_| image.screen_rect.is_some()) else {
+            let Some(point) = point.filter(|_| image.area.is_some()) else {
                 if let Err(e) = runner.run_chat_pump(second_messages, None, false, &tx).await {
                     let _ = tx.send(Err(e)).await;
                 }
@@ -1284,7 +1284,7 @@ mod tests {
             width: 800,
             height: 600,
             tool: "scrot".into(),
-            screen_rect: None,
+            area: None,
         };
         let summary = capture_summary(&img);
         append_tool_result_with_image(&mut msgs, &call, &summary, &img);
@@ -1316,7 +1316,7 @@ mod tests {
             width: 1280,
             height: 720,
             tool: "import".into(),
-            screen_rect: None,
+            area: None,
         };
         let s = capture_summary(&img);
         assert!(s.contains("1280x720"), "{s}");

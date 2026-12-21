@@ -38,6 +38,21 @@ pub struct ScreenRect {
     pub height: u32,
 }
 
+/// The part of the screen an image shows, so a position in the image can be
+/// found again on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureArea {
+    /// One rectangle of the screen, in X11 root pixels: the focused window
+    /// on X11, or the root window.
+    Rect(ScreenRect),
+    /// The whole screen, in whatever units the layer that draws on it uses.
+    /// The xdg-desktop-portal's picture on Wayland (every monitor) and the
+    /// main display on macOS. A position is kept as a fraction of the image
+    /// and the drawing layer scales it to its own screen size, which is how
+    /// a Retina picture twice the size of the screen in points lands right.
+    Screen,
+}
+
 /// A successfully captured PNG image.
 #[derive(Debug, Clone)]
 pub struct CapturedImage {
@@ -46,26 +61,10 @@ pub struct CapturedImage {
     pub width: u32,
     pub height: u32,
     pub tool: String,
-    /// The part of the screen the image shows, when that is known. It is
-    /// what lets a position in the image be found again on the screen. Known
-    /// for automatic captures on X11; `None` for a region the user drew and
-    /// wherever the window's place cannot be asked for.
-    pub screen_rect: Option<ScreenRect>,
-}
-
-impl CapturedImage {
-    /// The screen pixel under a position in the image, given as fractions of
-    /// its width and height (0.0 is the left or top edge, 1.0 the right or
-    /// bottom). Fractions, so it does not matter whether the image was
-    /// reduced after capture. `None` when the image's place is unknown.
-    pub fn to_screen(&self, fx: f64, fy: f64) -> Option<(i32, i32)> {
-        let r = self.screen_rect?;
-        let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
-        Some((
-            r.x + (fx * f64::from(r.width)).round() as i32,
-            r.y + (fy * f64::from(r.height)).round() as i32,
-        ))
-    }
+    /// The part of the screen the image shows, when that is known. `None`
+    /// for a region the user drew and wherever a window's place cannot be
+    /// asked for.
+    pub area: Option<CaptureArea>,
 }
 
 /// Errors returned by the capture pipeline.
@@ -123,12 +122,27 @@ impl From<std::io::Error> for CaptureError {
 const PRIVATE_WINDOW_CLASSES: &[&str] =
     &["keepassxc", "bitwarden", "1password", "gnome-keyring", "seahorse"];
 
+/// Whether the focused window belongs to a password manager. What names it
+/// differs by system: an X11 class (`keepassxc`), a Windows program
+/// (`KeePassXC.exe`), a macOS bundle id (`com.bitwarden.desktop`). So the
+/// name is matched whole, without `.exe`, and by each dotted part.
+fn is_private_window(class: &str) -> bool {
+    let lower = class.to_ascii_lowercase();
+    let lower = lower.strip_suffix(".exe").unwrap_or(&lower);
+    PRIVATE_WINDOW_CLASSES.contains(&lower)
+        || lower.split('.').any(|part| PRIVATE_WINDOW_CLASSES.contains(&part))
+}
+
 // ── Session type ─────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SessionType {
     Wayland,
     X11,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    MacOs,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    Windows,
 }
 
 // ── Rung kinds ────────────────────────────────────────────────────────────────
@@ -136,8 +150,16 @@ enum SessionType {
 /// A single rung in the capture tool ladder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RungKind {
-    /// XDG Desktop Portal (ashpd) — deferred to a future PR.
+    /// xdg-desktop-portal Screenshot: the whole screen, or a region the user
+    /// frames in the portal's own dialog.
     Portal,
+    /// `screencapture -x -m FILE` — macOS, the main display.
+    MacScreen,
+    /// `screencapture -i -x FILE` — macOS interactive region picker.
+    MacSelect,
+    /// Windows: the foreground window copied off the screen with GDI and
+    /// written as PNG by GDI+, both part of Windows.
+    WinWindow,
     /// `scrot FILE` — X11 automatic, captures focused window.
     Scrot,
     /// `scrot -s FILE` — X11 interactive region picker.
@@ -167,6 +189,8 @@ impl RungKind {
     pub fn binary(&self) -> &'static str {
         match self {
             Self::Portal => "fono-portal-internal",
+            Self::MacScreen | Self::MacSelect => "screencapture",
+            Self::WinWindow => "fono-gdi-internal",
             Self::Scrot | Self::ScrotSelect => "scrot",
             Self::MaimAuto | Self::MaimSelect => "maim",
             Self::ImportAuto | Self::ImportSelect => "import",
@@ -180,6 +204,9 @@ impl RungKind {
     pub fn display_name(&self) -> &'static str {
         match self {
             Self::Portal => "portal",
+            Self::MacScreen => "screencapture",
+            Self::MacSelect => "screencapture (select)",
+            Self::WinWindow => "gdi",
             Self::Scrot => "scrot",
             Self::ScrotSelect => "scrot (select)",
             Self::MaimAuto => "maim",
@@ -313,6 +340,23 @@ impl GrabberProbe {
 
     /// Build a probe from the current process environment.
     pub fn detect() -> Self {
+        #[cfg(target_os = "macos")]
+        return Self {
+            session: SessionType::MacOs,
+            auto_rungs: vec![RungKind::MacScreen],
+            select_rungs: vec![RungKind::MacSelect],
+            has_display: true,
+        };
+        // No picker on Windows: the Snipping Tool hands its picture to the
+        // clipboard, not to a caller.
+        #[cfg(target_os = "windows")]
+        return Self {
+            session: SessionType::Windows,
+            auto_rungs: vec![RungKind::WinWindow],
+            select_rungs: Vec::new(),
+            has_display: true,
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         Self::detect_from_env(
             std::env::var_os("WAYLAND_DISPLAY").as_deref(),
             std::env::var_os("DISPLAY").as_deref(),
@@ -333,6 +377,8 @@ impl GrabberProbe {
         match self.session {
             SessionType::Wayland => "Wayland",
             SessionType::X11 => "X11",
+            SessionType::MacOs => "macOS",
+            SessionType::Windows => "Windows",
         }
     }
 
@@ -352,13 +398,8 @@ impl GrabberProbe {
         focused_wm_class: Option<&str>,
     ) -> Result<CapturedImage, CaptureError> {
         // Privacy gate (automatic mode only).
-        if mode == CaptureMode::Automatic {
-            if let Some(wm_class) = focused_wm_class {
-                let lower = wm_class.to_ascii_lowercase();
-                if PRIVATE_WINDOW_CLASSES.contains(&lower.as_str()) {
-                    return Err(CaptureError::PrivateWindow);
-                }
-            }
+        if mode == CaptureMode::Automatic && focused_wm_class.is_some_and(is_private_window) {
+            return Err(CaptureError::PrivateWindow);
         }
 
         let rungs = match mode {
@@ -372,7 +413,30 @@ impl GrabberProbe {
 
         let mut last_err = CaptureError::NoToolAvailable;
         for &rung in rungs {
-            match invoke_rung(rung, mode) {
+            // A tool that exits with an error on an automatic capture has
+            // failed, not been cancelled: nobody was asked anything. macOS
+            // `screencapture` without the Screen Recording permission does
+            // exactly that ("could not create image from display").
+            // The Windows rung knows the window it copied; the others are
+            // asked afterwards (`x11_rect_of`).
+            let mut copied = None;
+            let tried = match rung {
+                RungKind::WinWindow => windows_capture().map(|(bytes, rect)| {
+                    copied = Some(rect);
+                    bytes
+                }),
+                _ => invoke_rung(rung, mode),
+            };
+            let tried = match tried {
+                Err(CaptureError::Cancelled) if mode == CaptureMode::Automatic => {
+                    Err(CaptureError::Io(std::io::Error::other(format!(
+                        "{} exited with an error",
+                        rung.display_name()
+                    ))))
+                }
+                other => other,
+            };
+            match tried {
                 Ok(bytes) => {
                     // Build source context.
                     let source = match (mode, focused_wm_class) {
@@ -383,17 +447,21 @@ impl GrabberProbe {
                         _ => CaptureSource::Region,
                     };
                     let (width, height) = parse_png_dimensions(&bytes).unwrap_or((0, 0));
-                    let screen_rect = (mode == CaptureMode::Automatic)
-                        .then(|| x11_rect_of(rung))
-                        .flatten()
-                        .filter(|r| same_shape(*r, width, height));
+                    let area = match (mode, rung) {
+                        (CaptureMode::Interactive, _) => None,
+                        (_, RungKind::Portal | RungKind::MacScreen) => Some(CaptureArea::Screen),
+                        (_, RungKind::WinWindow) => copied.map(CaptureArea::Rect),
+                        _ => x11_rect_of(rung)
+                            .filter(|r| same_shape(*r, width, height))
+                            .map(CaptureArea::Rect),
+                    };
                     return Ok(CapturedImage {
                         png_bytes: bytes,
                         source,
                         width,
                         height,
                         tool: rung.tool_name().to_string(),
-                        screen_rect,
+                        area,
                     });
                 }
                 Err(CaptureError::Cancelled) => return Err(CaptureError::Cancelled),
@@ -425,11 +493,10 @@ const INTERACTIVE_TIMEOUT: Duration = Duration::from_secs(30);
 ///
 /// Returns `Err(Cancelled)` when the user dismissed the picker (exit != 0,
 /// output file absent or empty).
+#[allow(clippy::too_many_lines)] // one arm per tool, each short
 fn invoke_rung(rung: RungKind, mode: CaptureMode) -> Result<Vec<u8>, CaptureError> {
     if rung == RungKind::Portal {
-        // Portal will be implemented via ashpd in a future PR.
-        // TODO: implement XDG Desktop Portal capture via ashpd.
-        return Err(CaptureError::NoToolAvailable);
+        return portal_screenshot(mode);
     }
 
     let tmp = next_temp_path();
@@ -437,6 +504,24 @@ fn invoke_rung(rung: RungKind, mode: CaptureMode) -> Result<Vec<u8>, CaptureErro
 
     match rung {
         RungKind::Portal => unreachable!("handled above"),
+        RungKind::WinWindow => unreachable!("handled by the caller"),
+
+        // -x: no camera sound. -m: the main display only, the one the mark
+        // layer draws on. -t png: the format the rest of the pipeline reads.
+        RungKind::MacScreen => {
+            run_with_timeout(
+                Command::new("screencapture").args(["-x", "-m", "-t", "png"]).arg(tmp.as_os_str()),
+                timeout,
+                &tmp,
+            )?;
+        }
+        RungKind::MacSelect => {
+            run_with_timeout(
+                Command::new("screencapture").args(["-i", "-x", "-t", "png"]).arg(tmp.as_os_str()),
+                timeout,
+                &tmp,
+            )?;
+        }
 
         RungKind::Scrot => {
             // scrot -u: capture the focused/active window (without -u it grabs root).
@@ -535,6 +620,274 @@ fn invoke_rung(rung: RungKind, mode: CaptureMode) -> Result<Vec<u8>, CaptureErro
     }
 
     read_and_build(&tmp)
+}
+
+/// How long the portal may take. Longer than a tool's: the first request
+/// from Fono can put up a dialog asking the user to allow screenshots.
+#[cfg(target_os = "linux")]
+const PORTAL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Take a screenshot through xdg-desktop-portal and return its PNG bytes.
+///
+/// Runs on a thread of its own with a small runtime, so it works whether or
+/// not the caller is inside a tokio runtime. The portal writes the picture
+/// to a file and returns its URI; the file is read and removed, as the
+/// external tools' files are.
+#[cfg(target_os = "linux")]
+fn portal_screenshot(mode: CaptureMode) -> Result<Vec<u8>, CaptureError> {
+    use ashpd::desktop::screenshot::Screenshot;
+    use ashpd::desktop::ResponseError;
+
+    let interactive = mode == CaptureMode::Interactive;
+    let worker = std::thread::Builder::new().name("fono-portal-shot".into()).spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        rt.block_on(async {
+            let asked = async {
+                let request = Screenshot::request().interactive(interactive).modal(false);
+                request.send().await?.response().map(|shot| shot.uri().clone())
+            };
+            match tokio::time::timeout(PORTAL_TIMEOUT, asked).await {
+                Err(_) => Err(CaptureError::Timeout),
+                Ok(Err(ashpd::Error::Response(ResponseError::Cancelled))) => {
+                    Err(CaptureError::Cancelled)
+                }
+                Ok(Err(e)) => {
+                    tracing::debug!(target: "fono::screen_capture", "portal screenshot: {e}");
+                    Err(CaptureError::NoToolAvailable)
+                }
+                Ok(Ok(uri)) => Ok(uri),
+            }
+        })
+    })?;
+    let uri = worker.join().map_err(|_| CaptureError::NoToolAvailable)??;
+    let path = uri.to_file_path().map_err(|()| CaptureError::NoToolAvailable)?;
+    read_and_build(&path)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn portal_screenshot(_mode: CaptureMode) -> Result<Vec<u8>, CaptureError> {
+    Err(CaptureError::NoToolAvailable)
+}
+
+/// Copy the foreground window off the screen on Windows: its PNG and the
+/// rectangle it covers, in physical pixels.
+#[cfg(target_os = "windows")]
+fn windows_capture() -> Result<(Vec<u8>, ScreenRect), CaptureError> {
+    let tmp = next_temp_path();
+    let rect = win::capture_foreground(&tmp)?;
+    Ok((read_and_build(&tmp)?, rect))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn windows_capture() -> Result<(Vec<u8>, ScreenRect), CaptureError> {
+    Err(CaptureError::NoToolAvailable)
+}
+
+/// GDI and GDI+ screen capture. Positions are physical pixels: the calling
+/// thread is made per-monitor DPI aware for the duration, as the mark layer
+/// is, so a window's rectangle, the copied pixels and a mark all agree on a
+/// screen scaled to 150%.
+#[cfg(target_os = "windows")]
+mod win {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows_sys::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        ReleaseDC, SelectObject, SetStretchBltMode, StretchBlt, HALFTONE, HBITMAP, SRCCOPY,
+    };
+    use windows_sys::Win32::Graphics::GdiPlus::{
+        GdipCreateBitmapFromHBITMAP, GdipDisposeImage, GdipSaveImageToFile, GdiplusStartup,
+        GdiplusStartupInput, GpBitmap,
+    };
+    use windows_sys::Win32::UI::HiDpi::{
+        SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT,
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, SM_CXVIRTUALSCREEN,
+        SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    };
+
+    use super::{CaptureError, ScreenRect};
+
+    /// The longest side a picture is kept at; larger windows are reduced
+    /// while being copied, as `magick` does for the other systems.
+    const MAX_SIDE: i32 = 1920;
+
+    /// GDI+'s PNG encoder.
+    const PNG_ENCODER: GUID = GUID::from_u128(0x557c_f406_1a04_11d3_9a73_0000_f81e_f32e);
+
+    /// Per-monitor DPI awareness for this thread until dropped.
+    struct DpiAware(DPI_AWARENESS_CONTEXT);
+
+    impl DpiAware {
+        fn new() -> Self {
+            // SAFETY: plain call; the previous context is restored on drop.
+            Self(unsafe {
+                SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+            })
+        }
+    }
+
+    impl Drop for DpiAware {
+        fn drop(&mut self) {
+            if self.0 as isize != 0 {
+                // SAFETY: restores the context this thread had before.
+                unsafe { SetThreadDpiAwarenessContext(self.0) };
+            }
+        }
+    }
+
+    fn failed(what: &str) -> CaptureError {
+        CaptureError::Io(std::io::Error::other(format!("{what} failed")))
+    }
+
+    /// Copy the foreground window, or the whole desktop when none has the
+    /// focus, to a PNG at `path`.
+    pub(super) fn capture_foreground(path: &Path) -> Result<ScreenRect, CaptureError> {
+        let _dpi = DpiAware::new();
+        let desktop = virtual_screen();
+        let rect = foreground_rect().and_then(|r| clip(r, desktop)).unwrap_or(desktop);
+        if rect.width == 0 || rect.height == 0 {
+            return Err(failed("finding the screen"));
+        }
+        let bitmap = copy(rect)?;
+        let saved = save_png(bitmap, path);
+        // SAFETY: the bitmap is ours and no longer selected into a DC.
+        unsafe { DeleteObject(bitmap) };
+        saved.map(|()| rect)
+    }
+
+    fn virtual_screen() -> ScreenRect {
+        // SAFETY: plain metric queries.
+        let m = |i| unsafe { GetSystemMetrics(i) };
+        ScreenRect {
+            x: m(SM_XVIRTUALSCREEN),
+            y: m(SM_YVIRTUALSCREEN),
+            width: m(SM_CXVIRTUALSCREEN).max(0).unsigned_abs(),
+            height: m(SM_CYVIRTUALSCREEN).max(0).unsigned_abs(),
+        }
+    }
+
+    /// The foreground window's visible frame. DWM's bounds leave out the
+    /// invisible resize border Windows 10 puts round every window.
+    fn foreground_rect() -> Option<ScreenRect> {
+        // SAFETY: plain calls; `r` outlives them and is the size passed.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() || IsIconic(hwnd) != 0 {
+                return None;
+            }
+            let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            let dwm = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                (&raw mut r).cast(),
+                std::mem::size_of::<RECT>() as u32,
+            );
+            if dwm != 0 && GetWindowRect(hwnd, &raw mut r) == 0 {
+                return None;
+            }
+            Some(ScreenRect {
+                x: r.left,
+                y: r.top,
+                width: (r.right - r.left).max(0).unsigned_abs(),
+                height: (r.bottom - r.top).max(0).unsigned_abs(),
+            })
+        }
+    }
+
+    /// The part of `r` on the desktop; `None` when it is off every screen.
+    fn clip(r: ScreenRect, desktop: ScreenRect) -> Option<ScreenRect> {
+        let right = |r: ScreenRect| r.x.saturating_add_unsigned(r.width);
+        let bottom = |r: ScreenRect| r.y.saturating_add_unsigned(r.height);
+        let (x0, y0) = (r.x.max(desktop.x), r.y.max(desktop.y));
+        let (x1, y1) = (right(r).min(right(desktop)), bottom(r).min(bottom(desktop)));
+        (x1 > x0 && y1 > y0).then(|| ScreenRect {
+            x: x0,
+            y: y0,
+            width: (x1 - x0).unsigned_abs(),
+            height: (y1 - y0).unsigned_abs(),
+        })
+    }
+
+    /// Copy `rect` of the screen into a new bitmap, reduced to
+    /// [`MAX_SIDE`] if larger.
+    fn copy(rect: ScreenRect) -> Result<HBITMAP, CaptureError> {
+        let (w, h) = (rect.width as i32, rect.height as i32);
+        let k = (f64::from(MAX_SIDE) / f64::from(w.max(h))).min(1.0);
+        let (ow, oh) = (
+            ((f64::from(w) * k).round() as i32).max(1),
+            ((f64::from(h) * k).round() as i32).max(1),
+        );
+        // SAFETY: every handle made here is released here, except the
+        // bitmap, which is returned to the caller to free.
+        unsafe {
+            let screen = GetDC(null_mut());
+            if screen.is_null() {
+                return Err(failed("GetDC"));
+            }
+            let mem = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, ow, oh);
+            let old = SelectObject(mem, bitmap);
+            let copied = if k < 1.0 {
+                SetStretchBltMode(mem, HALFTONE);
+                StretchBlt(mem, 0, 0, ow, oh, screen, rect.x, rect.y, w, h, SRCCOPY)
+            } else {
+                BitBlt(mem, 0, 0, w, h, screen, rect.x, rect.y, SRCCOPY)
+            };
+            SelectObject(mem, old);
+            DeleteDC(mem);
+            ReleaseDC(null_mut(), screen);
+            if copied == 0 || bitmap.is_null() {
+                if !bitmap.is_null() {
+                    DeleteObject(bitmap);
+                }
+                return Err(failed("copying the screen"));
+            }
+            Ok(bitmap)
+        }
+    }
+
+    /// Write `bitmap` to `path` as PNG with GDI+.
+    fn save_png(bitmap: HBITMAP, path: &Path) -> Result<(), CaptureError> {
+        static STARTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let started = *STARTED.get_or_init(|| {
+            let input = GdiplusStartupInput {
+                GdiplusVersion: 1,
+                DebugEventCallback: 0,
+                SuppressBackgroundThread: 0,
+                SuppressExternalCodecs: 0,
+            };
+            let mut token = 0usize;
+            // SAFETY: valid in and out pointers; GDI+ stays up for the
+            // life of the process, so the token is never needed again.
+            unsafe { GdiplusStartup(&raw mut token, &raw const input, null_mut()) == 0 }
+        });
+        if !started {
+            return Err(failed("starting GDI+"));
+        }
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        // SAFETY: the GDI+ image is made from a live bitmap and disposed of
+        // here; the path is NUL-terminated and outlives the call.
+        unsafe {
+            let mut image: *mut GpBitmap = null_mut();
+            if GdipCreateBitmapFromHBITMAP(bitmap, null_mut(), &raw mut image) != 0 {
+                return Err(failed("GdipCreateBitmapFromHBITMAP"));
+            }
+            let saved = GdipSaveImageToFile(image.cast(), wide.as_ptr(), &PNG_ENCODER, null());
+            GdipDisposeImage(image.cast());
+            if saved != 0 {
+                return Err(failed("writing the PNG"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Spawn `cmd`, wait up to `timeout`, then check that `out_path` exists and
@@ -898,30 +1251,21 @@ mod tests {
     }
 
     #[test]
-    fn a_position_in_the_image_is_found_on_the_screen() {
-        let mut img = CapturedImage {
-            png_bytes: Vec::new(),
-            source: CaptureSource::Region,
-            width: 800,
-            height: 500,
-            tool: "test".into(),
-            screen_rect: Some(ScreenRect { x: 100, y: 50, width: 1600, height: 1000 }),
-        };
-        // The image is half the size of what it shows; fractions do not care.
-        assert_eq!(img.to_screen(0.0, 0.0), Some((100, 50)));
-        assert_eq!(img.to_screen(0.5, 0.5), Some((900, 550)));
-        assert_eq!(img.to_screen(1.0, 1.0), Some((1700, 1050)));
-        assert_eq!(img.to_screen(7.0, -3.0), Some((1700, 50)), "out of range is clamped");
-        img.screen_rect = None;
-        assert_eq!(img.to_screen(0.5, 0.5), None);
-    }
-
-    #[test]
     fn a_rectangle_of_another_shape_is_not_trusted() {
         let r = ScreenRect { x: 0, y: 0, width: 1920, height: 1200 };
         assert!(same_shape(r, 1920, 1200));
         assert!(same_shape(r, 1600, 1000), "reduced, same proportions");
         assert!(!same_shape(r, 1896, 1130), "a window, not the screen");
         assert!(!same_shape(r, 0, 0));
+    }
+
+    #[test]
+    fn password_managers_are_known_by_any_of_their_names() {
+        assert!(is_private_window("keepassxc"));
+        assert!(is_private_window("KeePassXC.exe"));
+        assert!(is_private_window("com.bitwarden.desktop"));
+        assert!(is_private_window("1Password.exe"));
+        assert!(!is_private_window("Code.exe"));
+        assert!(!is_private_window("org.mozilla.firefox"));
     }
 }

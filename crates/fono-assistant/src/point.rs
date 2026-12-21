@@ -4,8 +4,8 @@
 //! Offered only straight after a screenshot, about that screenshot, and only
 //! to a model whose way of writing positions is known
 //! ([`fono_core::provider_catalog::PointCoords`]). The model answers in the
-//! image's terms; this module turns that into a screen pixel through the
-//! rectangle the capture recorded. Drawing is the caller's business
+//! image's terms; this module turns that into fractions of the part of the
+//! screen the capture recorded ([`CaptureArea`]). Drawing is the caller's business
 //! ([`PointTool::mark`]) — nothing here knows what a mark looks like.
 //!
 //! Fono only draws. It does not click, so a wrong position costs the user a
@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use fono_core::provider_catalog::PointCoords;
-use fono_core::screen_capture::CapturedImage;
+use fono_core::screen_capture::{CaptureArea, CapturedImage};
 use serde_json::{json, Value};
 
 pub const POINT_TOOL: &str = "point";
@@ -31,18 +31,44 @@ pub enum PointShape {
     Underline,
 }
 
-/// A thing on the screen to mark, in screen pixels.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A thing on the screen to mark.
+///
+/// Its edges are fractions of the captured area (0.0 the left or top edge,
+/// 1.0 the right or bottom), not pixels: only the layer that draws knows its
+/// own screen size, which on macOS is in points and on Wayland in the
+/// compositor's logical pixels. [`ScreenPoint::place`] turns them into that.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ScreenPoint {
-    /// Its middle.
-    pub x: i32,
-    pub y: i32,
-    /// Its size, when the model gave its edges; 0 by 0 for a bare position.
-    pub width: u32,
-    pub height: u32,
+    pub area: CaptureArea,
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
     pub shape: PointShape,
     /// A few words to show beside the mark.
     pub label: Option<String>,
+}
+
+impl ScreenPoint {
+    /// Its middle and size in the drawing layer's units, given that layer's
+    /// screen size. A rectangle the capture recorded is already in screen
+    /// pixels and ignores `screen`; the whole screen is scaled to it.
+    pub fn place(&self, screen: (f64, f64)) -> (i32, i32, u32, u32) {
+        let (x, y, w, h) = match self.area {
+            CaptureArea::Rect(r) => {
+                (f64::from(r.x), f64::from(r.y), f64::from(r.width), f64::from(r.height))
+            }
+            CaptureArea::Screen => (0.0, 0.0, screen.0, screen.1),
+        };
+        let (x0, y0) = (self.left.mul_add(w, x), self.top.mul_add(h, y));
+        let (x1, y1) = (self.right.mul_add(w, x), self.bottom.mul_add(h, y));
+        (
+            f64::midpoint(x0, x1).round() as i32,
+            f64::midpoint(y0, y1).round() as i32,
+            (x1 - x0).abs().round() as u32,
+            (y1 - y0).abs().round() as u32,
+        )
+    }
 }
 
 /// Draws a mark. An `Err` is a sentence for the model to pass on.
@@ -137,7 +163,7 @@ pub fn descriptor(coords: PointCoords, image: &CapturedImage) -> Value {
 }
 
 /// A `point` call, read and placed on the screen.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Pointed {
     pub at: ScreenPoint,
     /// The sentence the model wants spoken, when it gave one.
@@ -186,9 +212,7 @@ pub fn read(
              to {sy} down); nothing was marked."
         ));
     }
-    let (Some((x0, y0)), Some((x1, y1))) =
-        (image.to_screen(l / sx, t / sy), image.to_screen(r / sx, b / sy))
-    else {
+    let Some(area) = image.area else {
         return Err(
             "Where this screenshot sits on the screen is unknown; nothing was marked.".to_string()
         );
@@ -201,10 +225,11 @@ pub fn read(
     };
     Ok(Pointed {
         at: ScreenPoint {
-            x: i32::midpoint(x0, x1),
-            y: i32::midpoint(y0, y1),
-            width: (x1 - x0).unsigned_abs(),
-            height: (y1 - y0).unsigned_abs(),
+            area,
+            left: l / sx,
+            top: t / sy,
+            right: r / sx,
+            bottom: b / sy,
             shape,
             label: words(args.get("label")),
         },
@@ -229,6 +254,11 @@ pub fn marked_summary(at: &ScreenPoint) -> String {
 mod tests {
     use fono_core::screen_capture::{CaptureSource, ScreenRect};
 
+    /// Where a point lands for a layer whose screen is 1920 by 1200.
+    fn at(p: &Pointed) -> (i32, i32, u32, u32) {
+        p.at.place((1920.0, 1200.0))
+    }
+
     use super::*;
 
     /// A 1600 by 1000 window at 100, 50 on the screen, sent at half size.
@@ -239,7 +269,7 @@ mod tests {
             width: 800,
             height: 500,
             tool: "test".into(),
-            screen_rect: Some(ScreenRect { x: 100, y: 50, width: 1600, height: 1000 }),
+            area: Some(CaptureArea::Rect(ScreenRect { x: 100, y: 50, width: 1600, height: 1000 })),
         }
     }
 
@@ -253,8 +283,7 @@ mod tests {
             &image(),
         )
         .unwrap();
-        assert_eq!((p.at.x, p.at.y), (900, 550));
-        assert_eq!((p.at.width, p.at.height), (200, 40));
+        assert_eq!(at(&p), (900, 550, 200, 40));
         assert_eq!(p.at.shape, PointShape::Box);
         assert_eq!(p.at.label.as_deref(), Some("Search"));
         assert_eq!(p.say.as_deref(), Some("Here."));
@@ -268,8 +297,7 @@ mod tests {
             &image(),
         )
         .unwrap();
-        assert_eq!((p.at.x, p.at.y), (900, 550));
-        assert_eq!((p.at.width, p.at.height), (200, 40));
+        assert_eq!(at(&p), (900, 550, 200, 40));
         assert_eq!(p.at.shape, PointShape::Underline);
         assert_eq!(p.say, None);
     }
@@ -282,7 +310,7 @@ mod tests {
             &image(),
         )
         .unwrap();
-        assert_eq!((a.at.x, a.at.y, a.at.width, a.at.height), (900, 550, 200, 40));
+        assert_eq!(at(&a), (900, 550, 200, 40));
         assert_eq!(a.at.shape, PointShape::Ring, "no shape named is a ring");
     }
 
@@ -290,7 +318,7 @@ mod tests {
     fn a_bare_position_is_a_ring() {
         let p = read(r#"{"x": 400, "y": 250, "shape": "box"}"#, PointCoords::ImagePixels, &image())
             .unwrap();
-        assert_eq!((p.at.x, p.at.y, p.at.width, p.at.height), (900, 550, 0, 0));
+        assert_eq!(at(&p), (900, 550, 0, 0));
         assert_eq!(p.at.shape, PointShape::Ring, "there is nothing to outline");
     }
 
@@ -318,9 +346,26 @@ mod tests {
     #[test]
     fn an_image_with_no_known_place_marks_nothing() {
         let mut img = image();
-        img.screen_rect = None;
+        img.area = None;
         let args = r#"{"left": 1, "top": 1, "right": 5, "bottom": 5}"#;
         assert!(read(args, PointCoords::Scale1000, &img).is_err());
+    }
+
+    /// A Retina picture of the whole screen is twice the size of the screen
+    /// in points; the fractions do not care.
+    #[test]
+    fn the_whole_screen_is_scaled_to_the_drawing_layer() {
+        let mut img = image();
+        img.width = 3024;
+        img.height = 1964;
+        img.area = Some(CaptureArea::Screen);
+        let p = read(
+            r#"{"left": 1412, "top": 900, "right": 1612, "bottom": 1000, "shape": "box"}"#,
+            PointCoords::ImagePixels,
+            &img,
+        )
+        .unwrap();
+        assert_eq!(p.at.place((1512.0, 982.0)), (756, 475, 100, 50));
     }
 
     #[test]

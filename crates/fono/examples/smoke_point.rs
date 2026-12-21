@@ -23,8 +23,31 @@ use fono_core::screen_capture::GrabberProbe;
 use fono_core::{Paths, Secrets};
 use futures::stream::StreamExt;
 
+/// On macOS marks are drawn by AppKit, which runs on the main thread only:
+/// the main thread runs the same pump the daemon uses and the check runs
+/// beside it, as in the daemon.
+#[cfg(all(target_os = "macos", feature = "tray", feature = "interactive"))]
+fn main() -> Result<()> {
+    let jobs = fono_tray::install_main_pump().ok_or_else(|| anyhow!("pump installed twice"))?;
+    fono_overlay::backends::macos::set_main_thread_dispatcher(Box::new(fono_tray::dispatch_main));
+    let work = std::thread::spawn(|| {
+        let result = tokio::runtime::Runtime::new()
+            .map_err(anyhow::Error::from)
+            .and_then(|rt| rt.block_on(check()));
+        fono_tray::stop_main_pump();
+        result
+    });
+    fono_tray::run_main_pump(jobs);
+    work.join().map_err(|_| anyhow!("the check panicked"))?
+}
+
+#[cfg(not(all(target_os = "macos", feature = "tray", feature = "interactive")))]
 #[tokio::main]
 async fn main() -> Result<()> {
+    check().await
+}
+
+async fn check() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let backend = args.next().ok_or_else(|| anyhow!("usage: smoke_point <backend> <question>"))?;
     let question = args.next().ok_or_else(|| anyhow!("usage: smoke_point <backend> <question>"))?;
@@ -65,7 +88,7 @@ async fn main() -> Result<()> {
             if let Ok(i) = &img {
                 println!(
                     "screenshot: {}x{} via {}, on screen at {:?}",
-                    i.width, i.height, i.tool, i.screen_rect
+                    i.width, i.height, i.tool, i.area
                 );
             }
             img
@@ -90,8 +113,8 @@ async fn main() -> Result<()> {
     println!("[{:>5} ms] said: {}", started.elapsed().as_millis(), said.trim());
     match marked.lock().unwrap().as_ref() {
         Some(p) => println!(
-            "MARK {:?} at {} {} size {}x{} {:?}",
-            p.shape, p.x, p.y, p.width, p.height, p.label
+            "MARK {:?} {:?} from {:.3},{:.3} to {:.3},{:.3} {:?}",
+            p.shape, p.area, p.left, p.top, p.right, p.bottom, p.label
         ),
         None => println!("MARK none"),
     }

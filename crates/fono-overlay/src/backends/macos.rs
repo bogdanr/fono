@@ -73,8 +73,25 @@ pub fn set_main_thread_dispatcher(d: MainDispatcher) {
     let _ = DISPATCHER.set(d);
 }
 
-fn dispatch(job: Box<dyn FnOnce() + Send>) -> bool {
+pub(crate) fn dispatch(job: Box<dyn FnOnce() + Send>) -> bool {
     DISPATCHER.get().is_some_and(|d| d(job))
+}
+
+/// Whether the daemon installed the main-thread pump.
+pub(crate) fn has_dispatcher() -> bool {
+    DISPATCHER.get().is_some()
+}
+
+/// Wrap a premultiplied ARGB buffer `px_w` by `px_h` into an `NSImage` of
+/// `log_w` by `log_h` points.
+pub(crate) fn image_of(
+    buf: Vec<u32>,
+    px_w: u32,
+    px_h: u32,
+    log_w: f64,
+    log_h: f64,
+) -> Option<Retained<NSImage>> {
+    image_from_argb(&Frame { visible: true, buf, px_w, px_h, log_w, log_h })
 }
 
 // ---------------------------------------------------------------------------
@@ -117,7 +134,7 @@ impl Shared {
 // ---------------------------------------------------------------------------
 
 pub fn try_spawn(style: WaveformStyle) -> Result<SpawnedBackend, BackendError> {
-    if DISPATCHER.get().is_none() {
+    if !has_dispatcher() {
         return Err(BackendError::NotAvailable(
             "AppKit main-thread pump not installed (headless session or non-daemon invocation)"
                 .into(),
@@ -483,7 +500,7 @@ fn image_from_argb(frame: &Frame) -> Option<Retained<NSImage>> {
             return None;
         }
         let out = std::slice::from_raw_parts_mut(data, w * h * 4);
-        for (px, chunk) in frame.buf.iter().zip(out.chunks_exact_mut(4)) {
+        for (px, chunk) in frame.buf.iter().zip(out.as_chunks_mut::<4>().0) {
             chunk[0] = (px >> 16) as u8; // R
             chunk[1] = (px >> 8) as u8; // G
             chunk[2] = *px as u8; // B

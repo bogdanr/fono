@@ -9,10 +9,13 @@
 //!
 //! This module is the drawing and the handle. Each mark is painted into a
 //! small picture of its own ([`Sprite`]), already placed on the screen, so a
-//! backend only has to put pictures up; it never draws. The only backend so
-//! far is X11 ([`crate::backends::marks_x11`]).
+//! backend only has to put pictures up; it never draws. Backends: X11, which
+//! also serves GNOME and other Wayland desktops through Xwayland
+//! ([`crate::backends::marks_x11`]), macOS ([`crate::backends::marks_macos`])
+//! and Windows (`backends::marks_windows`).
 
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::renderer::{blend, draw_line, fill_round_rect};
@@ -400,26 +403,53 @@ pub enum MarkCmd {
     Shutdown,
 }
 
+/// Asks a backend for the size of the screen it draws on, in its own units.
+pub(crate) type SizeFn = Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>;
+
 /// The layer marks are drawn on. Cheap to clone; every clone drives the same
 /// layer. Marks clear themselves after [`MARK_TIMEOUT`], or sooner on the
-/// first key or button press anywhere.
+/// first key or button press anywhere where the backend can see one (X11,
+/// Windows).
 #[derive(Clone)]
 pub struct MarkLayer {
     tx: Sender<MarkCmd>,
+    size: SizeFn,
 }
 
 impl MarkLayer {
     /// Start the layer, or `None` where marks cannot be drawn: no display, a
-    /// Wayland session without Xwayland, or an OS with no backend yet.
+    /// Wayland session without Xwayland, macOS outside the daemon (no AppKit
+    /// main thread), or an OS with no backend yet.
+    #[allow(unreachable_code)] // Windows always has a layer
     pub fn spawn() -> Option<Self> {
         #[cfg(all(feature = "backend-x11", target_os = "linux"))]
         {
             match crate::backends::marks_x11::spawn() {
-                Ok(tx) => return Some(Self { tx }),
+                Ok((tx, size)) => return Some(Self { tx, size }),
                 Err(e) => tracing::debug!("marks: no X11 layer: {e}"),
             }
         }
+        #[cfg(all(feature = "backend-macos", target_os = "macos"))]
+        {
+            match crate::backends::marks_macos::spawn() {
+                Ok((tx, size)) => return Some(Self { tx, size }),
+                Err(e) => tracing::debug!("marks: no macOS layer: {e}"),
+            }
+        }
+        #[cfg(all(feature = "backend-windows", target_os = "windows"))]
+        {
+            let (tx, size) = crate::backends::marks_windows::spawn();
+            return Some(Self { tx, size });
+        }
         None
+    }
+
+    /// The size of the screen marks are placed on, in the units a [`Mark`]'s
+    /// position is given in: X11 root pixels (through Xwayland, the Wayland
+    /// compositor's logical pixels), macOS points of the main display,
+    /// Windows physical pixels of the primary monitor.
+    pub fn screen_size(&self) -> Option<(f64, f64)> {
+        (self.size)()
     }
 
     /// Show these marks, replacing any already up.

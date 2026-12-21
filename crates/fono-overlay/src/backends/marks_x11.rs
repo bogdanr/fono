@@ -42,7 +42,7 @@ type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// Start the thread that owns the windows. Fails when there is no X server
 /// to connect to or it lacks the shape extension.
-pub fn spawn() -> Result<Sender<MarkCmd>, String> {
+pub fn spawn() -> Result<(Sender<MarkCmd>, crate::marks::SizeFn), String> {
     if std::env::var_os("DISPLAY").is_none() {
         return Err("DISPLAY unset".into());
     }
@@ -56,7 +56,15 @@ pub fn spawn() -> Result<Sender<MarkCmd>, String> {
         .name("fono-marks-x11".into())
         .spawn(move || run(&conn, screen_num, &rx))
         .map_err(|e| format!("spawn fono-marks-x11 thread: {e}"))?;
-    Ok(tx)
+    Ok((tx, std::sync::Arc::new(root_size)))
+}
+
+/// The root window's size, asked on a connection of its own: the drawing
+/// thread blocks on its command channel and cannot answer.
+fn root_size() -> Option<(f64, f64)> {
+    let (conn, screen_num) = x11rb::connect(None).ok()?;
+    let screen = conn.setup().roots.get(screen_num)?;
+    Some((f64::from(screen.width_in_pixels), f64::from(screen.height_in_pixels)))
 }
 
 /// How often, while a mark is up, the thread looks for a key or button
@@ -407,7 +415,7 @@ mod tests {
                 .count()
         };
         let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
-        let tx = spawn().expect("a mark layer");
+        let (tx, _) = spawn().expect("a mark layer");
         let keycode = conn.setup().min_keycode + 30;
         // (event type, detail): a key press, then a button press.
         for (kind, detail) in [(2u8, keycode), (4u8, 1u8)] {

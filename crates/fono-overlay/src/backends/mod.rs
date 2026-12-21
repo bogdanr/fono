@@ -38,5 +38,11 @@ pub(crate) mod wayland_shm;
 #[cfg(all(feature = "backend-macos", target_os = "macos"))]
 pub mod macos;
 
+#[cfg(all(feature = "backend-macos", target_os = "macos"))]
+pub mod marks_macos;
+
+#[cfg(all(feature = "backend-windows", target_os = "windows"))]
+pub mod marks_windows;
+
 #[cfg(all(feature = "backend-windows", target_os = "windows"))]
 pub mod windows;

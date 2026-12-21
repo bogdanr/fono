@@ -101,12 +101,47 @@ capture failures.
   without attempting capture.
 - Surface tool-ladder status in `fono doctor`.
 
+## Amendment (2026-12-19): whole screen where the window cannot be had
+
+Pointing at the screen (plan `2026-12-16-fono-show-me-pointing-v1`) needs
+to know where a captured picture sits on the screen. Two systems give no
+way to capture only the focused window and learn its place:
+
+- **Wayland**: the xdg-desktop-portal Screenshot call takes the whole
+  screen (every output) or a region the user frames. Fono cannot ask
+  where a window is.
+- **macOS**: capturing one window needs its window id from
+  CoreGraphics, and its place is in points while the picture is in
+  pixels. `screencapture -x -m` takes the main display; `-i` is the
+  picker.
+
+So automatic mode now takes the **whole screen** on those two systems:
+the portal on Wayland (non-interactive; GNOME asks once whether Fono may
+take screenshots) and `screencapture -x -m` on macOS (the Screen Recording
+permission). On X11 and Windows automatic mode still takes the focused
+window: X11 through the existing ladder, Windows through GDI (the
+foreground window's DWM frame, copied off the screen and written as PNG
+by GDI+, both part of Windows; no tool needed).
+
+What this costs: the model sees everything on that screen, not just the
+window in front. The privacy gate still applies where Fono can name the
+focused window (macOS by the front application, Windows by its program,
+for example `KeePassXC.exe`); on Wayland it can only do so where the
+focus probe works. The picture goes to the provider the assistant already
+uses, as before.
+
+`portal` replaces the TODO stub, through `ashpd` (already in the binary
+for the GlobalShortcuts portal), so the Wayland ladder's first rung is
+real. Probe ladder now:
+
+- **Wayland auto:** portal (whole screen) → the rest as before
+- **macOS auto / interactive:** `screencapture -x -m` / `screencapture -i`
+- **Windows auto:** GDI, foreground window; no interactive rung
+
 ## Consequences
 
 - No new *required* runtime dependencies. All screen-capture tools are
   optional; the agent degrades gracefully when none are available.
 - Privacy gate is enforced at the Fono layer, not the OS layer, so it
   applies regardless of which capture backend is active.
-- Full XDG Portal support (sandboxed Flatpak / Snap environments)
-  requires a follow-up PR with `ashpd` integration once the API
-  stabilises.
+- XDG Portal support landed with the 2026-12-19 amendment above.

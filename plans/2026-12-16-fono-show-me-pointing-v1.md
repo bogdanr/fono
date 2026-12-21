@@ -186,6 +186,22 @@ states.
 - [ ] 3.7. Try it through the daemon on the real desktop, in daily programs.
   One text question was run against the real screen; none by voice yet.
 
+### Phase 3b — Wayland, macOS, Windows (2026-12-19)
+
+- [x] 3b.1. `CaptureArea` (`Rect` or `Screen`); `ScreenPoint` in fractions;
+  `MarkLayer::screen_size()`.
+- [x] 3b.2. Wayland portal rung (whole screen). Marks through Xwayland.
+- [ ] 3b.3. Run end to end on GNOME: blocked on the first-time "allow
+  screenshots" dialog on the test machine.
+- [x] 3b.4. macOS `screencapture` rungs and NSPanel marks; panels checked
+  in place.
+- [ ] 3b.5. Run end to end on macOS: needs Screen Recording granted.
+- [x] 3b.6. Windows GDI rung (foreground window, GDI+ PNG) and layered
+  window marks with hook-based clearing; run end to end twice.
+- [ ] 3b.7. Clear-on-press on Windows by a person; KDE, sway, Hyprland;
+  Retina; several monitors.
+- [x] 3b.8. ADR 0031 amended for whole-screen capture on Wayland and macOS.
+
 ### Phase 4 — `point` by element
 
 - [ ] 4.0. Decide how accessibility gets switched on. On this i3 desktop
@@ -229,9 +245,8 @@ states.
 
 ## Open decisions
 
-1. **Wayland.** Allow whole-output capture for this feature (amending ADR
-   0031), or keep it X11 and Xwayland only for now? Recommendation: X11 first,
-   decide after Phase 0.
+1. **Wayland.** Decided 2026-12-19: whole-screen capture through the portal,
+   ADR 0031 amended. macOS takes the main display the same way.
 2. **`show_me` key.** A switch of its own, or ride `[assistant.tools].enabled`?
    Recommendation: no new key.
 3. **Realtime.** Offering `point` to Gemini Live needs the tool-call seam ADR

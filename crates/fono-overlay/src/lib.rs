@@ -323,7 +323,8 @@ pub mod cortex;
     feature = "real-window",
     feature = "backend-x11",
     feature = "backend-wlr",
-    feature = "backend-macos"
+    feature = "backend-macos",
+    feature = "backend-windows"
 ))]
 pub mod marks;
 

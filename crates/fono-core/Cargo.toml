@@ -83,6 +83,26 @@ tempfile = { workspace = true }
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 notify-rust = { workspace = true }
 
+# xdg-desktop-portal screenshots on Wayland. Both are already in the binary
+# (ashpd through fono-hotkey's GlobalShortcuts portal, tokio everywhere), so
+# this edge adds nothing to its size.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.9", default-features = false, features = ["tokio"] }
+tokio = { workspace = true }
+
+# Screen capture on Windows (GDI copy, GDI+ PNG). windows-sys is already in
+# the binary at this version (tray, focus probe, cpal); the features only
+# add bindings, and gdiplus.dll and dwmapi.dll ship with Windows.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 # Mach bindings for the hardware probe (hw.memsize, hw.physicalcpu,
 # host_statistics64). Linux keeps reading /proc directly.
 [target.'cfg(target_os = "macos")'.dependencies]

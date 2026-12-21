@@ -537,7 +537,7 @@ pub fn spawn(
                         continue;
                     }
                     let busy = !next.mcp.jobs.is_empty();
-                    if busy != !snap.mcp.jobs.is_empty() {
+                    if busy == snap.mcp.jobs.is_empty() {
                         let state = next.state;
                         dispatch(move |mtm| apply_state(mtm, state, busy));
                     }
