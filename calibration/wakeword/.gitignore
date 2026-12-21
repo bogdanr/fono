@@ -7,3 +7,11 @@
 # Auto-downloaded negative corpus (testing only) + any positives staged here.
 /negatives/
 /positives/
+# Real voices recorded with scripts/wakeword_record.py — private, never committed.
+/recordings/
+
+# Cloud-synthesized training clips (scripts/wakeword_synth.py) — private, never committed.
+/synth/
+
+# Downloaded corpora and feature files for training — never committed.
+/data/

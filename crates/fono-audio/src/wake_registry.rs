@@ -1,164 +1,80 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Wake-word model registry + on-demand fetch.
+//! Wake-word models: what is hosted, what is on disk, and the fetch.
 //!
-//! Distribution mirrors the local voice stack exactly (ADR 0033,
-//! `crates/fono-tts/src/voices.rs`): every asset is a SHA-256-pinned `.ort`
-//! file hosted on the **`fono-voice`** release mirror under a tag named for
-//! the ONNX Runtime ABI it was converted for (`ort-<version>`, e.g.
-//! `ort-1.24.2`), and fetched + verified through [`fono_download::download`],
-//! reusing a cached copy whose hash already matches. A single static table
-//! ([`WAKE_MODELS`]) is the source of truth for the picker, the fetcher, and
-//! `fono doctor` — the same shape as `fono_stt::registry`.
+//! **The hosted models are not compiled in.** They are listed in the
+//! `wake_models` section of the `fono-voice` mirror's `manifest.json`, which
+//! the daemon reads at startup, retrying later only if that read failed
+//! ([`manifest`]). Publishing a new model therefore needs no new Fono
+//! build. Each entry is a SHA-256-pinned
+//! `.ort` file under the release tag of the ONNX Runtime ABI it was converted
+//! for (`ort-<version>`); it is fetched and verified through
+//! [`fono_download::download`], reusing a cached copy whose hash matches.
 //!
-//! **Why `.ort` (not the upstream `.onnx`):** the shipped binary links the
-//! *minimal* onnxruntime (ADR 0032), which loads only `.ort` flatbuffer
-//! models. The upstream openWakeWord artifacts are full `.onnx` graphs and
-//! cannot load on that runtime; Fono converts them to `.ort` (the same
-//! `scripts/gen-ort-models.sh` pipeline as the voices) and hosts the
-//! conversions on its own mirror. The on-disk classifier basename is always
-//! `<id>.ort`, matching what `fono::wake::try_load_onnx` looks up.
+//! **What is compiled in** is only what the detector code itself depends on:
+//! the two shared graphs every phrase rides on ([`MELSPEC`], [`EMBEDDING`]),
+//! pinned by hash.
 //!
-//! Two classes of model live here:
+//! **Local models** need nothing from the mirror: any `<id>.ort` placed in
+//! the wake-word cache directory loads and is listed ([`catalog`]). A small
+//! optional `<id>.json` beside it supplies a label, a starting threshold and
+//! a license ([`Sidecar`]); Fono writes one for every model it downloads, so
+//! a hosted model keeps its label and license while offline.
 //!
-//! - **Default / clean-license** ([`WakeModelClass::Default`]): the
-//!   freshly-trained Apache-2.0 "hey fono" classifier plus the shared
-//!   Apache melspectrogram graph and Google `speech_embedding` backbone.
-//!   These carry **no usage restriction**. Until the artifacts are
-//!   trained and uploaded to the mirror their SHA-256 pins are the
-//!   [`UNPINNED`] sentinel.
-//! - **Community / NonCommercial** ([`WakeModelClass::Community`]): the
-//!   upstream openWakeWord phrases ("hey jarvis", "alexa", "hey mycroft")
-//!   published under **CC-BY-NC-SA-4.0**. Per ADR 0004 / the AGENTS
-//!   model-licensing rule these are **never a default and never bundled in
-//!   the release binary**, and at fetch time the user is **notified** that
-//!   the model is NonCommercial (see [`license_notice`]); the notice informs,
-//!   it does not gate. Note that publishing the `.ort` *conversions* of these
-//!   NC models on the Fono mirror is itself a redistribution decision (the
-//!   CC-BY-NC-SA terms permit it with attribution + ShareAlike, but it is a
-//!   deliberate policy call): until the conversions are uploaded and pinned
-//!   their entries stay [`UNPINNED`] and unfetchable, and a user may instead
-//!   train an equivalent `.ort` locally via `scripts/train-wakeword-model.sh`.
-//!   As of `ort-1.24.2` the three upstream conversions **are** hosted (the
-//!   repo owner's NonCommercial-redistribution call, recorded with attribution
-//!   in the `fono-voice` README) and pinned below; `hey_fono` remains
-//!   [`UNPINNED`] until the clean artifact is trained and uploaded.
+//! **Why `.ort`:** the shipped binary links the *minimal* onnxruntime
+//! (ADR 0032), which loads only `.ort` flatbuffer models. The classifier
+//! basename is always `<id>.ort`, matching `fono::wake::try_load_onnx`.
+//!
+//! **Licensing:** the upstream openWakeWord phrases are CC-BY-NC-SA-4.0.
+//! They are never bundled, and the user is notified when one is downloaded
+//! ([`HostedWakeModel::license_notice`]); the notice informs, it does not gate.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-/// SHA-256 sentinel for assets without a pinned digest yet (same convention
-/// and value as `fono_stt::registry::UNPINNED` and the downloader's
-/// all-zeros "unpinned" check). The downloader logs the computed hash and
-/// accepts the file; tighten to a real pin once the artifact is hosted.
-pub const UNPINNED: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-
 /// ONNX Runtime version the wake `.ort` assets are converted for. Must match
 /// the linked runtime ABI (ADR 0032) — the same value the voice stack and
-/// `scripts/fetch-onnxruntime.sh` pin.
+/// `scripts/fetch-onnxruntime.sh` pin. Selects the manifest section to read.
 pub const ORT_VERSION: &str = "1.24.2";
 
-/// Release tag the wake assets live under on the mirror, named for the ONNX
-/// Runtime ABI (ADR 0033), e.g. `ort-1.24.2`.
+/// Release tag the shared graphs live under on the mirror, named for the
+/// ONNX Runtime ABI (ADR 0033).
 pub const RELEASE_TAG: &str = "ort-1.24.2";
 
 /// Default mirror base URL: the `fono-voice` repo's release-download root —
-/// the **same** mirror the local voices use (ADR 0033). The per-asset
-/// [`RELEASE_TAG`] and `file` are appended to form the full URL (see
-/// [`asset_url`]). Override via the `base_url` argument to [`fetch_model`] for
-/// forks, self-hosting, or a CDN.
+/// the **same** mirror the local voices use (ADR 0033). Override via the
+/// `base_url` argument to [`fetch_model`] for forks, self-hosting, or a CDN.
 pub const DEFAULT_BASE_URL: &str = "https://github.com/bogdanr/fono-voice/releases/download";
 
-/// License an asset is published under. Only the variants Fono actually
-/// distributes pins for are modelled; [`WakeLicense::is_noncommercial`] is
-/// the single gate that decides whether the consent flow applies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WakeLicense {
-    /// Apache-2.0 — OSI-approved, GPL-3.0-compatible, no use restriction.
-    Apache2_0,
-    /// CC-BY-NC-SA-4.0 — Attribution + **NonCommercial** + ShareAlike. The
-    /// NonCommercial clause is what forces the opt-in notice.
-    CcByNcSa4_0,
-}
+/// Where the mirror's asset index lives; its `wake_models` section is the
+/// list of hosted wake models.
+pub const MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/bogdanr/fono-voice/main/manifest.json";
 
-impl WakeLicense {
-    /// SPDX-ish identifier for display / `fono doctor` badges.
-    #[must_use]
-    pub fn spdx(self) -> &'static str {
-        match self {
-            Self::Apache2_0 => "Apache-2.0",
-            Self::CcByNcSa4_0 => "CC-BY-NC-SA-4.0",
-        }
-    }
+/// Phrase used when wake detection is needed but `[wakeword].phrases` is
+/// empty — notably the auto-served Wyoming wake service.
+///
+/// **TEMPORARY.** The intended default is a clean-license `hey_fono`, which
+/// is not published yet; until it is, this names the community `hey_jarvis`
+/// conversion (**CC-BY-NC-SA-4.0, NonCommercial** — the user is notified when
+/// it is downloaded). Flip it back to `"hey_fono"` once that model is hosted.
+pub const DEFAULT_WAKE_MODEL: &str = "hey_jarvis";
 
-    /// `true` for licenses carrying a NonCommercial restriction. These models
-    /// can never be a default or be bundled, and surface a notice before
-    /// download.
-    #[must_use]
-    pub fn is_noncommercial(self) -> bool {
-        matches!(self, Self::CcByNcSa4_0)
-    }
-}
+/// Threshold a model starts from when nothing says otherwise.
+pub const DEFAULT_THRESHOLD: f32 = 0.5;
 
-/// Distribution class of a registry entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WakeModelClass {
-    /// Clean-license, shippable as a default. Apache-2.0, no notice.
-    Default,
-    /// Opt-in community model. NonCommercial; notified at download.
-    Community,
-}
-
-/// One downloadable file: its on-disk basename, the mirror release tag it
-/// lives under, and its pinned hash. The full URL is built at fetch time via
-/// [`asset_url`] from a base URL + the tag + the file (mirrors
-/// `fono_tts::voices::Asset`), so forks/self-hosting only swap the base.
+/// One compiled-in downloadable file: its basename (on disk and on the
+/// mirror), the release tag it lives under, and its pinned hash.
 #[derive(Debug, Clone, Copy)]
 pub struct WakeAsset {
-    /// Local cache basename, also the mirror asset name (e.g.
-    /// `melspectrogram.ort`, `hey_jarvis.ort`).
     pub file: &'static str,
-    /// Release tag the asset lives under in the mirror (e.g. `ort-1.24.2`).
     pub release_tag: &'static str,
-    /// Lowercase-hex SHA-256, or [`UNPINNED`] for not-yet-hosted artifacts.
+    /// Lowercase-hex SHA-256.
     pub sha256: &'static str,
 }
 
-/// One wake-word phrase model: a per-phrase classifier riding the shared
-/// melspectrogram + embedding graphs ([`MELSPEC`] / [`EMBEDDING`]).
-#[derive(Debug, Clone, Copy)]
-pub struct WakeModelEntry {
-    /// Stable id used in `[wakeword].phrases[].model` and as the cache key.
-    /// Also the classifier basename stem: the cached file is `<id>.ort`.
-    pub id: &'static str,
-    /// Human-readable label for pickers / tray copy.
-    pub label: &'static str,
-    /// Distribution class (default vs community).
-    pub class: WakeModelClass,
-    /// License the classifier is published under.
-    pub license: WakeLicense,
-    /// The per-phrase classifier file.
-    pub classifier: WakeAsset,
-}
-
-impl WakeModelEntry {
-    /// `true` if this entry carries a NonCommercial restriction and therefore
-    /// surfaces a license notice before it is fetched.
-    #[must_use]
-    pub fn is_noncommercial(&self) -> bool {
-        self.license.is_noncommercial()
-    }
-
-    /// `true` for the clean-license default model (no notice).
-    #[must_use]
-    pub fn is_default(&self) -> bool {
-        matches!(self.class, WakeModelClass::Default)
-    }
-}
-
 /// Shared Apache-2.0 melspectrogram graph (`.ort` conversion of the
-/// openWakeWord v0.5.1 `melspectrogram.onnx`). Reused by every classifier, so
-/// extra phrases are nearly free. Hosted on the `fono-voice` mirror.
+/// openWakeWord v0.5.1 `melspectrogram.onnx`). Reused by every classifier.
 pub const MELSPEC: WakeAsset = WakeAsset {
     file: "melspectrogram.ort",
     release_tag: RELEASE_TAG,
@@ -166,98 +82,12 @@ pub const MELSPEC: WakeAsset = WakeAsset {
 };
 
 /// Shared frozen Google `speech_embedding` backbone (Apache-2.0; `.ort`
-/// conversion of the openWakeWord v0.5.1 `embedding_model.onnx`). Hosted on
-/// the `fono-voice` mirror.
+/// conversion of the openWakeWord v0.5.1 `embedding_model.onnx`).
 pub const EMBEDDING: WakeAsset = WakeAsset {
     file: "embedding.ort",
     release_tag: RELEASE_TAG,
     sha256: "4214565a4a21a20ac066cf91e97300fe567009a2ee973c27714b47dea8a95612",
 };
-
-/// The wake-model table — single source of truth for the picker, the fetcher,
-/// and `fono doctor`. The default clean model comes first.
-pub const WAKE_MODELS: &[WakeModelEntry] = &[
-    // ── Default clean-license "hey fono" (Apache-2.0) ───────────────────
-    // The freshly-trained classifier (Apache melspec + Apache Google
-    // embedding + clean-licensed positives/negatives). No usage
-    // restriction; no notice. Artifact + pin land once it is trained.
-    WakeModelEntry {
-        id: "hey_fono",
-        label: "Hey Fono",
-        class: WakeModelClass::Default,
-        license: WakeLicense::Apache2_0,
-        // TODO(hey_fono): pin once the trained `hey_fono.ort` is uploaded.
-        classifier: WakeAsset { file: "hey_fono.ort", release_tag: RELEASE_TAG, sha256: UNPINNED },
-    },
-    // ── Opt-in community phrases (CC-BY-NC-SA-4.0, NonCommercial) ────────
-    // `.ort` conversions of the upstream openWakeWord v0.5.1 phrases. NEVER a
-    // default, NEVER bundled in the binary. Publishing these conversions on
-    // the mirror is a redistribution decision (CC-BY-NC-SA permits it with
-    // attribution + ShareAlike; recorded in the fono-voice README). Hosted +
-    // pinned as of ort-1.24.2.
-    WakeModelEntry {
-        id: "hey_jarvis",
-        label: "Hey Jarvis (community)",
-        class: WakeModelClass::Community,
-        license: WakeLicense::CcByNcSa4_0,
-        classifier: WakeAsset {
-            file: "hey_jarvis.ort",
-            release_tag: RELEASE_TAG,
-            sha256: "2023946e4a31e526974318844f7320798de8a5cb81e2777f6caa62dde25f584e",
-        },
-    },
-    WakeModelEntry {
-        id: "alexa",
-        label: "Alexa (community)",
-        class: WakeModelClass::Community,
-        license: WakeLicense::CcByNcSa4_0,
-        classifier: WakeAsset {
-            file: "alexa.ort",
-            release_tag: RELEASE_TAG,
-            sha256: "1c15a4076166dbd624425b6e93e03816a95dff5f73fb129b03e4d2b23230d65a",
-        },
-    },
-    WakeModelEntry {
-        id: "hey_mycroft",
-        label: "Hey Mycroft (community)",
-        class: WakeModelClass::Community,
-        license: WakeLicense::CcByNcSa4_0,
-        classifier: WakeAsset {
-            file: "hey_mycroft.ort",
-            release_tag: RELEASE_TAG,
-            sha256: "d7f71e68387e74ae715cae1c38521fe1838551a16f8028f94a66e18daad2a81f",
-        },
-    },
-];
-
-/// Runtime fallback phrase used when wake detection is needed but
-/// `[wakeword].phrases` is empty — notably the auto-served Wyoming wake
-/// service (which mirrors how STT/TTS are served whenever the binary can do
-/// them, regardless of local use).
-///
-/// **TEMPORARY policy exception.** The clean-license default is `hey_fono`
-/// ([`WakeModelClass::Default`], Apache-2.0), but its `.ort` artifact is not
-/// trained/hosted yet ([`UNPINNED`], unfetchable). Until it ships,
-/// the only model that actually loads out of the box is the community
-/// `hey_jarvis` conversion, so the runtime fallback points there. Note that
-/// `hey_jarvis` is **CC-BY-NC-SA-4.0 (NonCommercial)** — the fetch path
-/// surfaces [`license_notice`] when it is downloaded. This deliberately
-/// diverges from the "default must be clean-license" rule **only** as a
-/// stopgap; flip it back to `"hey_fono"` the moment that artifact is pinned.
-pub const DEFAULT_WAKE_MODEL: &str = "hey_jarvis";
-
-/// Look up an entry by id (exact match). Returns `None` for unknown ids;
-/// callers should point users at the model list.
-#[must_use]
-pub fn get(id: &str) -> Option<&'static WakeModelEntry> {
-    WAKE_MODELS.iter().find(|m| m.id == id)
-}
-
-/// Every registered wake model, default first.
-#[must_use]
-pub fn all() -> &'static [WakeModelEntry] {
-    WAKE_MODELS
-}
 
 /// Build the full download URL for an asset: `{base}/{release_tag}/{file}`.
 /// Identical join to `fono_tts::voices::asset_url`.
@@ -267,16 +97,13 @@ pub fn asset_url(base_url: &str, release_tag: &str, file: &str) -> String {
 }
 
 /// The cache directory wake-word assets live in, mirroring the
-/// `models/<kind>` convention used by the STT and voice model dirs
-/// (`Paths::whisper_models_dir`, `Paths::voices_dir`).
+/// `models/<kind>` convention used by the STT and voice model dirs.
 #[must_use]
 pub fn wakeword_dir(cache_dir: &Path) -> PathBuf {
     cache_dir.join("models").join("wakeword")
 }
 
-/// Resolved on-disk paths for a fetched wake model: the shared graphs plus
-/// the per-phrase classifier. Returned by [`fetch_model`] and computable
-/// without touching the network via [`resolved_paths`].
+/// On-disk paths of a wake model: the shared graphs plus its classifier.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedWakeModel {
     pub melspec: PathBuf,
@@ -284,248 +111,526 @@ pub struct ResolvedWakeModel {
     pub classifier: PathBuf,
 }
 
-/// Compute where a model's files would live on disk, without downloading.
-/// Returns `None` for an unknown id. The classifier basename is `<id>.ort`,
-/// matching `fono::wake::try_load_onnx`.
+/// Where a model's files live on disk, for any id (hosted or local). The
+/// classifier is `<id>.ort`, matching `fono::wake::try_load_onnx`.
 #[must_use]
-pub fn resolved_paths(id: &str, cache_dir: &Path) -> Option<ResolvedWakeModel> {
-    let entry = get(id)?;
+pub fn model_paths(id: &str, cache_dir: &Path) -> ResolvedWakeModel {
     let dir = wakeword_dir(cache_dir);
-    Some(ResolvedWakeModel {
+    ResolvedWakeModel {
         melspec: dir.join(MELSPEC.file),
         embedding: dir.join(EMBEDDING.file),
-        classifier: dir.join(entry.classifier.file),
-    })
+        classifier: dir.join(format!("{id}.ort")),
+    }
 }
 
-/// Human-readable license notice for an entry, suitable for a CLI prompt,
-/// the wizard, or tray copy. For NonCommercial entries this is the text the
-/// user is shown before download; for clean entries it is a plain
-/// informational note. Returns `None` for an unknown id.
+/// A wake model hosted on the mirror, as listed in its manifest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostedWakeModel {
+    pub id: String,
+    pub label: String,
+    /// License identifier as published (e.g. `CC-BY-NC-SA-4.0`).
+    pub license: String,
+    pub noncommercial: bool,
+    /// Threshold to start from when the model is picked.
+    pub threshold: f32,
+    /// Classifier asset name on the mirror and in the cache (`<id>.ort`).
+    pub file: String,
+    pub release_tag: String,
+    /// Lowercase-hex SHA-256; always a real pin.
+    pub sha256: String,
+}
+
+impl HostedWakeModel {
+    /// The text shown before a NonCommercial model is downloaded; `None` for
+    /// a model without that restriction.
+    #[must_use]
+    pub fn license_notice(&self) -> Option<String> {
+        self.noncommercial.then(|| {
+            format!(
+                "The \"{}\" wake model is licensed under {} (NonCommercial). It is NOT part of \
+                 Fono and is NOT bundled. By downloading it you acknowledge that you may use it \
+                 for non-commercial purposes only, must give attribution, and must share any \
+                 adaptations under the same license.",
+                self.label, self.license
+            )
+        })
+    }
+}
+
+fn safe_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && !s.starts_with('.')
+}
+
+/// Read the `wake_models` of this build's ONNX Runtime version out of the
+/// mirror manifest. An entry is kept only if it is complete and safe to act
+/// on: a plain id, a classifier named `<id>.ort`, marked hosted, and pinned
+/// by a real SHA-256 — nothing from the network is ever fetched unpinned.
+/// Malformed entries are skipped, not fatal.
+pub fn parse_manifest(text: &str) -> Result<Vec<HostedWakeModel>> {
+    let v: serde_json::Value = serde_json::from_str(text).context("manifest is not JSON")?;
+    let abi = v
+        .get("ort_abi_versions")
+        .and_then(|a| a.get(ORT_VERSION))
+        .with_context(|| format!("manifest has no entry for onnxruntime {ORT_VERSION}"))?;
+    let release_tag = abi.get("release_tag").and_then(|t| t.as_str()).unwrap_or(RELEASE_TAG);
+    if !safe_name(release_tag) {
+        anyhow::bail!("manifest release tag is not a plain name");
+    }
+    let mut out: Vec<HostedWakeModel> = Vec::new();
+    for m in abi.get("wake_models").and_then(|w| w.as_array()).into_iter().flatten() {
+        let text_of = |k: &str| m.get(k).and_then(|x| x.as_str()).map(str::trim).unwrap_or("");
+        let id = text_of("id");
+        let file = m.get("file").and_then(|f| f.get("name")).and_then(|x| x.as_str()).unwrap_or("");
+        let sha =
+            m.get("file").and_then(|f| f.get("sha256")).and_then(|x| x.as_str()).unwrap_or("");
+        let shared = file == MELSPEC.file || file == EMBEDDING.file;
+        let pinned = sha.len() == 64
+            && sha.chars().all(|c| c.is_ascii_hexdigit())
+            && sha.chars().any(|c| c != '0');
+        let ok = safe_name(id)
+            && !id.contains('.')
+            && file == format!("{id}.ort")
+            && !shared
+            && pinned
+            && text_of("status") == "hosted"
+            && matches!(text_of("engine"), "" | "openwakeword")
+            && !out.iter().any(|o| o.id == id);
+        if !ok {
+            tracing::debug!(
+                "manifest wake model {id:?} skipped (incomplete, unpinned or not hosted)"
+            );
+            continue;
+        }
+        let license = text_of("license");
+        let threshold = m
+            .get("threshold")
+            .and_then(serde_json::Value::as_f64)
+            .map(|t| t as f32)
+            .filter(|t| (0.0..=1.0).contains(t))
+            .unwrap_or(DEFAULT_THRESHOLD);
+        out.push(HostedWakeModel {
+            id: id.to_string(),
+            label: Some(text_of("label"))
+                .filter(|l| !l.is_empty())
+                .map_or_else(|| label_from_id(id), String::from),
+            noncommercial: m
+                .get("noncommercial")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or_else(|| license.contains("-NC")),
+            license: license.to_string(),
+            threshold,
+            file: file.to_string(),
+            release_tag: release_tag.to_string(),
+            sha256: sha.to_ascii_lowercase(),
+        });
+    }
+    Ok(out)
+}
+
+/// The manifest's wake models, once a read has succeeded.
+static MANIFEST: tokio::sync::OnceCell<Vec<HostedWakeModel>> = tokio::sync::OnceCell::const_new();
+
+/// The hosted wake models. The daemon asks at startup; once a read succeeds,
+/// every later call returns that answer without touching the network. A
+/// failed read (offline, say) is not remembered: the next caller — opening
+/// the wake-word settings, or a model download — tries once more, and until
+/// one succeeds the list is empty (models already on disk keep working).
+/// Concurrent callers share one read.
+pub async fn manifest() -> &'static [HostedWakeModel] {
+    let loaded = MANIFEST
+        .get_or_try_init(|| async {
+            let text = fono_download::fetch_text(
+                MANIFEST_URL,
+                4 * 1024 * 1024,
+                std::time::Duration::from_secs(6),
+            )
+            .await?;
+            let models = parse_manifest(&text)?;
+            tracing::debug!("wake manifest: {} hosted model(s)", models.len());
+            anyhow::Ok(models)
+        })
+        .await;
+    match loaded {
+        Ok(models) => models,
+        Err(e) => {
+            tracing::warn!("wake: could not read the hosted model list: {e:#}");
+            &[]
+        }
+    }
+}
+
+/// The hosted wake models if a read has already succeeded; never waits.
 #[must_use]
-pub fn license_notice(id: &str) -> Option<String> {
-    let entry = get(id)?;
-    Some(if entry.is_noncommercial() {
-        format!(
-            "The \"{label}\" wake model is an upstream openWakeWord model \
-             licensed under {spdx} (Creative Commons Attribution-NonCommercial-\
-             ShareAlike 4.0). It is NOT part of Fono and is NOT bundled. By \
-             downloading it you acknowledge that the NonCommercial terms bind \
-             your use: you may use it for non-commercial purposes only, must \
-             give attribution, and must share any adaptations under the same \
-             license. Full text: https://creativecommons.org/licenses/by-nc-sa/4.0/",
-            label = entry.label,
-            spdx = entry.license.spdx(),
-        )
-    } else {
-        format!(
-            "The \"{label}\" wake model is licensed under {spdx}; no usage \
-             restriction applies.",
-            label = entry.label,
-            spdx = entry.license.spdx(),
-        )
-    })
+pub fn manifest_if_read() -> Option<&'static [HostedWakeModel]> {
+    MANIFEST.get().map(Vec::as_slice)
 }
 
-/// Fetch and verify a wake model by id: the shared melspectrogram + embedding
-/// graphs plus its per-phrase classifier, downloaded into the wake-word cache
-/// dir via [`fono_download::download`] and checked against the pinned
-/// SHA-256. A cached file whose hash already matches is reused (no network).
+/// One download at a time: the local listener and the Wyoming service may
+/// both ask for the same files at startup.
+static FETCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Fetch and verify a hosted wake model by id: the shared graphs plus its
+/// classifier, into the wake-word cache dir. Files already cached with the
+/// right hash are reused (no download). Errors for an id the mirror's
+/// manifest does not list.
 ///
-/// `base_url` overrides [`DEFAULT_BASE_URL`] (forks / self-hosting / CDN);
-/// pass `None` for the default mirror.
-///
-/// **NonCommercial notice:** for a community model this logs the
-/// [`license_notice`] (so the daemon log records that the fetched artifact is
-/// NonCommercial) and then proceeds — the notice informs, it does not block,
-/// and nothing is persisted. The user-facing surface (CLI / tray / wizard)
-/// shows the same notice via [`license_notice`] when the phrase is chosen.
-/// The clean/default model fetches silently.
+/// `base_url` overrides [`DEFAULT_BASE_URL`]; pass `None` for the default.
 pub async fn fetch_model(
     id: &str,
     cache_dir: &Path,
     base_url: Option<&str>,
 ) -> Result<ResolvedWakeModel> {
-    let entry = get(id).with_context(|| format!("unknown wake model id '{id}'"))?;
-    if entry.is_noncommercial() {
-        if let Some(notice) = license_notice(id) {
-            tracing::warn!(model = id, "{notice}");
-        }
-    }
+    let model = manifest()
+        .await
+        .iter()
+        .find(|m| m.id == id)
+        .with_context(|| format!("wake model '{id}' is not in the hosted model list"))?;
+    fetch_hosted(model, cache_dir, base_url).await
+}
 
+async fn fetch_hosted(
+    model: &HostedWakeModel,
+    cache_dir: &Path,
+    base_url: Option<&str>,
+) -> Result<ResolvedWakeModel> {
+    let _one_at_a_time = FETCH.lock().await;
+    if let Some(notice) = model.license_notice() {
+        tracing::warn!(model = model.id, "{notice}");
+    }
     let base = base_url.unwrap_or(DEFAULT_BASE_URL);
     let dir = wakeword_dir(cache_dir);
-    let melspec = Box::pin(fetch_asset(&MELSPEC, base, &dir)).await?;
-    let embedding = Box::pin(fetch_asset(&EMBEDDING, base, &dir)).await?;
-    let classifier = Box::pin(fetch_asset(&entry.classifier, base, &dir)).await?;
+    let melspec = fetch_file(MELSPEC.file, MELSPEC.release_tag, MELSPEC.sha256, base, &dir).await?;
+    let embedding =
+        fetch_file(EMBEDDING.file, EMBEDDING.release_tag, EMBEDDING.sha256, base, &dir).await?;
+    let classifier = fetch_file(&model.file, &model.release_tag, &model.sha256, base, &dir).await?;
+    // Remember what the mirror said about it, for the picker and `fono
+    // doctor` when the manifest cannot be read.
+    let sidecar = serde_json::json!({
+        "label": model.label,
+        "threshold": model.threshold,
+        "license": model.license,
+        "noncommercial": model.noncommercial,
+    });
+    if let Err(e) = std::fs::write(dir.join(format!("{}.json", model.id)), format!("{sidecar:#}\n"))
+    {
+        tracing::debug!("wake: could not write the sidecar for {}: {e}", model.id);
+    }
     Ok(ResolvedWakeModel { melspec, embedding, classifier })
 }
 
-/// Fetch one asset into `dir`, reusing a cached copy whose SHA-256 already
-/// matches. Returns the absolute path to the verified file. Mirrors
-/// `fono_tts::voices::fetch_asset`.
-async fn fetch_asset(asset: &WakeAsset, base_url: &str, dir: &Path) -> Result<PathBuf> {
-    let dest = dir.join(asset.file);
-    let pinned = !asset.sha256.chars().all(|c| c == '0');
-    if dest.is_file() && pinned {
+/// Fetch one file into `dir`, reusing a cached copy whose SHA-256 already
+/// matches. Returns the path to the verified file.
+async fn fetch_file(
+    file: &str,
+    release_tag: &str,
+    sha256: &str,
+    base_url: &str,
+    dir: &Path,
+) -> Result<PathBuf> {
+    let dest = dir.join(file);
+    if dest.is_file() {
         let actual = fono_download::sha256_file(&dest)
             .await
             .with_context(|| format!("hash cached {}", dest.display()))?;
-        if actual.eq_ignore_ascii_case(asset.sha256) {
-            tracing::debug!("wake asset {} present and verified (cache hit)", asset.file);
+        if actual.eq_ignore_ascii_case(sha256) {
+            tracing::debug!("wake asset {file} present and verified (cache hit)");
             return Ok(dest);
         }
         tracing::warn!("cached {} failed checksum; re-downloading", dest.display());
     }
-    let url = asset_url(base_url, asset.release_tag, asset.file);
-    fono_download::download(&url, &dest, asset.sha256)
+    let url = asset_url(base_url, release_tag, file);
+    fono_download::download(&url, &dest, sha256)
         .await
         .with_context(|| format!("download wake asset {url}"))?;
     Ok(dest)
+}
+
+/// A label for a model known only by its file name: `hey_pulica` → "Hey Pulica".
+#[must_use]
+pub fn label_from_id(id: &str) -> String {
+    id.split(['_', '-'])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The optional `<id>.json` beside an `<id>.ort`. Every field is optional,
+/// and a missing or unreadable file is not an error: the model still loads
+/// and is listed, with a label made from its file name.
+///
+/// ```json
+/// { "label": "Hey Pulică", "threshold": 0.5, "license": "private" }
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sidecar {
+    pub label: Option<String>,
+    pub threshold: Option<f32>,
+    pub license: Option<String>,
+    pub noncommercial: bool,
+}
+
+/// Read the sidecar of model `id`, if there is a usable one.
+#[must_use]
+pub fn sidecar(cache_dir: &Path, id: &str) -> Sidecar {
+    let path = wakeword_dir(cache_dir).join(format!("{id}.json"));
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Sidecar::default();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        tracing::debug!("wake sidecar {id}.json is not valid JSON; ignoring it");
+        return Sidecar::default();
+    };
+    let text_of = |k: &str| {
+        v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty()).map(String::from)
+    };
+    let license = text_of("license");
+    Sidecar {
+        label: text_of("label"),
+        threshold: v
+            .get("threshold")
+            .and_then(serde_json::Value::as_f64)
+            .map(|t| t as f32)
+            .filter(|t| (0.0..=1.0).contains(t)),
+        noncommercial: v
+            .get("noncommercial")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or_else(|| license.as_deref().is_some_and(|l| l.contains("-NC"))),
+        license,
+    }
+}
+
+/// Where a model in the picker comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeModelSource {
+    /// Listed on the mirror; fetched (and hash-checked) on first use.
+    Hosted,
+    /// A classifier file in the wake-word cache directory that the mirror
+    /// does not list (or lists with different bytes).
+    Local,
+}
+
+/// One row of the wake-model picker.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WakeModelInfo {
+    /// `[wakeword].phrases[].model` value; the file is `<id>.ort`.
+    pub id: String,
+    pub label: String,
+    pub source: WakeModelSource,
+    /// The classifier file is on disk and will be used as it is.
+    pub installed: bool,
+    pub license: Option<String>,
+    pub noncommercial: bool,
+    /// Threshold to start from when the model is picked.
+    pub threshold: f32,
+}
+
+/// Every model the user can pick: `hosted` (the mirror's list, see
+/// [`manifest`]) merged by id with the classifier files in the wake-word
+/// cache directory.
+///
+/// - A hosted model whose cached file matches its SHA-256 is listed once, as
+///   hosted and installed; one not on disk as hosted, not installed.
+/// - Any other `<id>.ort` — including one that shares a hosted id but has
+///   different bytes — is listed as local; that file is what loads.
+///
+/// Hosted models come first, in manifest order, then local ones by id.
+pub async fn catalog(cache_dir: &Path, hosted: &[HostedWakeModel]) -> Vec<WakeModelInfo> {
+    let dir = wakeword_dir(cache_dir);
+    let mut local_ids: Vec<String> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let id = name.strip_suffix(".ort")?;
+            let shared = name == MELSPEC.file || name == EMBEDDING.file;
+            (!shared && !id.is_empty() && e.path().is_file()).then(|| id.to_string())
+        })
+        .collect();
+    local_ids.sort_unstable();
+
+    let mut out = Vec::new();
+    for entry in hosted {
+        let on_disk = local_ids.contains(&entry.id);
+        if on_disk {
+            let same = fono_download::sha256_file(&dir.join(&entry.file))
+                .await
+                .is_ok_and(|h| h.eq_ignore_ascii_case(&entry.sha256));
+            if !same {
+                continue; // listed below as the local file it is
+            }
+            local_ids.retain(|id| *id != entry.id);
+        }
+        out.push(WakeModelInfo {
+            id: entry.id.clone(),
+            label: entry.label.clone(),
+            source: WakeModelSource::Hosted,
+            installed: on_disk,
+            license: Some(entry.license.clone()),
+            noncommercial: entry.noncommercial,
+            threshold: entry.threshold,
+        });
+    }
+    for id in local_ids {
+        let side = sidecar(cache_dir, &id);
+        out.push(WakeModelInfo {
+            label: side.label.unwrap_or_else(|| label_from_id(&id)),
+            source: WakeModelSource::Local,
+            installed: true,
+            license: side.license,
+            noncommercial: side.noncommercial,
+            threshold: side.threshold.unwrap_or(DEFAULT_THRESHOLD),
+            id,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const SAMPLE_MANIFEST: &str = r#"{ "ort_abi_versions": { "1.24.2": { "release_tag": "ort-1.24.2",
+      "wake_models": [
+        { "id": "hey_nova", "label": "Hey Nova", "engine": "openwakeword", "license": "Apache-2.0",
+          "noncommercial": false, "threshold": 0.45, "status": "hosted",
+          "file": { "name": "hey_nova.ort", "size": 1, "sha256": "ab00000000000000000000000000000000000000000000000000000000000001" } },
+        { "id": "hey_fono", "label": "Hey Fono", "license": "Apache-2.0", "status": "hosted",
+          "file": { "name": "hey_fono.ort", "sha256": "cd00000000000000000000000000000000000000000000000000000000000002" } },
+        { "id": "hey_jarvis", "label": "Tampered", "license": "MIT", "status": "hosted",
+          "file": { "name": "hey_jarvis.ort", "sha256": "ef00000000000000000000000000000000000000000000000000000000000003" } },
+        { "id": "unpinned", "status": "hosted",
+          "file": { "name": "unpinned.ort", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" } },
+        { "id": "planned", "status": "planned",
+          "file": { "name": "planned.ort", "sha256": "ab00000000000000000000000000000000000000000000000000000000000004" } },
+        { "id": "../evil", "status": "hosted",
+          "file": { "name": "../evil.ort", "sha256": "ab00000000000000000000000000000000000000000000000000000000000005" } },
+        { "id": "mismatch", "status": "hosted",
+          "file": { "name": "embedding.ort", "sha256": "ab00000000000000000000000000000000000000000000000000000000000006" } }
+      ] } } }"#;
+
     #[test]
-    fn registry_enumerates_default_first_and_unique_ids() {
-        let all = all();
-        assert!(all.len() >= 4, "expect the default + at least three community phrases");
-        assert!(all[0].is_default(), "the clean default model must come first");
-        assert_eq!(all[0].id, "hey_fono");
-        let mut ids: Vec<&str> = all.iter().map(|m| m.id).collect();
-        let n = ids.len();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids.len(), n, "model ids must be unique");
+    fn manifest_keeps_only_complete_pinned_hosted_models() {
+        let parsed = parse_manifest(SAMPLE_MANIFEST).unwrap();
+        let ids: Vec<&str> = parsed.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["hey_nova", "hey_fono", "hey_jarvis"]);
+        assert_eq!(parsed[0].label, "Hey Nova");
+        assert!((parsed[0].threshold - 0.45).abs() < 1e-6);
+        assert_eq!(parsed[0].release_tag, "ort-1.24.2");
+        assert!(parsed[0].license_notice().is_none());
+        // No `noncommercial` field: read off the license id.
+        assert!(!parsed[1].noncommercial);
     }
 
     #[test]
-    fn exactly_one_default_and_it_is_clean() {
-        let defaults: Vec<_> = all().iter().filter(|m| m.is_default()).collect();
-        assert_eq!(defaults.len(), 1, "there must be exactly one default model");
-        let d = defaults[0];
-        assert!(!d.is_noncommercial(), "the default must be clean-license");
-        assert_eq!(d.license, WakeLicense::Apache2_0);
+    fn manifest_for_another_runtime_version_is_an_error_not_a_panic() {
+        assert!(parse_manifest(r#"{ "ort_abi_versions": { "9.9.9": {} } }"#).is_err());
+        assert!(parse_manifest("not json").is_err());
+        assert!(parse_manifest(r#"{ "ort_abi_versions": { "1.24.2": {} } }"#).unwrap().is_empty());
     }
 
     #[test]
-    fn community_entries_are_flagged_noncommercial() {
-        for m in all().iter().filter(|m| matches!(m.class, WakeModelClass::Community)) {
-            assert!(m.is_noncommercial(), "community model '{}' must be NonCommercial", m.id);
-            assert_eq!(m.license, WakeLicense::CcByNcSa4_0);
-        }
-        // The three documented upstream phrases are present.
-        for id in ["hey_jarvis", "alexa", "hey_mycroft"] {
-            assert!(get(id).unwrap().is_noncommercial(), "{id} must be NC");
-        }
-    }
-
-    #[test]
-    fn every_asset_is_an_ort_on_the_fono_voice_mirror_with_abi_tag() {
-        // Distribution must match the voice stack (ADR 0033): `.ort` files,
-        // ABI-named release tag, hosted on fono-voice (or a fork via base_url).
-        assert!(DEFAULT_BASE_URL.contains("fono-voice"), "wake assets ride the fono-voice mirror");
-        assert_eq!(RELEASE_TAG, format!("ort-{ORT_VERSION}"));
-        let check = |a: &WakeAsset| {
-            assert!(
-                Path::new(a.file).extension().is_some_and(|e| e.eq_ignore_ascii_case("ort")),
-                "{} must be a .ort",
-                a.file
-            );
-            assert_eq!(a.release_tag, RELEASE_TAG, "{} must use the ABI tag", a.file);
+    fn noncommercial_models_carry_a_notice() {
+        let m = HostedWakeModel {
+            id: "hey_jarvis".into(),
+            label: "Hey Jarvis (community)".into(),
+            license: "CC-BY-NC-SA-4.0".into(),
+            noncommercial: true,
+            threshold: 0.5,
+            file: "hey_jarvis.ort".into(),
+            release_tag: RELEASE_TAG.into(),
+            sha256: "ab".repeat(32),
         };
-        check(&MELSPEC);
-        check(&EMBEDDING);
-        for m in all() {
-            check(&m.classifier);
-        }
+        let notice = m.license_notice().unwrap();
+        assert!(notice.contains("CC-BY-NC-SA-4.0") && notice.contains("NonCommercial"));
     }
 
-    #[test]
-    fn classifier_basename_is_id_dot_ort() {
-        // The loader (`fono::wake::try_load_onnx`) looks up `<id>.ort`; the
-        // cached classifier basename MUST equal that or detection silently
-        // falls back to the stub.
-        for m in all() {
-            assert_eq!(
-                m.classifier.file,
-                format!("{}.ort", m.id),
-                "classifier basename must be <id>.ort for the loader contract",
-            );
-        }
-    }
-
-    #[test]
-    fn shared_graphs_and_community_classifiers_are_pinned_hey_fono_pending() {
-        // The shared graphs and the three hosted community conversions carry
-        // real SHA-256 pins (ort-1.24.2 release); only the Phase-B clean
-        // `hey_fono` artifact remains the all-zeros sentinel. When hey_fono is
-        // uploaded and pinned, update this test.
-        let is_pinned = |s: &str| s.len() == 64 && !s.chars().all(|c| c == '0');
-        assert!(is_pinned(MELSPEC.sha256), "melspectrogram must be pinned");
-        assert!(is_pinned(EMBEDDING.sha256), "embedding must be pinned");
-        for m in all().iter().filter(|m| matches!(m.class, WakeModelClass::Community)) {
-            assert!(is_pinned(m.classifier.sha256), "community '{}' must be pinned", m.id);
-        }
-        let hey_fono = get("hey_fono").unwrap();
-        assert!(
-            hey_fono.classifier.sha256.chars().all(|c| c == '0'),
-            "hey_fono is expected to stay UNPINNED until its Phase B artifact ships",
-        );
-    }
-
-    #[test]
-    fn license_notice_distinguishes_clean_from_noncommercial() {
-        let clean = license_notice("hey_fono").unwrap();
-        assert!(clean.contains("Apache-2.0"));
-        assert!(clean.contains("no usage restriction"));
-        let nc = license_notice("hey_jarvis").unwrap();
-        assert!(nc.contains("NonCommercial"));
-        assert!(nc.contains("non-commercial purposes only"));
-        assert!(license_notice("does_not_exist").is_none());
-    }
-
-    #[test]
-    fn resolved_paths_land_under_the_wakeword_cache_dir() {
+    #[tokio::test]
+    async fn catalog_merges_hosted_and_local_and_sidecar_is_optional() {
         let tmp = tempfile::tempdir().unwrap();
-        let r = resolved_paths("hey_jarvis", tmp.path()).unwrap();
         let dir = wakeword_dir(tmp.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["melspectrogram.ort", "embedding.ort", "hey_pulica.ort", "my-word.ort"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        // Hosted and on disk with the hosted bytes: installed.
+        std::fs::write(dir.join("hey_nova.ort"), b"nova").unwrap();
+        // Same id as a hosted model, different bytes: it is a local file.
+        std::fs::write(dir.join("hey_jarvis.ort"), b"not the hosted bytes").unwrap();
+        std::fs::write(
+            dir.join("hey_pulica.json"),
+            r#"{ "label": "Hey Pulică", "threshold": 0.45, "license": "private" }"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("my-word.json"), "{ not json").unwrap();
+
+        let mut hosted = parse_manifest(SAMPLE_MANIFEST).unwrap();
+        hosted[0].sha256 = fono_download::sha256_file(&dir.join("hey_nova.ort")).await.unwrap();
+
+        let list = catalog(tmp.path(), &hosted).await;
+        let ids: Vec<&str> = list.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["hey_nova", "hey_fono", "hey_jarvis", "hey_pulica", "my-word"]);
+        let by = |id: &str| list.iter().find(|m| m.id == id).unwrap();
+        assert!(by("hey_nova").installed && by("hey_nova").source == WakeModelSource::Hosted);
+        assert!(!by("hey_fono").installed && by("hey_fono").source == WakeModelSource::Hosted);
+        assert_eq!(by("hey_jarvis").source, WakeModelSource::Local);
+        assert_eq!(by("hey_pulica").label, "Hey Pulică");
+        assert!((by("hey_pulica").threshold - 0.45).abs() < 1e-6);
+        assert_eq!(by("hey_pulica").license.as_deref(), Some("private"));
+        // No usable sidecar: still listed, labelled from the file name.
+        assert_eq!(by("my-word").label, "My Word");
+        assert!(by("my-word").installed);
+        assert!((by("my-word").threshold - DEFAULT_THRESHOLD).abs() < 1e-6);
+    }
+
+    #[tokio::test]
+    async fn without_a_manifest_the_files_on_disk_are_still_listed() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(catalog(tmp.path(), &[]).await.is_empty());
+        let dir = wakeword_dir(tmp.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("hey_jarvis.ort"), b"x").unwrap();
+        std::fs::write(
+            dir.join("hey_jarvis.json"),
+            r#"{ "label": "Hey Jarvis (community)", "license": "CC-BY-NC-SA-4.0" }"#,
+        )
+        .unwrap();
+        let list = catalog(tmp.path(), &[]).await;
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].label, "Hey Jarvis (community)");
+        assert!(list[0].noncommercial && list[0].installed);
+    }
+
+    #[test]
+    fn shared_graphs_are_pinned_ort_files_on_the_abi_tag() {
+        for a in [&MELSPEC, &EMBEDDING] {
+            assert_eq!(Path::new(a.file).extension().and_then(|e| e.to_str()), Some("ort"));
+            assert_eq!(a.release_tag, format!("ort-{ORT_VERSION}"));
+            assert!(a.sha256.len() == 64 && a.sha256.chars().any(|c| c != '0'));
+        }
+    }
+
+    #[test]
+    fn model_paths_land_under_the_wakeword_cache_dir() {
+        let r = model_paths("hey_jarvis", Path::new("/cache"));
+        let dir = wakeword_dir(Path::new("/cache"));
         assert_eq!(r.melspec, dir.join("melspectrogram.ort"));
         assert_eq!(r.embedding, dir.join("embedding.ort"));
         assert_eq!(r.classifier, dir.join("hey_jarvis.ort"));
-        assert!(resolved_paths("nope", tmp.path()).is_none());
     }
 
     #[test]
     fn asset_url_joins_without_double_slashes() {
         assert_eq!(
-            asset_url("https://example.test/dl/", "ort-1.24.2", "hey_fono.ort"),
-            "https://example.test/dl/ort-1.24.2/hey_fono.ort"
+            asset_url("https://example.com/dl/", "ort-1.24.2", "a.ort"),
+            "https://example.com/dl/ort-1.24.2/a.ort"
         );
-        assert_eq!(
-            asset_url("https://example.test/dl", "ort-1.24.2", "hey_fono.ort"),
-            "https://example.test/dl/ort-1.24.2/hey_fono.ort"
-        );
-    }
-
-    #[test]
-    fn default_wake_model_is_registered_and_pinned() {
-        // The runtime fallback MUST resolve to a real, fetchable (pinned)
-        // registry entry — otherwise the auto-served Wyoming wake path would
-        // advertise a model whose `.ort` can never be obtained, silently
-        // falling back to the never-firing stub.
-        let entry = get(DEFAULT_WAKE_MODEL).expect("DEFAULT_WAKE_MODEL must be a registered id");
-        let pinned = entry.classifier.sha256.len() == 64
-            && !entry.classifier.sha256.chars().all(|c| c == '0');
-        assert!(pinned, "DEFAULT_WAKE_MODEL '{DEFAULT_WAKE_MODEL}' must be SHA-pinned/fetchable");
-    }
-
-    #[tokio::test]
-    async fn fetch_unknown_id_errors() {
-        let tmp = tempfile::tempdir().unwrap();
-        let err = fetch_model("ghost", tmp.path(), None).await.unwrap_err().to_string();
-        assert!(err.contains("unknown wake model"), "{err}");
     }
 }

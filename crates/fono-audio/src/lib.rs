@@ -51,7 +51,7 @@ pub use speaker::{
 };
 pub use trim::{speech_secs, trim_for_stt, trim_silence, TrimConfig};
 pub use vad::{Vad, VadDecision, WebRtcVadStub};
-pub use wake_registry::{ResolvedWakeModel, WakeLicense, WakeModelClass, WakeModelEntry};
+pub use wake_registry::{HostedWakeModel, ResolvedWakeModel, WakeModelInfo, WakeModelSource};
 pub use wakeword::{EnergyWakeStub, HopBuffer, WakeDecision, WakeWord, HOP_SAMPLES};
 
 #[cfg(feature = "streaming")]

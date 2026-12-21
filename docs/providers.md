@@ -1111,7 +1111,13 @@ The optional always-on wake word (`[wakeword]`, see
 small openWakeWord-style ONNX classifiers. Each phrase is a per-phrase
 classifier riding a shared melspectrogram graph and a frozen Google
 `speech_embedding` backbone, so adding extra phrases is nearly free. The
-registry is the single source of truth (`crates/fono-audio/src/wake_registry.rs`).
+hosted models are listed in the `wake_models` section of the `fono-voice`
+mirror's `manifest.json`, which Fono reads once at startup (if that read
+fails, it tries again the next time the list is needed: opening the wake-word
+settings, or saving a model that is not downloaded yet); none are compiled
+in. Any `<id>.ort` placed in `~/.cache/fono/models/wakeword/` is also listed
+and loads as a local model (an optional `<id>.json` beside it gives it a
+label, a starting threshold and a license).
 
 There are **two classes** of model, and the distinction is a licensing
 one:

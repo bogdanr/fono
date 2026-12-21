@@ -838,13 +838,17 @@ const FONO_SECTIONS = [
       const wakeOn = gv('wakeword.enabled', false);
       const rows = phrases.map((p, i) =>
         '<div class="wake-row">'
-        + '<div><input class="input mono" data-bind="wakeword.phrases.model" data-idx="' + i + '" data-kind="text" value="' + esc(p.model) + '" style="width:170px" /></div>'
-        + '<div class="ctl"><span class="hint sens">' + Number(p.sensitivity).toFixed(2) + '</span>'
-        + '<input type="range" class="slider" min="0" max="1" step="0.01" data-bind="wakeword.phrases.sensitivity" data-idx="' + i + '" data-kind="float" value="' + p.sensitivity + '" /></div>'
+        + '<div>' + wakeModelSelect(p.model, i) + '</div>'
+        + '<div class="ctl" title="Threshold: the score a sound must reach to wake Fono. Drag left to wake more easily, right for fewer false wakes.">'
+        + '<span class="hint sens">' + wakeThr(p).toFixed(2) + '</span>'
+        + '<div class="wmeter"' + (wakeOn ? ' data-wake-meter="' + esc(p.model) + '"' : '') + '>'
+        + '<div class="wm-low"></div><div class="wm-fill"></div><div class="wm-peak"></div><div class="wm-ticks"></div>'
+        + '<input type="range" class="wm-thr" min="0.2" max="0.8" step="0.01" aria-label="Threshold" data-bind="wakeword.phrases.threshold" data-idx="' + i + '" data-kind="float" value="' + wakeThr(p) + '" /></div></div>'
         + '<div class="radio-pair">'
         + '<label><input type="radio" name="wk' + i + '" value="dictation" data-bind="wakeword.phrases.target" data-idx="' + i + '" data-kind="radio"' + (p.target === 'dictation' ? ' checked' : '') + ' />Dictation</label>'
         + '<label><input type="radio" name="wk' + i + '" value="assistant" data-bind="wakeword.phrases.target" data-idx="' + i + '" data-kind="radio"' + (p.target === 'assistant' ? ' checked' : '') + ' />Assistant</label></div>'
-        + '<button class="btn ghost" type="button" data-wake-rm="' + i + '">Remove</button></div>').join('');
+        + '<button class="btn ghost" type="button" data-wake-rm="' + i + '">Remove</button>'
+        + (wakeOn ? '<div class="hint wake-recent"></div>' : '') + '</div>').join('');
       return keycapRow('Dictation key', 'Short press toggles \u00b7 hold for push-to-talk.', 'hotkeys.dictation')
         + keycapRow('Assistant key', 'Ask a question by voice instead of dictating.', 'hotkeys.assistant')
         + keycapRow('Cancel key', 'Discard the current recording.', 'hotkeys.cancel')
@@ -1792,6 +1796,97 @@ document.addEventListener('toggle', (e) => {
   if (e.target && e.target.id === 'd-agents' && e.target.open) checkAgents();
 }, true);
 
+// ---------- wake-word models ----------
+// Hosted models merged with the classifier files on disk (GET /api/wake/models).
+let wakeModels = [];
+async function loadWakeModels() {
+  try { wakeModels = (await api('/api/wake/models')).models || []; } catch (e) { return; }
+  const s = FONO_SECTIONS.find((x) => x.id === 'hotkeys');
+  if (s && cfg && !document.querySelector('#d-hotkeys :focus')) renderSection(s);
+}
+function wakeModelNote(m) {
+  if (m.source === 'local') return ' \u00b7 local';
+  return (m.installed ? '' : ' \u00b7 downloads on save') + (m.noncommercial ? ' \u00b7 non-commercial' : '');
+}
+function wakeModelSelect(cur, i) {
+  const known = wakeModels.some((m) => m.id === cur);
+  return '<select class="select" data-wake-model="' + i + '" aria-label="Wake phrase" style="width:100%">'
+    + (known ? '' : '<option value="' + esc(cur) + '" selected>' + esc(cur) + (wakeModels.length ? ' \u00b7 not found' : '') + '</option>')
+    + wakeModels.map((m) => '<option value="' + esc(m.id) + '"' + (m.id === cur ? ' selected' : '')
+      + (m.license ? ' title="' + esc(m.license) + '"' : '') + '>' + esc(m.label + wakeModelNote(m)) + '</option>').join('')
+    + '</select>';
+}
+document.addEventListener('toggle', (e) => {
+  if (e.target && e.target.id === 'd-hotkeys' && e.target.open) loadWakeModels();
+}, true);
+
+// ---------- wake-word meter ----------
+// While the wake word is on and its section is open, show how close recent
+// sounds came to each phrase's threshold. The daemon sends numbers only.
+function wakeThr(p) {
+  const v = Number(p.threshold);
+  return Math.min(0.8, Math.max(0.2, Number.isFinite(v) ? v : 0.5));
+}
+// Bar position (percent) of a score. The first quarter is 0..0.2 on a log
+// scale: ordinary sound lives there, far from any threshold, and it only shows
+// that the detector is hearing. The rest is 0.2..1 linear, where the
+// threshold travels.
+const WAKE_LOW = 0.2, WAKE_LOW_PCT = 25, WAKE_FLOOR = 1e-6;
+function wakePos(v) {
+  if (v >= WAKE_LOW) return WAKE_LOW_PCT + (100 - WAKE_LOW_PCT) * (Math.min(1, v) - WAKE_LOW) / (1 - WAKE_LOW);
+  if (v <= WAKE_FLOOR) return 0;
+  return WAKE_LOW_PCT * Math.log(v / WAKE_FLOOR) / Math.log(WAKE_LOW / WAKE_FLOOR);
+}
+function wakeSpan(s) {
+  if (s < 60) return 'under a minute';
+  if (s < 5400) return Math.round(s / 60) + ' min';
+  return (s / 3600).toFixed(s < 36000 ? 1 : 0) + ' h';
+}
+let wakeBusy = false;
+const wakePeaks = {};
+function wakeMeterPaint(m) {
+  const now = Date.now();
+  document.querySelectorAll('[data-wake-meter]').forEach((el) => {
+    const model = el.dataset.wakeMeter;
+    const ph = (m.phrases || []).find((x) => x.model === model);
+    const level = ph ? Math.min(1, Math.max(0, ph.level)) : 0;
+    const fill = el.querySelector('.wm-fill');
+    fill.style.width = wakePos(level).toFixed(1) + '%';
+    fill.classList.toggle('low', level < WAKE_LOW);
+    fill.classList.toggle('over', level >= Number(el.querySelector('.wm-thr').value));
+    el.classList.toggle('paused', !m.listening);
+    // The highest recent level stays marked for a few seconds (page only).
+    let pk = wakePeaks[model];
+    if (!pk || level >= pk.v || now - pk.t > 4000) pk = wakePeaks[model] = { v: level, t: now };
+    const peak = el.querySelector('.wm-peak');
+    peak.style.left = wakePos(pk.v).toFixed(1) + '%';
+    peak.hidden = pk.v <= WAKE_FLOOR;
+    const ev = (m.events || []).filter((x) => x.model === model);
+    const sig = m.listening + '|' + Math.floor((m.listened_s || 0) / 30) + '|' + ev.map((x) => x.at).join(',');
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    const at = (x) => new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    el.querySelector('.wm-ticks').innerHTML = ev.map((x) =>
+      '<i' + (x.fired ? ' class="fired"' : '') + ' style="left:' + wakePos(x.peak).toFixed(1) + '%" title="'
+      + x.peak.toFixed(2) + (x.fired ? ' woke' : ' near miss') + ' · ' + at(x) + '"></i>').join('');
+    const recent = el.closest('.wake-row').querySelector('.wake-recent');
+    if (!recent) return;
+    const woke = ev.filter((x) => x.fired).map((x) => x.peak), near = ev.filter((x) => !x.fired).map((x) => x.peak);
+    const parts = [(m.listening ? '' : 'Paused · ') + wakeSpan(m.listened_s || 0) + ' of listening'];
+    if (woke.length) parts.push('<span class="fired">' + woke.length + (woke.length === 1 ? ' wake' : ' wakes') + ', weakest ' + Math.min(...woke).toFixed(2) + '</span>');
+    if (near.length) parts.push('<span>' + near.length + (near.length === 1 ? ' near miss' : ' near misses') + ', strongest ' + Math.max(...near).toFixed(2) + '</span>');
+    if (!ev.length) parts.push('nothing above ' + WAKE_LOW.toFixed(2));
+    recent.innerHTML = parts.join(' · ');
+  });
+}
+setInterval(async () => {
+  const d = document.getElementById('d-hotkeys');
+  if (wakeBusy || document.hidden || !d || !d.open || !d.querySelector('[data-wake-meter]')) return;
+  wakeBusy = true;
+  try { wakeMeterPaint(await api('/api/wake')); } catch (e) { /* daemon busy or gone; try again */ }
+  wakeBusy = false;
+}, 300);
+
 async function renameSpeaker(id) {
   const cur = (speakers.find((s) => s.id === id) || {}).name || '';
   const name = prompt('New name for this voice:', cur);
@@ -2417,6 +2512,16 @@ document.addEventListener('change', (e) => {
     setToolEnabled(el.dataset.toolSrc, el.dataset.toolName, el.checked);
     return;
   }
+  // Picking another wake model starts from that model's own threshold.
+  if (el.dataset && el.dataset.wakeModel !== undefined) {
+    const arr = gv('wakeword.phrases', []).slice();
+    const i = parseInt(el.dataset.wakeModel, 10);
+    const m = wakeModels.find((x) => x.id === el.value);
+    arr[i] = Object.assign({}, arr[i], { model: el.value, threshold: m ? m.threshold : 0.5 });
+    set(cfg, 'wakeword.phrases', arr);
+    afterChange(el, sectionOf(el));
+    return;
+  }
   if (el.dataset && el.dataset.spkAccess !== undefined) {
     setSpeakerAccess(+el.dataset.spkId, el.dataset.spkAccess, el.checked);
     return;
@@ -2518,9 +2623,9 @@ document.addEventListener('input', (e) => {
   if (el.classList.contains('tts-sample')) { ttsSample = el.value; return; }
   // Remember the enrollment name across section re-renders.
   if (el.id === 'spk-enroll-name') { spkEnrollName = el.value; return; }
-  // Live sensitivity readout next to wake sliders.
-  if (el.classList.contains('slider') && el.previousElementSibling && el.previousElementSibling.classList.contains('sens')) {
-    el.previousElementSibling.textContent = Number(el.value).toFixed(2);
+  // Live threshold readout next to the wake meter.
+  if (el.classList.contains('wm-thr')) {
+    el.closest('.ctl').querySelector('.sens').textContent = Number(el.value).toFixed(2);
   }
   // Live "1.0×" readout next to the Supertonic speed slider.
   if (el.classList.contains('spd-slider') && el.previousElementSibling && el.previousElementSibling.classList.contains('spd-out')) {
@@ -2615,7 +2720,10 @@ document.addEventListener('click', (e) => {
   }
   if (t.dataset.wakeAdd !== undefined) {
     const arr = gv('wakeword.phrases', []).slice();
-    arr.push({ model: 'hey_fono', sensitivity: 0.5, target: 'dictation' });
+    // Prefer a model that is already on disk and not yet in the list.
+    const free = wakeModels.filter((m) => !arr.some((p) => p.model === m.id));
+    const pick = free.find((m) => m.installed) || free[0] || { id: 'hey_jarvis', threshold: 0.5 };
+    arr.push({ model: pick.id, threshold: pick.threshold, target: 'assistant' });
     set(cfg, 'wakeword.phrases', arr);
     afterChange(t, sec);
     return;
@@ -4799,6 +4907,7 @@ async function init() {
     loadSpeakers(); // fire-and-forget: fills the Speakers section
     loadTools(); // fire-and-forget: fills the Tools section
     loadAgents(); // fire-and-forget: fills the Coding agents section
+    loadWakeModels(); // fire-and-forget: fills the wake phrase picker
   } catch (err) {
     document.getElementById('loading').textContent = 'Could not load configuration: ' + err.message
       + (TOKEN ? '' : ' \u2014 if a token is configured, open this page as /?token=\u2026');

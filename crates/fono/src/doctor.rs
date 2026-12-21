@@ -1299,11 +1299,13 @@ pub fn gather(
             } else {
                 writeln!(out, "  phrases:")?;
                 for p in &w.phrases {
-                    let entry = wake_registry::get(&p.model);
-                    let license = match entry {
-                        Some(e) if e.is_noncommercial() => warn(e.license.spdx()),
-                        Some(e) => dim(e.license.spdx()),
-                        None => dim("custom/unknown"),
+                    // License as recorded beside the file (written at
+                    // download, or by whoever made a local model).
+                    let side = wake_registry::sidecar(&paths.cache_dir, &p.model);
+                    let license = match side.license.as_deref() {
+                        Some(l) if side.noncommercial => warn(l),
+                        Some(l) => dim(l),
+                        None => dim("license not recorded"),
                     };
                     let cache_state = if wake_classifier_path(&p.model, &paths.cache_dir).exists() {
                         ok("cached")
@@ -1316,17 +1318,17 @@ pub fn gather(
                     };
                     writeln!(
                         out,
-                        "    {} {:<14} target={target:<10} sens={:.2}  {license}  {cache_state}",
+                        "    {} {:<14} target={target:<10} threshold={:.2}  {license}  {cache_state}",
                         star(false),
                         p.model,
-                        p.sensitivity,
+                        p.threshold,
                     )?;
                     col.push(
                         S::Info,
                         &format!("phrase {}", p.model),
                         &format!(
-                            "target={target} sens={:.2} · {license} · {cache_state}",
-                            p.sensitivity
+                            "target={target} threshold={:.2} · {license} · {cache_state}",
+                            p.threshold
                         ),
                     );
                 }
@@ -1337,12 +1339,13 @@ pub fn gather(
             // points at the community `hey_jarvis` until the clean Apache
             // `hey_fono` artifact is trained + pinned.
             let default_id = wake_registry::DEFAULT_WAKE_MODEL;
-            let default_cached = wake_registry::resolved_paths(default_id, &paths.cache_dir)
-                .is_some_and(|r| r.classifier.exists());
-            let default_badge = match wake_registry::get(default_id) {
-                Some(e) if e.is_noncommercial() => warn(e.license.spdx()),
-                Some(e) => dim(e.license.spdx()),
-                None => dim("unknown"),
+            let default_cached =
+                wake_registry::model_paths(default_id, &paths.cache_dir).classifier.exists();
+            let default_side = wake_registry::sidecar(&paths.cache_dir, default_id);
+            let default_badge = match default_side.license.as_deref() {
+                Some(l) if default_side.noncommercial => warn(l),
+                Some(l) => dim(l),
+                None => dim("license not recorded"),
             };
             writeln!(
                 out,
@@ -1361,10 +1364,10 @@ pub fn gather(
             // NonCommercial community models: no consent is stored — Fono
             // notifies the user at download time and proceeds. Flag if any
             // configured phrase resolves to a CC-BY-NC-SA model.
-            let nc_any = w.phrases.iter().any(|p| {
-                wake_registry::get(&p.model)
-                    .is_some_and(wake_registry::WakeModelEntry::is_noncommercial)
-            });
+            let nc_any = w
+                .phrases
+                .iter()
+                .any(|p| wake_registry::sidecar(&paths.cache_dir, &p.model).noncommercial);
             if nc_any {
                 writeln!(
                     out,
@@ -1763,22 +1766,16 @@ fn wake_backend(i: &WakeBackendInputs) -> WakeBackend {
     }
 }
 
-/// Resolve where a phrase's classifier file lives in the wake-word cache,
-/// reusing the registry's path resolution for known model ids and falling back
-/// to the `<id>.ort` convention the ONNX loader uses for custom phrases. No
-/// duplicated filename literals — the registry stays the single source.
+/// Where a phrase's classifier file lives in the wake-word cache (`<id>.ort`).
 fn wake_classifier_path(model: &str, cache_dir: &std::path::Path) -> std::path::PathBuf {
-    match fono_audio::wake_registry::resolved_paths(model, cache_dir) {
-        Some(r) => r.classifier,
-        None => fono_audio::wake_registry::wakeword_dir(cache_dir).join(format!("{model}.ort")),
-    }
+    fono_audio::wake_registry::model_paths(model, cache_dir).classifier
 }
 
 /// Whether the shared melspectrogram + embedding graphs are present on disk
-/// (both required before ONNX can load). Uses the registry's resolved paths.
+/// (both required before ONNX can load).
 fn wake_graphs_present(cache_dir: &std::path::Path) -> bool {
-    fono_audio::wake_registry::resolved_paths("hey_fono", cache_dir)
-        .is_some_and(|r| r.melspec.exists() && r.embedding.exists())
+    let r = fono_audio::wake_registry::model_paths("", cache_dir);
+    r.melspec.exists() && r.embedding.exists()
 }
 
 /// Read up to the last `n` lines of `path`. Preserves embedded ANSI.
@@ -1891,20 +1888,13 @@ mod tests {
         assert_eq!(decide(false, false, false), WakeBackend::EnergyStub);
     }
 
-    /// A registry model resolves to its registered classifier basename
-    /// (`<id>.ort`); an unknown id falls back to the same `<id>.ort`
-    /// convention. Both land under the wake-word cache dir (no duplicated
-    /// filename literals).
+    /// Every model id, hosted or local, resolves to `<id>.ort` under the
+    /// wake-word cache dir.
     #[test]
-    fn wake_classifier_path_uses_registry_then_falls_back() {
+    fn wake_classifier_path_is_id_dot_ort() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = fono_audio::wake_registry::wakeword_dir(tmp.path());
-        // Known default model: registry-resolved basename.
-        assert_eq!(wake_classifier_path("hey_fono", tmp.path()), dir.join("hey_fono.ort"));
-        // Known community model: `.ort` conversion on the mirror (the loader
-        // contract is always `<id>.ort`).
         assert_eq!(wake_classifier_path("hey_jarvis", tmp.path()), dir.join("hey_jarvis.ort"));
-        // Unknown / custom phrase: `<id>.ort` fallback.
         assert_eq!(
             wake_classifier_path("my_custom_phrase", tmp.path()),
             dir.join("my_custom_phrase.ort")

@@ -207,6 +207,12 @@ pub fn spawn(
         fetch_attempted: false,
         armed: armed.clone(),
     };
+    // Read the mirror's list of hosted models now, so the
+    // picker and any model download find it ready.
+    #[cfg(feature = "wakeword-onnx")]
+    tokio::spawn(async {
+        fono_audio::wake_registry::manifest().await;
+    });
     tokio::spawn(async move {
         warn_wyoming_client_privacy(&state.cfg);
         state.reconcile();
@@ -223,7 +229,7 @@ pub fn spawn(
                         state.cfg = c.wakeword;
                         warn_wyoming_client_privacy(&state.cfg);
                         // A live config change always rebuilds the runtime so
-                        // phrase / sensitivity edits take effect: drop first,
+                        // phrase / threshold edits take effect: drop first,
                         // then reconcile re-opens if still warranted. A config
                         // change also re-arms the one-shot model fetch (the
                         // phrase set may have changed).
@@ -324,7 +330,8 @@ impl WakeState {
     /// cached, on a background task. Fires at most once per enable/reload
     /// cycle (see [`WakeState::fetch_attempted`]); on completion it sends
     /// [`WakeCmd::Rebuild`] so the detector is rebuilt against the new files.
-    /// Unknown ids and already-present models are skipped silently.
+    /// Already-present models are skipped silently; an id the mirror does
+    /// not list is reported and left alone.
     #[cfg(feature = "wakeword-onnx")]
     fn maybe_fetch_models(&mut self) {
         use fono_audio::wake_registry;
@@ -338,9 +345,9 @@ impl WakeState {
             .phrases
             .iter()
             .map(|p| p.model.clone())
-            .filter(|id| match wake_registry::resolved_paths(id, &cache_dir) {
-                Some(r) => !(r.melspec.exists() && r.embedding.exists() && r.classifier.exists()),
-                None => false, // unknown id: nothing to fetch
+            .filter(|id| {
+                let r = wake_registry::model_paths(id, &cache_dir);
+                !(r.melspec.exists() && r.embedding.exists() && r.classifier.exists())
             })
             .collect();
         if missing.is_empty() {
@@ -349,13 +356,19 @@ impl WakeState {
         self.fetch_attempted = true;
         let tx = self.self_tx.clone();
         tokio::spawn(async move {
+            let mut fetched = false;
             for id in missing {
                 match wake_registry::fetch_model(&id, &cache_dir, None).await {
-                    Ok(_) => debug!("wake: fetched model '{id}'"),
-                    Err(e) => warn!("wake: fetch model '{id}' failed: {e:#}"),
+                    Ok(_) => {
+                        debug!("wake: fetched model '{id}'");
+                        fetched = true;
+                    }
+                    Err(e) => warn!("wake: model '{id}' is not on disk and was not fetched: {e:#}"),
                 }
             }
-            let _ = tx.send(WakeCmd::Rebuild);
+            if fetched {
+                let _ = tx.send(WakeCmd::Rebuild);
+            }
         });
     }
 }
@@ -450,6 +463,8 @@ fn run_detector(
     armed: &AtomicBool,
 ) {
     let mut gate = RefractoryGate::new(refractory);
+    let mut tracker = meter::Tracker::new();
+    let mut hop_fill = 0_usize;
     let mut chunks = 0_u64;
     let mut last_report = Instant::now();
     let mut window_chunks = 0_u64;
@@ -469,6 +484,13 @@ fn run_detector(
             }
         };
         window_score = window_score.max(decision.score);
+        // Publish the per-phrase scores the detector already computed, once
+        // per completed hop (the same 80 ms cadence as the classifier).
+        hop_fill += pcm.len();
+        if hop_fill >= fono_audio::wakeword::HOP_SAMPLES {
+            hop_fill %= fono_audio::wakeword::HOP_SAMPLES;
+            tracker.observe(detector.phrase_scores(), Instant::now());
+        }
         // Drop the fire when the FSM is no longer Idle (a session is already
         // starting or running). Checked before the refractory gate so a
         // suppressed fire doesn't consume the gate's window. This is the
@@ -496,6 +518,7 @@ fn run_detector(
             if target == WakeTarget::Assistant {
                 ASSISTANT_BY_WAKE.store(true, Ordering::Release);
             }
+            tracker.fired(decision.phrase.as_deref(), decision.score);
             if action_tx.send(action).is_err() {
                 break; // daemon gone
             }
@@ -516,6 +539,270 @@ fn run_detector(
         }
     }
     debug!("wake: detector thread exiting");
+}
+
+/// How close each wake phrase came to firing, for the settings page.
+///
+/// The detector thread hands over the per-phrase scores it has already
+/// computed; nothing here runs inference, and **no audio is kept** — only a
+/// score per phrase and a short list of numbers (time, peak score, whether it
+/// fired) for the moments a phrase came near its threshold. All of it lives in
+/// memory and is gone when the daemon stops.
+pub mod meter {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    /// Scores below this are not worth remembering: it is the lowest
+    /// threshold the settings page lets the user choose.
+    const NEAR_FLOOR: f32 = 0.2;
+    /// A near miss ends once the score has stayed under [`NEAR_FLOOR`] this long.
+    const EPISODE_GAP: Duration = Duration::from_millis(1000);
+    /// The live level holds a peak this long, so a page polling a few times a
+    /// second cannot miss a short spike.
+    const LEVEL_HOLD: Duration = Duration::from_millis(600);
+    /// A live level older than this is reported as zero (listener paused).
+    const LEVEL_STALE: Duration = Duration::from_secs(2);
+    /// Remembered near misses and activations, newest kept.
+    const MAX_EVENTS: usize = 40;
+
+    struct Level {
+        model: String,
+        value: f32,
+        at: Instant,
+    }
+
+    struct Event {
+        at_ms: u64,
+        model: String,
+        peak: f32,
+        fired: bool,
+    }
+
+    struct Shared {
+        listeners: usize,
+        /// Hops scored since the daemon started (80 ms each): how long the
+        /// events below were collected over.
+        hops: u64,
+        levels: Vec<Level>,
+        events: VecDeque<Event>,
+    }
+
+    static SHARED: Mutex<Shared> =
+        Mutex::new(Shared { listeners: 0, hops: 0, levels: Vec::new(), events: VecDeque::new() });
+
+    fn shared() -> std::sync::MutexGuard<'static, Shared> {
+        SHARED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn unix_ms() -> u64 {
+        SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    }
+
+    /// One stretch of time a phrase spent at or above [`NEAR_FLOOR`].
+    struct Episode {
+        model: String,
+        peak: f32,
+        fired: bool,
+        at_ms: u64,
+        last_above: Instant,
+    }
+
+    /// Detector-thread side. Dropping it closes any open near miss and marks
+    /// the listener as stopped.
+    pub(super) struct Tracker {
+        open: Vec<Episode>,
+    }
+
+    impl Tracker {
+        pub(super) fn new() -> Self {
+            shared().listeners += 1;
+            Self { open: Vec::new() }
+        }
+
+        /// Record the scores of the hop that just completed.
+        pub(super) fn observe(&mut self, scores: &[(String, f32)], now: Instant) {
+            if scores.is_empty() {
+                return;
+            }
+            let mut sh = shared();
+            sh.hops += 1;
+            for (model, score) in scores {
+                match sh.levels.iter_mut().find(|l| &l.model == model) {
+                    Some(l) => {
+                        if *score >= l.value || now.duration_since(l.at) > LEVEL_HOLD {
+                            l.value = *score;
+                            l.at = now;
+                        }
+                    }
+                    None => sh.levels.push(Level { model: model.clone(), value: *score, at: now }),
+                }
+                if *score >= NEAR_FLOOR {
+                    match self.open.iter_mut().find(|e| &e.model == model) {
+                        Some(e) => {
+                            e.last_above = now;
+                            if *score > e.peak {
+                                e.peak = *score;
+                                e.at_ms = unix_ms();
+                            }
+                        }
+                        None => self.open.push(Episode {
+                            model: model.clone(),
+                            peak: *score,
+                            fired: false,
+                            at_ms: unix_ms(),
+                            last_above: now,
+                        }),
+                    }
+                }
+            }
+            let mut i = 0;
+            while i < self.open.len() {
+                if now.duration_since(self.open[i].last_above) > EPISODE_GAP {
+                    push(&mut sh, self.open.swap_remove(i));
+                } else {
+                    i += 1;
+                }
+            }
+            drop(sh);
+        }
+
+        /// `phrase` just started a session.
+        pub(super) fn fired(&mut self, phrase: Option<&str>, score: f32) {
+            let Some(phrase) = phrase else { return };
+            match self.open.iter_mut().find(|e| e.model == phrase) {
+                Some(e) => {
+                    e.fired = true;
+                    e.peak = e.peak.max(score);
+                }
+                None => self.open.push(Episode {
+                    model: phrase.to_string(),
+                    peak: score,
+                    fired: true,
+                    at_ms: unix_ms(),
+                    last_above: Instant::now(),
+                }),
+            }
+        }
+    }
+
+    impl Drop for Tracker {
+        fn drop(&mut self) {
+            let mut sh = shared();
+            for e in self.open.drain(..) {
+                push(&mut sh, e);
+            }
+            sh.listeners = sh.listeners.saturating_sub(1);
+        }
+    }
+
+    fn push(sh: &mut Shared, e: Episode) {
+        if sh.events.len() == MAX_EVENTS {
+            sh.events.pop_front();
+        }
+        sh.events.push_back(Event { at_ms: e.at_ms, model: e.model, peak: e.peak, fired: e.fired });
+    }
+
+    /// What the settings page shows: whether the listener holds the
+    /// microphone, the live level per phrase, and recent near misses and
+    /// activations (newest first).
+    #[must_use]
+    pub fn snapshot() -> serde_json::Value {
+        let sh = shared();
+        let now = Instant::now();
+        let listening = sh.listeners > 0;
+        let phrases: Vec<_> = sh
+            .levels
+            .iter()
+            .map(|l| {
+                let live = listening && now.duration_since(l.at) <= LEVEL_STALE;
+                serde_json::json!({ "model": l.model, "level": if live { l.value } else { 0.0 } })
+            })
+            .collect();
+        let events: Vec<_> = sh
+            .events
+            .iter()
+            .rev()
+            .map(|e| {
+                serde_json::json!({ "at": e.at_ms, "model": e.model, "peak": e.peak, "fired": e.fired })
+            })
+            .collect();
+        let listened_s = sh.hops * fono_audio::wakeword::HOP_SAMPLES as u64 / 16_000;
+        drop(sh);
+        serde_json::json!({
+            "listening": listening,
+            "listened_s": listened_s,
+            "phrases": phrases,
+            "events": events,
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn near_miss_and_activation_are_remembered_with_their_peak() {
+            let m = "meter_test_phrase".to_string();
+            let t0 = Instant::now();
+            let mut tr = Tracker::new();
+            tr.observe(&[(m.clone(), 0.05)], t0);
+            tr.observe(&[(m.clone(), 0.31)], t0 + Duration::from_millis(80));
+            tr.observe(&[(m.clone(), 0.44)], t0 + Duration::from_millis(160));
+            tr.observe(&[(m.clone(), 0.02)], t0 + Duration::from_millis(240));
+            // Still open: the gap has not elapsed.
+            assert!(!events_for(&m).iter().any(|e| (e.0 - 0.44).abs() < 1e-6));
+            tr.observe(&[(m.clone(), 0.02)], t0 + Duration::from_millis(1400));
+            assert_eq!(events_for(&m), vec![(0.44, false)]);
+            // An activation, closed by the listener stopping.
+            tr.observe(&[(m.clone(), 0.93)], t0 + Duration::from_millis(3000));
+            tr.fired(Some(&m), 0.93);
+            drop(tr);
+            assert_eq!(events_for(&m), vec![(0.93, true), (0.44, false)]);
+        }
+
+        fn events_for(model: &str) -> Vec<(f32, bool)> {
+            snapshot()["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["model"] == model)
+                .map(|e| (e["peak"].as_f64().unwrap() as f32, e["fired"].as_bool().unwrap()))
+                .collect()
+        }
+    }
+}
+
+/// The wake-model picker's list (`GET /api/wake/models`): hosted models
+/// (the mirror's manifest) merged by id with the classifier files in the
+/// cache directory. Never waits on the network: if the startup read of the
+/// manifest failed, this lists what is on disk and retries the read in the
+/// background, so the hosted models show the next time the section opens.
+pub async fn models_json(cache_dir: &std::path::Path) -> serde_json::Value {
+    use fono_audio::WakeModelSource;
+    let hosted = fono_audio::wake_registry::manifest_if_read().unwrap_or_else(|| {
+        tokio::spawn(fono_audio::wake_registry::manifest());
+        &[]
+    });
+    let models: Vec<_> = fono_audio::wake_registry::catalog(cache_dir, hosted)
+        .await
+        .into_iter()
+        .map(|m| {
+            serde_json::json!({
+                "id": m.id,
+                "label": m.label,
+                "source": match m.source {
+                    WakeModelSource::Hosted => "hosted",
+                    WakeModelSource::Local => "local",
+                },
+                "installed": m.installed,
+                "license": m.license,
+                "noncommercial": m.noncommercial,
+                "threshold": m.threshold,
+            })
+        })
+        .collect();
+    serde_json::json!({ "models": models })
 }
 
 /// Whether this build can serve wake-word detection at all. `true` when the
@@ -541,7 +828,7 @@ pub(crate) fn effective_wake_phrases(cfg: &WakeWordCfg) -> Vec<WakePhrase> {
     if cfg.phrases.is_empty() {
         vec![WakePhrase {
             model: fono_audio::wake_registry::DEFAULT_WAKE_MODEL.to_string(),
-            sensitivity: WakePhrase::default().sensitivity,
+            threshold: WakePhrase::default().threshold,
             target: WakeTarget::default(),
         }]
     } else {
@@ -629,7 +916,7 @@ fn try_load_onnx(
         if !model.exists() {
             return Err(format!("missing classifier {}.ort", p.model));
         }
-        phrases.push(PhraseModelSpec { phrase: p.model.clone(), model, threshold: p.sensitivity });
+        phrases.push(PhraseModelSpec { phrase: p.model.clone(), model, threshold: p.threshold });
     }
     let model_paths = WakeModelPaths { melspec, embedding, phrases };
     OnnxWakeWord::load(&model_paths).map_err(|e| format!("ONNX load failed: {e:#}"))

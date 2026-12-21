@@ -808,7 +808,7 @@ refractory_ms = 800         # ignore further fires this long after one fires
 # extra phrases are nearly free.
 [[wakeword.phrases]]
 model       = "hey_fono"    # registry model id (see providers.md)
-sensitivity = 0.5           # 0..=1; higher = fewer false accepts
+threshold   = 0.5           # score needed to fire; higher = fewer false wakes (was `sensitivity`)
 target      = "dictation"   # "dictation" or "assistant"
 
 # Optional Wyoming CLIENT integration (opt-in; see below and

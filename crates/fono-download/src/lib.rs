@@ -30,6 +30,32 @@ pub fn bytes_written() -> u64 {
     BYTES_WRITTEN.load(Ordering::Relaxed)
 }
 
+/// Fetch a small text document (an index or manifest) into memory. Refuses a
+/// body larger than `max_bytes` and gives up after `timeout`, so a caller
+/// with a built-in fallback is never held up for long.
+pub async fn fetch_text(
+    url: &str,
+    max_bytes: usize,
+    timeout: std::time::Duration,
+) -> Result<String> {
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("fono/", env!("CARGO_PKG_VERSION")))
+        .timeout(timeout)
+        .build()?;
+    let resp = client.get(url).send().await.context("GET failed")?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("HTTP {} for {url}", resp.status()));
+    }
+    if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+        return Err(anyhow!("{url} is larger than {max_bytes} bytes"));
+    }
+    let body = resp.bytes().await.context("read body")?;
+    if body.len() > max_bytes {
+        return Err(anyhow!("{url} is larger than {max_bytes} bytes"));
+    }
+    String::from_utf8(body.to_vec()).context("body is not UTF-8")
+}
+
 /// Download `url` to `dest`, resuming if a partial file exists. Verifies the
 /// final file against `expected_sha256` (hex lowercase, 64 chars). A hash
 /// starting with `"0000..."` is treated as "unpinned" and only logged.

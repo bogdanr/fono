@@ -318,6 +318,33 @@ input[type="checkbox"]:not(.toggle), input[type="radio"] { accent-color: var(--a
 }
 .wake-row .ctl { display: flex; align-items: center; gap: 10px; }
 .wake-row .input { max-width: 100%; }
+/* Wake meter. The first quarter of the track is the score range 0..0.2 on a
+   log scale (dimmed: background sound, nowhere near a threshold); the rest is
+   0.2..1 linear. The fill is the live score, the thin mark its recent peak,
+   the white handle the threshold (it travels 0.2..0.8), the ticks below are
+   remembered near misses (grey) and wakes (green). */
+.wmeter { position: relative; width: 200px; height: 8px; border-radius: 999px; background: var(--track); }
+.wm-low { position: absolute; inset: 0 75% 0 0; border-radius: 999px 0 0 999px; background: var(--card, var(--bg)); opacity: .55; }
+.wm-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 999px; background: var(--ink-2); transition: width .12s linear; }
+.wm-fill.low { background: var(--ink-3); opacity: .55; }
+.wm-fill.over { background: var(--ok); }
+.wm-peak { position: absolute; top: 0; width: 2px; height: 8px; margin-left: -1px; background: var(--ink-2); transition: left .12s linear; }
+.wmeter.paused .wm-fill, .wmeter.paused .wm-peak { opacity: .3; }
+.wm-ticks i { position: absolute; top: 11px; width: 3px; height: 6px; margin-left: -1.5px; border-radius: 1px; background: var(--ink-3); }
+.wm-ticks i.fired { background: var(--ok); }
+.wm-thr {
+  appearance: none; -webkit-appearance: none; position: absolute; top: -8px; left: calc(25% - 3px);
+  width: calc(56.25% + 6px); height: 24px; margin: 0; background: transparent; cursor: ew-resize;
+}
+.wm-thr::-webkit-slider-runnable-track { background: transparent; }
+.wm-thr::-moz-range-track { background: transparent; }
+.wm-thr::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 6px; height: 22px; border: 0;
+  border-radius: 3px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45);
+}
+.wm-thr::-moz-range-thumb { width: 6px; height: 22px; border: 0; border-radius: 3px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); }
+.wake-recent { grid-column: 1 / -1; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wake-recent span.fired { color: var(--ok); }
 .wake-row > div:first-child > .input { width: 100%; }
 .section-off .row:not(.master), .section-off .pgrid, .section-off .subhead, .section-off .prompt-d,
 .section-off .wake-row, .section-off .srv-card { opacity: .4; pointer-events: none; }

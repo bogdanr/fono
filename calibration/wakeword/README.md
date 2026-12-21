@@ -205,19 +205,6 @@ human work is:
    sets + license subset, sample counts, and training config used, for the
    ADR/licensing record (Phase K).
 
-## PRIVATE models and licensing guardrails
-
-When the active backend is a cloud one, the model is **PRIVATE / non-shippable**.
-The guardrails are enforced by both the driver and the trainer:
-
-- `MODEL_ID=hey_fono` with a cloud backend is **rejected** — the clean-license
-  default must never be trained on cloud audio.
-- A real cloud run requires `CLOUD_TTS_ACCEPT_TERMS=1`; you accept that the
-  output is non-clean-license, ToS-bound, and the resulting model is **PRIVATE**.
-- The run writes `out/PROVENANCE.txt` stamping the model PRIVATE and listing the
-  backend + voices used. **Do not ship, redistribute, or pin a cloud-built
-  model** as a default; each provider's terms govern the audio and many forbid
-  training on it.
 
 No artifact is committed to the repo; the binary never ships these bytes —
 they are fetched + SHA-verified at runtime via `fono_download::download`.

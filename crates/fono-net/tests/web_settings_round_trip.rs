@@ -90,6 +90,10 @@ fn stub_hooks() -> WebSettingsHooks {
         get_vocabulary: Arc::new(|| Ok(serde_json::json!({ "vocabulary": [] }))),
         put_vocabulary: Arc::new(|_| Ok(String::new())),
         meta: Arc::new(|| serde_json::json!({})),
+        wake_meter: Arc::new(
+            || serde_json::json!({ "listening": false, "phrases": [], "events": [] }),
+        ),
+        wake_models: Arc::new(|| Box::pin(async { serde_json::json!({ "models": [] }) })),
         doctor,
         prompt_cache: Arc::new(|| {
             Ok(serde_json::json!({ "caches": [{

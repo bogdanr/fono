@@ -115,6 +115,15 @@ impl WakeDecision {
 /// when no hop completes, it returns a [`WakeDecision::silent`].
 pub trait WakeWord: Send {
     fn feed(&mut self, frame: &[f32]) -> Result<WakeDecision>;
+
+    /// Each loaded phrase with the highest raw score it reached in the most
+    /// recent [`WakeWord::feed`] that completed a hop. This is a by-product of
+    /// detection (no extra inference) that lets a caller show how close each
+    /// phrase came to its threshold. Empty for backends that do not score
+    /// per phrase.
+    fn phrase_scores(&self) -> &[(String, f32)] {
+        &[]
+    }
 }
 
 /// Root-mean-square energy of a frame (0.0 for an empty frame).
@@ -439,6 +448,9 @@ mod onnx {
         mel_ring: Vec<f32>,
         /// Most-recent embeddings awaiting a classifier window.
         emb_ring: VecDeque<Vec<f32>>,
+        /// Per-phrase peak raw score of the latest `feed` that completed a hop
+        /// (same order as `classifiers`); see [`WakeWord::phrase_scores`].
+        scores: Vec<(String, f32)>,
     }
 
     fn build_session(path: &Path, label: &str) -> Result<(Session, String, String)> {
@@ -484,7 +496,9 @@ mod onnx {
                     gate: ActivationWindow::new(WAKE_WINDOW_HOPS, WAKE_TRIGGER_LEVEL),
                 });
             }
+            let scores = classifiers.iter().map(|c| (c.phrase.clone(), 0.0)).collect();
             let mut detector = Self {
+                scores,
                 melspec,
                 melspec_in,
                 melspec_out,
@@ -578,7 +592,7 @@ mod onnx {
             // Classifier window shape `[1, 16, 96]`.
             let feat: Vec<f32> = self.emb_ring.iter().flatten().copied().collect();
             let mut best = WakeDecision::silent(0.0);
-            for c in &mut self.classifiers {
+            for (c, slot) in self.classifiers.iter_mut().zip(self.scores.iter_mut()) {
                 let tensor = Tensor::from_array((
                     vec![1_i64, CLASSIFIER_WINDOW_EMB as i64, EMBED_DIM as i64],
                     feat.clone(),
@@ -598,6 +612,7 @@ mod onnx {
                 // crossings within the trailing window, so a lone spike cannot
                 // trigger. The reported score is the raw hop score.
                 let score = raw;
+                slot.1 = slot.1.max(raw);
                 // A crossing only counts when the audio was loud enough to
                 // plausibly be nearby speech: this rejects the quiet-room
                 // hallucinations (high score on near-silent audio) that the
@@ -649,7 +664,13 @@ mod onnx {
     impl WakeWord for OnnxWakeWord {
         fn feed(&mut self, frame: &[f32]) -> Result<WakeDecision> {
             let mut best = WakeDecision::silent(0.0);
-            for hop in self.hops.drain_hops(frame) {
+            let hops = self.hops.drain_hops(frame);
+            if !hops.is_empty() {
+                for slot in &mut self.scores {
+                    slot.1 = 0.0;
+                }
+            }
+            for hop in hops {
                 let decision = self.process_hop(&hop)?;
                 if (decision.fired && !best.fired)
                     || (decision.fired == best.fired && decision.score > best.score)
@@ -658,6 +679,10 @@ mod onnx {
                 }
             }
             Ok(best)
+        }
+
+        fn phrase_scores(&self) -> &[(String, f32)] {
+            &self.scores
         }
     }
 }

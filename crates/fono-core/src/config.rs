@@ -315,7 +315,7 @@ pub struct WakeWord {
     /// Master switch. `false` (default) means no capture stream is opened and
     /// behaviour is identical to today.
     pub enabled: bool,
-    /// Active wake phrases. Each maps a loaded classifier to a sensitivity and
+    /// Active wake phrases. Each maps a loaded classifier to a threshold and
     /// a trigger target; multiple phrases share the one embedding backbone.
     pub phrases: Vec<WakePhrase>,
     /// Post-fire refractory window in milliseconds. After a confirmed
@@ -343,15 +343,18 @@ impl Default for WakeWord {
 pub struct WakePhrase {
     /// Model / phrase id (e.g. `"hey_fono"`), keying the loaded classifier.
     pub model: String,
-    /// Per-phrase score threshold (0..=1). Higher = fewer false accepts.
-    pub sensitivity: f32,
+    /// Score (0..=1) the phrase must reach to fire. Higher = fewer false
+    /// wakes, lower = wakes more easily. Written `sensitivity` before the
+    /// rename; that spelling is still read.
+    #[serde(alias = "sensitivity")]
+    pub threshold: f32,
     /// Which `HotkeyAction` this phrase synthesizes on detection.
     pub target: WakeTarget,
 }
 
 impl Default for WakePhrase {
     fn default() -> Self {
-        Self { model: "hey_fono".into(), sensitivity: 0.5, target: WakeTarget::default() }
+        Self { model: "hey_fono".into(), threshold: 0.5, target: WakeTarget::default() }
     }
 }
 
@@ -2861,16 +2864,27 @@ mod tests {
     }
 
     #[test]
+    fn wakeword_threshold_reads_its_old_name() {
+        // Configs written before the rename say `sensitivity`; they must load
+        // unchanged and be written back as `threshold`.
+        let w: WakeWord =
+            toml::from_str("[[phrases]]\nmodel = \"hey_fono\"\nsensitivity = 0.66\n").unwrap();
+        assert!((w.phrases[0].threshold - 0.66).abs() < f32::EPSILON);
+        let out = toml::to_string(&w).unwrap();
+        assert!(out.contains("threshold") && !out.contains("sensitivity"), "{out}");
+    }
+
+    #[test]
     fn wakeword_populated_roundtrips() {
         let mut w = WakeWord { enabled: true, ..WakeWord::default() };
         w.phrases.push(WakePhrase {
             model: "hey_fono".into(),
-            sensitivity: 0.6,
+            threshold: 0.6,
             target: WakeTarget::Dictation,
         });
         w.phrases.push(WakePhrase {
             model: "hey_jarvis".into(),
-            sensitivity: 0.7,
+            threshold: 0.7,
             target: WakeTarget::Assistant,
         });
         w.wyoming = Some(WakeWyoming { enabled: true, uri: Some("tcp://hass:10400".into()) });
@@ -2882,7 +2896,7 @@ mod tests {
         assert_eq!(back.phrases[0].model, "hey_fono");
         assert_eq!(back.phrases[0].target, WakeTarget::Dictation);
         assert_eq!(back.phrases[1].target, WakeTarget::Assistant);
-        assert!((back.phrases[1].sensitivity - 0.7).abs() < f32::EPSILON);
+        assert!((back.phrases[1].threshold - 0.7).abs() < f32::EPSILON);
         let wy = back.wyoming.expect("wyoming sub-block round-trips");
         assert!(wy.enabled);
         assert_eq!(wy.uri.as_deref(), Some("tcp://hass:10400"));

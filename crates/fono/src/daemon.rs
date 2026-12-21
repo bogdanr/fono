@@ -1462,7 +1462,7 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                                 if v && cfg.wakeword.phrases.is_empty() {
                                     cfg.wakeword.phrases.push(fono_core::config::WakePhrase {
                                         model: "hey_jarvis".into(),
-                                        sensitivity: 0.5,
+                                        threshold: 0.5,
                                         target: fono_core::config::WakeTarget::Assistant,
                                     });
                                 }
@@ -4550,9 +4550,8 @@ fn bind_wyoming_wake(
     for phrase in &wake_cfg.phrases {
         let id = phrase.model.clone();
         let cache_dir = wake_paths.cache_dir.clone();
-        if fono_audio::wake_registry::resolved_paths(&id, &cache_dir)
-            .is_some_and(|r| !(r.melspec.exists() && r.embedding.exists() && r.classifier.exists()))
-        {
+        let r = fono_audio::wake_registry::model_paths(&id, &cache_dir);
+        if !(r.melspec.exists() && r.embedding.exists() && r.classifier.exists()) {
             tokio::spawn(async move {
                 match fono_audio::wake_registry::fetch_model(&id, &cache_dir, None).await {
                     Ok(_) => info!("Wyoming server: fetched wake model '{id}'"),
@@ -4975,6 +4974,23 @@ fn prompt_cache_hook(
     })
 }
 
+/// `GET /api/wake/models`: hosted wake models merged with the files on disk.
+fn wake_models_hook(paths: &Paths) -> fono_net::web_settings::WakeModelsFn {
+    let cache_dir = paths.cache_dir.clone();
+    Arc::new(move || {
+        let cache_dir = cache_dir.clone();
+        Box::pin(async move { crate::wake::models_json(&cache_dir).await })
+    })
+}
+
+/// `GET /api/config`: the config as it is on disk.
+fn get_config_hook(config_path: std::path::PathBuf) -> fono_net::web_settings::GetConfigFn {
+    Arc::new(move || {
+        let cfg = Config::load(&config_path).map_err(|e| format!("load config: {e}"))?;
+        serde_json::to_value(&cfg).map_err(|e| format!("serialize config: {e}"))
+    })
+}
+
 /// Build the daemon-side hook closures for the web settings server:
 /// config read/write, write-only secret updates, and page metadata.
 /// Split out of [`spawn_web_settings`] to keep both under clippy's
@@ -4990,11 +5006,7 @@ fn web_settings_hooks(
     let config_path = paths.config_file();
     let secrets_path = paths.secrets_file();
 
-    let cp = config_path.clone();
-    let get_config: fono_net::web_settings::GetConfigFn = Arc::new(move || {
-        let cfg = Config::load(&cp).map_err(|e| format!("load config: {e}"))?;
-        serde_json::to_value(&cfg).map_err(|e| format!("serialize config: {e}"))
-    });
+    let get_config = get_config_hook(config_path.clone());
 
     let cp = config_path.clone();
     let orch = orchestrator.map(Arc::clone);
@@ -5067,6 +5079,8 @@ fn web_settings_hooks(
         get_vocabulary,
         put_vocabulary,
         meta,
+        wake_meter: Arc::new(crate::wake::meter::snapshot),
+        wake_models: wake_models_hook(paths),
         doctor,
         prompt_cache,
         speak,

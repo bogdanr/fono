@@ -412,6 +412,19 @@ pub type OnboardingFn = Arc<
         + Sync,
 >;
 
+/// `GET /api/wake` — whether the wake listener holds the microphone, the live
+/// score of each phrase, and recent near misses and activations. Numbers
+/// only; no audio.
+pub type WakeMeterFn = Arc<dyn Fn() -> serde_json::Value + Send + Sync>;
+
+/// `GET /api/wake/models` — the wake models the user can pick: the hosted
+/// ones merged with the classifier files on disk.
+pub type WakeModelsFn = Arc<
+    dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = serde_json::Value> + Send>>
+        + Send
+        + Sync,
+>;
+
 /// Hook closures supplied by the daemon layer. The server itself is a thin
 /// wire adapter with no config semantics.
 #[derive(Clone)]
@@ -422,6 +435,10 @@ pub struct WebSettingsHooks {
     pub get_vocabulary: GetVocabularyFn,
     pub put_vocabulary: PutVocabularyFn,
     pub meta: MetaFn,
+    /// Live wake-word scores for the threshold meter (`GET /api/wake`).
+    pub wake_meter: WakeMeterFn,
+    /// Hosted and local wake models for the picker (`GET /api/wake/models`).
+    pub wake_models: WakeModelsFn,
     pub doctor: DoctorFn,
     /// Live prompt-state cache shape and totals (`GET /api/promptcache`).
     pub prompt_cache: PromptCacheFn,
@@ -780,6 +797,8 @@ async fn route(req: Request<Incoming>, peer: SocketAddr, ctx: ServerCtx) -> Resp
     }
     match (&method, path.as_str()) {
         (&Method::GET, "/api/meta") => json_ok(&(ctx.hooks.meta)()),
+        (&Method::GET, "/api/wake") => json_ok(&(ctx.hooks.wake_meter)()),
+        (&Method::GET, "/api/wake/models") => json_ok(&(ctx.hooks.wake_models)().await),
         (m, p) if p == "/api/apikeys" || p.starts_with("/api/apikeys/") => {
             route_api_keys(m, p, req, &ctx).await
         }
