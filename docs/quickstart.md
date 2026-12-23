@@ -32,12 +32,12 @@ disappears as soon as capture ends.
    playing before the model is done thinking.
 3. Press **Escape** at any time to shut up the reply.
 
-The assistant runs on the bundled local model out of the box — the
-setup wizard's local path enables it with no key and no cloud account.
-If F8 does nothing, the assistant is probably disabled or has no
-backend selected. Run `fono use assistant <backend>` (any of `local`,
-`openai`, `anthropic`, `groq`, `cerebras`, `gemini`, `openrouter`);
-cloud backends also need a key:
+The assistant needs a model to answer with: a cloud service you have
+connected, or a local model, which is a download of a few gigabytes. If
+it is not set up yet, F8 opens the settings page and shows what is
+missing. From a terminal, run `fono use assistant <backend>` (any of
+`local`, `openai`, `anthropic`, `groq`, `cerebras`, `gemini`,
+`openrouter`); cloud backends also need a key:
 
 ```sh
 fono keys add OPENAI_API_KEY      # paste your key at the prompt
@@ -46,12 +46,11 @@ fono keys add OPENAI_API_KEY      # paste your key at the prompt
 See [providers.md](providers.md) for the full setup and per-provider
 capability matrix.
 
-## Cancelling
+## Finishing and cancelling
 
-**Escape** cancels a recording in flight (no transcript injected) or
-shuts up an assistant reply. Toggle dictations can also be cancelled by
-pressing F7 a second time before it stops; the daemon discards the
-buffer instead of running STT.
+Press **F7** again to finish a dictation: Fono transcribes it and types
+the text. Press **Escape** to throw it away: nothing is transcribed or
+typed. Escape also stops an assistant reply.
 
 ## Switching to cloud STT
 

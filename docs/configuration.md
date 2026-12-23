@@ -294,7 +294,7 @@ covers everything Fono *serves*: the OpenAI/Ollama chat API, the
 speech-to-text (`/v1/audio/transcriptions`) and text-to-speech
 (`/v1/audio/speech`) routes, and the web settings page.
 
-Manage them from the web settings **API Keys** section (a table of name,
+Manage them from the web settings **Access for other apps** section (a table of name,
 masked secret, created / last-used dates, expiry, and per-month usage,
 with create / rename / revoke / delete) or from the CLI:
 

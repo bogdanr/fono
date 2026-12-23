@@ -94,6 +94,17 @@ fn stub_hooks() -> WebSettingsHooks {
             || serde_json::json!({ "listening": false, "phrases": [], "events": [] }),
         ),
         wake_models: Arc::new(|| Box::pin(async { serde_json::json!({ "models": [] }) })),
+        microphone: Arc::new(|request| {
+            Box::pin(async move {
+                use fono_net::web_settings::MicrophoneRequest as R;
+                match request {
+                    R::List => Ok(serde_json::json!({ "devices": [] })),
+                    R::Level => Ok(serde_json::json!({ "level": 0.5 })),
+                    R::Use(id) if id == "usb" => Ok(serde_json::json!({ "devices": [id] })),
+                    R::Use(_) => Err("that microphone is no longer connected".to_string()),
+                }
+            })
+        }),
         doctor,
         prompt_cache: Arc::new(|| {
             Ok(serde_json::json!({ "caches": [{
@@ -814,6 +825,29 @@ async fn a_voice_can_be_allowed_or_barred_by_voice() {
     assert_eq!(patch(1, serde_json::json!({ "agents": "yes" })).await.unwrap().status(), 400);
     // The store's refusal reaches the page.
     assert_eq!(patch(404, serde_json::json!({ "tools": false })).await.unwrap().status(), 422);
+    handle.shutdown().await;
+}
+
+/// The microphone row lists, switches and meters, and a microphone that was
+/// unplugged in the meantime is an error the page can show.
+#[tokio::test]
+async fn the_microphone_can_be_listed_switched_and_metered() {
+    let handle = start(true).await;
+    let base = format!("http://{}", handle.local_addr());
+    let client = reqwest::Client::new();
+    assert_eq!(client.get(format!("{base}/api/mic")).send().await.unwrap().status(), 200);
+    let r = client.get(format!("{base}/api/mic/level")).send().await.unwrap();
+    assert_eq!(r.json::<serde_json::Value>().await.unwrap()["level"], 0.5);
+    let put = |body: &'static str| {
+        client
+            .put(format!("{base}/api/mic"))
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+    };
+    assert_eq!(put(r#"{"id":"usb"}"#).await.unwrap().status(), 200);
+    assert_eq!(put(r#"{"id":"gone"}"#).await.unwrap().status(), 422);
+    assert_eq!(put("{}").await.unwrap().status(), 400);
     handle.shutdown().await;
 }
 

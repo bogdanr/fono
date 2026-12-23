@@ -417,6 +417,25 @@ pub type OnboardingFn = Arc<
 /// only; no audio.
 pub type WakeMeterFn = Arc<dyn Fn() -> serde_json::Value + Send + Sync>;
 
+/// One `/api/mic` call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MicrophoneRequest {
+    /// `GET /api/mic` — the microphones and which one is in use.
+    List,
+    /// `PUT /api/mic {"id": "…"}` — switch to one of them.
+    Use(String),
+    /// `GET /api/mic/level` — how loud it is now, 0 to 1. Opens the
+    /// microphone, which closes again soon after the last call.
+    Level,
+}
+
+/// Handle one [`MicrophoneRequest`]. `Err` carries a sentence for the user.
+pub type MicrophoneFn = Arc<
+    dyn Fn(MicrophoneRequest) -> BoxFuture<'static, std::result::Result<serde_json::Value, String>>
+        + Send
+        + Sync,
+>;
+
 /// `GET /api/wake/models` — the wake models the user can pick: the hosted
 /// ones merged with the classifier files on disk.
 pub type WakeModelsFn = Arc<
@@ -439,6 +458,8 @@ pub struct WebSettingsHooks {
     pub wake_meter: WakeMeterFn,
     /// Hosted and local wake models for the picker (`GET /api/wake/models`).
     pub wake_models: WakeModelsFn,
+    /// The microphones, the one in use, and its level (`/api/mic`).
+    pub microphone: MicrophoneFn,
     pub doctor: DoctorFn,
     /// Live prompt-state cache shape and totals (`GET /api/promptcache`).
     pub prompt_cache: PromptCacheFn,
@@ -799,6 +820,9 @@ async fn route(req: Request<Incoming>, peer: SocketAddr, ctx: ServerCtx) -> Resp
         (&Method::GET, "/api/meta") => json_ok(&(ctx.hooks.meta)()),
         (&Method::GET, "/api/wake") => json_ok(&(ctx.hooks.wake_meter)()),
         (&Method::GET, "/api/wake/models") => json_ok(&(ctx.hooks.wake_models)().await),
+        (m, p) if p == "/api/mic" || p == "/api/mic/level" => {
+            route_microphone(m, p, req, &ctx).await
+        }
         (m, p) if p == "/api/apikeys" || p.starts_with("/api/apikeys/") => {
             route_api_keys(m, p, req, &ctx).await
         }
@@ -852,6 +876,31 @@ async fn route(req: Request<Incoming>, peer: SocketAddr, ctx: ServerCtx) -> Resp
         (m, p) => route_settings(m, p, req, &ctx)
             .await
             .unwrap_or_else(|| error_response(StatusCode::NOT_FOUND, "not found")),
+    }
+}
+
+/// `/api/mic` and `/api/mic/level`; see [`MicrophoneRequest`].
+async fn route_microphone(
+    method: &Method,
+    path: &str,
+    req: Request<Incoming>,
+    ctx: &ServerCtx,
+) -> Response<ResBody> {
+    let request = match (method, path) {
+        (&Method::GET, "/api/mic") => MicrophoneRequest::List,
+        (&Method::GET, _) => MicrophoneRequest::Level,
+        (&Method::PUT, "/api/mic") => {
+            let body = read_json_body(req).await;
+            let Some(id) = body.as_ref().and_then(|b| b.get("id")).and_then(|v| v.as_str()) else {
+                return error_response(StatusCode::BAD_REQUEST, "body must be {\"id\": \"…\"}");
+            };
+            MicrophoneRequest::Use(id.to_owned())
+        }
+        _ => return error_response(StatusCode::NOT_FOUND, "not found"),
+    };
+    match (ctx.hooks.microphone)(request).await {
+        Ok(v) => json_ok(&v),
+        Err(e) => error_response(StatusCode::UNPROCESSABLE_ENTITY, &e),
     }
 }
 

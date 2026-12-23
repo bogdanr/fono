@@ -369,6 +369,13 @@ pub enum TrayAction {
     /// key, or switch to the on-device model. Same lazy start as
     /// [`TrayAction::OpenSettingsWeb`].
     OpenWelcome,
+    /// Open the settings page on the dictation history.
+    OpenHistory,
+    /// Open the settings page on the Assistant section. Sent when the
+    /// assistant key is pressed and nothing is set up to answer.
+    OpenAssistantSettings,
+    /// Start or end a question to the assistant, as its key does.
+    ToggleAssistant,
     /// Wipe the rolling assistant conversation history. Independent
     /// of the playback state; intended as a "fresh start" entry.
     AssistantForget,

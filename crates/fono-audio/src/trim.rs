@@ -96,6 +96,44 @@ pub fn speech_secs(pcm: &[f32], sample_rate: u32) -> f32 {
     (loud * frame_len) as f32 / sample_rate as f32
 }
 
+/// Quietest frame that can count as speech when it stands out from the room.
+const FAINT_SPEECH_RMS: f32 = 0.001;
+/// How far above the room a faint frame must be: 12 dB.
+const FAINT_SPEECH_OVER_ROOM: f32 = 4.0;
+/// Speech a capture must hold before it is worth transcribing. The shortest
+/// answers ("yes", "da") last longer; the click of the key does not.
+const MIN_SPEECH_MS: usize = 120;
+
+/// Whether `pcm` holds anything worth transcribing.
+///
+/// Speech models answer silence with a sentence they made up, so silence has
+/// to be caught before them. The test leans towards keeping the audio: a
+/// frame counts when it reaches the level [`trim_silence`] keeps, or when it
+/// is quieter but stands clear of the room, which is how a distant or
+/// low-gain microphone hears a voice.
+#[must_use]
+pub fn has_speech(pcm: &[f32], sample_rate: u32) -> bool {
+    let cfg = TrimConfig { sample_rate, ..Default::default() };
+    let frame_len = (u64::from(sample_rate) * u64::from(cfg.frame_ms) / 1000) as usize;
+    if frame_len == 0 {
+        return false;
+    }
+    let levels: Vec<f32> = pcm.chunks_exact(frame_len).map(rms).collect();
+    let mut sorted = levels.clone();
+    sorted.sort_by(f32::total_cmp);
+    let room = sorted.get(sorted.len() / 10).copied().unwrap_or(0.0);
+    let faint = (room * FAINT_SPEECH_OVER_ROOM).max(FAINT_SPEECH_RMS);
+    let needed = MIN_SPEECH_MS / cfg.frame_ms as usize;
+    levels.iter().filter(|l| **l >= cfg.threshold.min(faint)).count() >= needed
+}
+
+/// Whether `pcm` is what a muted microphone delivers: nothing beyond the
+/// last bit of a 16-bit sample. Any live microphone is noisier than that.
+#[must_use]
+pub fn is_digital_silence(pcm: &[f32]) -> bool {
+    pcm.iter().all(|s| s.abs() <= 1.5 / f32::from(i16::MAX))
+}
+
 /// Trim leading/trailing silence and hand back a buffer ready for STT,
 /// borrowing when there was nothing to remove.
 ///
@@ -131,6 +169,34 @@ pub fn trim_for_stt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tone(ms: usize, amp: f32) -> Vec<f32> {
+        (0..16 * ms).map(|i| amp * (i as f32 * 0.2).sin()).collect()
+    }
+
+    #[test]
+    fn silence_and_key_clicks_hold_no_speech() {
+        assert!(!has_speech(&[], 16_000));
+        assert!(!has_speech(&vec![0.0; 32_000], 16_000));
+        assert!(!has_speech(&tone(3_000, 0.0008), 16_000), "a quiet room");
+        let click = [tone(400, 0.0005), tone(40, 0.3), tone(400, 0.0005)].concat();
+        assert!(!has_speech(&click, 16_000));
+    }
+
+    #[test]
+    fn short_faint_and_unbroken_speech_all_count() {
+        let yes = [tone(300, 0.0005), tone(180, 0.1), tone(300, 0.0005)].concat();
+        assert!(has_speech(&yes, 16_000));
+        let faint = [tone(500, 0.0004), tone(600, 0.004), tone(500, 0.0004)].concat();
+        assert!(has_speech(&faint, 16_000), "below the trim threshold, clear of the room");
+        assert!(has_speech(&tone(2_000, 0.1), 16_000), "no pause to measure the room in");
+    }
+
+    #[test]
+    fn only_a_muted_microphone_is_digital_silence() {
+        assert!(is_digital_silence(&[0.0; 1_000]));
+        assert!(!is_digital_silence(&tone(100, 0.0005)));
+    }
 
     fn pulse(prefix: usize, body: usize, suffix: usize) -> Vec<f32> {
         let mut v = vec![0.0_f32; prefix];

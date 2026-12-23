@@ -111,6 +111,15 @@ fn spawn_polishing_phase_task_for_handle(
 #[cfg(feature = "interactive")]
 const WAVEFORM_AMPLITUDE_CEILING: f32 = 0.22;
 
+#[cfg(feature = "interactive")]
+/// How long an assistant recording waits for someone to start speaking
+/// before it closes without a reply.
+const ASSISTANT_NO_SPEECH_MS: u32 = 8_000;
+#[cfg(feature = "interactive")]
+/// Longest spoken request the assistant records when no key is held. Sound
+/// that never pauses (a television, a room full of people) ends here.
+const ASSISTANT_MAX_REQUEST_MS: u32 = 60_000;
+
 /// Which capture pipeline the silence-watch task is driving. Changes
 /// the overlay states it emits, which hold-flag it consults, and
 /// which (if any) [`HotkeyAction`] it fires on `Committed`.
@@ -422,6 +431,9 @@ struct LiveCaptureSession {
     drain_join: tokio::task::JoinHandle<()>,
     /// JoinHandle for the [`crate::live::LiveSession::run`] task.
     run_join: tokio::task::JoinHandle<anyhow::Result<crate::live::LiveTranscript>>,
+    /// Everything captured so far, to tell a silent recording from a spoken
+    /// one; see [`live_nothing_heard`].
+    heard: Arc<StdMutex<RecordingBuffer>>,
     /// Silence-watch task driving Pondering overlay transitions (and,
     /// for assistant toggle sessions, the auto-stop commit). `None`
     /// when the overlay is disabled.
@@ -432,6 +444,19 @@ struct LiveCaptureSession {
     /// field is just a clone for convenience.
     overlay: Option<fono_overlay::OverlayHandle>,
     started_at: Instant,
+}
+
+/// Whether a finished live recording held no speech, telling the user so. A
+/// model given silence makes a sentence up, so its text must go too.
+#[cfg(feature = "interactive")]
+fn live_nothing_heard(heard: &StdMutex<RecordingBuffer>, elapsed: Duration) -> bool {
+    let Ok(buffer) = heard.lock() else { return false };
+    let silent = !fono_audio::has_speech(buffer.samples(), 16_000);
+    if silent {
+        info!("no speech in the live recording ({} ms)", elapsed.as_millis());
+        notify_nothing_heard(buffer.samples(), elapsed);
+    }
+    silent
 }
 
 /// Snapshot of the per-stage latencies for one dictation. Logged at
@@ -640,6 +665,157 @@ impl Injector for RealInjector {
     }
 }
 
+/// How long a recording runs before Fono looks at whether the microphone
+/// delivers anything. A capture tool takes a moment to start, more on a
+/// busy machine.
+const MIC_CHECK_AFTER: Duration = Duration::from_millis(2_000);
+/// Recordings shorter than this that hold no speech are dropped without a
+/// word: they are a key pressed by accident.
+const SILENT_NOTICE_AFTER: Duration = Duration::from_millis(1_000);
+/// Two dictations into one window count as one text when the second starts
+/// this soon after the first was typed. Kept short because Fono cannot see
+/// an Enter pressed in between.
+const JOIN_WINDOW: Duration = Duration::from_secs(15);
+
+/// Tell the user the assistant cannot answer, where opening the settings
+/// page would be wrong (the wake word) or has just happened.
+pub(crate) fn notify_assistant_not_ready() {
+    fono_core::notify::send(
+        "Fono — the assistant is not set up",
+        "Press the assistant key, or open Settings and then Assistant, to turn it on.",
+        "dialog-information",
+        6_000,
+        fono_core::notify::Urgency::Normal,
+    );
+}
+
+/// Warn while the recording is still running when the microphone delivers
+/// nothing, so nobody dictates a paragraph into a muted one. No samples at
+/// all ends the recording; digital silence only warns, because the user can
+/// unmute and carry on.
+fn spawn_mic_check(
+    buffer: &Arc<StdMutex<RecordingBuffer>>,
+    action_tx: mpsc::UnboundedSender<HotkeyAction>,
+) {
+    // Weak: a recording that ended before the check has nothing to report.
+    let buffer = Arc::downgrade(buffer);
+    tokio::spawn(async move {
+        tokio::time::sleep(MIC_CHECK_AFTER).await;
+        let Some(buffer) = buffer.upgrade() else { return };
+        let (empty, silent) = match buffer.lock() {
+            Ok(b) => (b.samples().is_empty(), fono_audio::is_digital_silence(b.samples())),
+            Err(_) => return,
+        };
+        if empty {
+            warn!("the microphone delivered no audio; ending the recording");
+            let _ = action_tx.send(HotkeyAction::CancelPressed);
+            fono_core::notify::send(
+                "Fono — no microphone found",
+                "Connect a microphone, or choose one under Microphone in the tray or in Settings.",
+                "microphone-sensitivity-muted",
+                8_000,
+                fono_core::notify::Urgency::Critical,
+            );
+        } else if silent {
+            warn!("the microphone delivers only silence; it is probably muted");
+            let body = if cfg!(target_os = "macos") {
+                "It is probably muted, or Fono may not use it: see System Settings, Privacy & \
+                 Security, Microphone."
+            } else {
+                "It is probably muted. Unmute it and keep talking, or choose another one under \
+                 Microphone in the tray or in Settings."
+            };
+            fono_core::notify::send(
+                "Fono — no sound from the microphone",
+                body,
+                "microphone-sensitivity-muted",
+                8_000,
+                fono_core::notify::Urgency::Critical,
+            );
+        }
+    });
+}
+
+/// Say that a recording held no speech. Quiet for an accidental key press,
+/// and when [`spawn_mic_check`] has already named the cause.
+fn notify_nothing_heard(pcm: &[f32], elapsed: Duration) {
+    let already_told = elapsed >= MIC_CHECK_AFTER && fono_audio::is_digital_silence(pcm);
+    if elapsed < SILENT_NOTICE_AFTER || already_told {
+        return;
+    }
+    fono_core::notify::send(
+        "Fono — didn\u{2019}t hear anything",
+        "Nothing was typed. Speak a little louder, or check which microphone is in use.",
+        "audio-input-microphone",
+        4_000,
+        fono_core::notify::Urgency::Low,
+    );
+}
+
+/// Where and when the last dictation was typed, for [`JoiningInjector`].
+struct LastTyped {
+    window: (Option<String>, Option<u32>),
+    at: Instant,
+    last_char: char,
+}
+
+/// Types one dictation, putting a space in front of it when it continues the
+/// text the previous one left at the cursor.
+struct JoiningInjector {
+    inner: Arc<dyn Injector>,
+    space_due: std::sync::atomic::AtomicBool,
+    last_char: StdMutex<Option<char>>,
+}
+
+impl JoiningInjector {
+    fn new(
+        inner: Arc<dyn Injector>,
+        last: Option<&LastTyped>,
+        focus: &FocusInfo,
+        recording_started: Instant,
+    ) -> Self {
+        let space_due = last.is_some_and(|l| {
+            focus.window_class.is_some()
+                && l.window == (focus.window_class.clone(), focus.window_pid)
+                && recording_started.saturating_duration_since(l.at) <= JOIN_WINDOW
+                && !l.last_char.is_whitespace()
+        });
+        Self { inner, space_due: space_due.into(), last_char: StdMutex::new(None) }
+    }
+
+    /// What to remember for the next dictation; `None` when nothing was typed.
+    fn typed(&self, focus: &FocusInfo) -> Option<LastTyped> {
+        let last_char = (*self.last_char.lock().ok()?)?;
+        let window = (focus.window_class.clone(), focus.window_pid);
+        Some(LastTyped { window, at: Instant::now(), last_char })
+    }
+}
+
+impl Injector for JoiningInjector {
+    fn inject(&self, text: &str) -> Result<(bool, String)> {
+        let continues = text
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || "\"\u{201c}\u{201e}'(".contains(c));
+        // The clipboard holds the dictation alone: the user picks the place.
+        let space = self.space_due.swap(false, Ordering::Relaxed)
+            && continues
+            && self.inner.supports_streaming();
+        let outcome =
+            if space { self.inner.inject(&format!(" {text}")) } else { self.inner.inject(text) }?;
+        if !outcome.0 {
+            if let (Ok(mut last), Some(c)) = (self.last_char.lock(), text.chars().last()) {
+                *last = Some(c);
+            }
+        }
+        Ok(outcome)
+    }
+
+    fn supports_streaming(&self) -> bool {
+        self.inner.supports_streaming()
+    }
+}
+
 /// Trait abstraction over focus detection (X11/Wayland-dependent) so the
 /// integration test can stub out window classes deterministically.
 pub trait FocusProbe: Send + Sync + 'static {
@@ -771,6 +947,8 @@ pub struct SessionOrchestrator {
     paths: Option<Arc<Paths>>,
     action_tx: mpsc::UnboundedSender<HotkeyAction>,
     injector: Arc<dyn Injector>,
+    /// The dictation typed last, so one that continues it gets a space.
+    last_typed: Arc<StdMutex<Option<LastTyped>>>,
     focus: Arc<dyn FocusProbe>,
     /// Per-role key-held flags shared with the hotkey listener. The
     /// silence-watch task reads `dictation` / `assistant` to suppress
@@ -1191,6 +1369,12 @@ impl SessionOrchestrator {
         // default path; see `daemon::apply_inject_backend_env`.
         crate::daemon::apply_inject_backend_env(&cfg.inject);
         let new_stt = build_stt_or_stand_in(&cfg, &secrets, &paths).context("reload: build STT")?;
+        // A local model still on its way is not an error to report: the
+        // download loads it when it lands.
+        let downloading = crate::models::downloads_pending(&paths, &cfg);
+        let llm_on_its_way = |backend: &fono_core::config::LlmBackend| {
+            downloading && matches!(backend, fono_core::config::LlmBackend::Local)
+        };
         // Re-arm the Glass Cortex capture latch so a `[overlay].brain_capture`
         // edit takes effect on the backends rebuilt below.
         #[cfg(feature = "llama-local")]
@@ -1204,11 +1388,13 @@ impl SessionOrchestrator {
             Err(e) => {
                 let err_text = format!("{e:#}");
                 let provider = fono_core::providers::llm_backend_str(&cfg.polish.backend);
-                fono_core::critical_notify::notify_actionable(
-                    fono_core::critical_notify::Stage::Polish,
-                    provider,
-                    &err_text,
-                );
+                if !llm_on_its_way(&cfg.polish.backend) {
+                    fono_core::critical_notify::notify_actionable(
+                        fono_core::critical_notify::Stage::Polish,
+                        provider,
+                        &err_text,
+                    );
+                }
                 warn!("reload: polish backend unavailable; continuing without cleanup: {err_text}");
                 None
             }
@@ -1223,11 +1409,13 @@ impl SessionOrchestrator {
             Err(e) => {
                 let err_text = format!("{e:#}");
                 let provider = fono_core::providers::tts_backend_str(&cfg.tts.backend);
-                fono_core::critical_notify::notify_actionable(
-                    fono_core::critical_notify::Stage::Tts,
-                    provider,
-                    &err_text,
-                );
+                if !(downloading && cfg.tts.backend == fono_core::config::TtsBackend::Local) {
+                    fono_core::critical_notify::notify_actionable(
+                        fono_core::critical_notify::Stage::Tts,
+                        provider,
+                        &err_text,
+                    );
+                }
                 warn!("reload: TTS unavailable; assistant replies will be silent: {err_text}");
                 None
             }
@@ -1241,11 +1429,13 @@ impl SessionOrchestrator {
             Err(e) => {
                 let err_text = format!("{e:#}");
                 let provider = fono_core::providers::llm_backend_str(&cfg.assistant.backend);
-                fono_core::critical_notify::notify_actionable(
-                    fono_core::critical_notify::Stage::Assistant,
-                    provider,
-                    &err_text,
-                );
+                if !llm_on_its_way(&cfg.assistant.backend) {
+                    fono_core::critical_notify::notify_actionable(
+                        fono_core::critical_notify::Stage::Assistant,
+                        provider,
+                        &err_text,
+                    );
+                }
                 warn!("reload: assistant unavailable: {err_text}");
                 None
             }
@@ -1420,7 +1610,11 @@ impl SessionOrchestrator {
         let cfg = self.current_config();
         let stt = fono_core::providers::stt_backend_str(&cfg.stt.backend).to_string();
         let polish = fono_core::providers::llm_backend_str(&cfg.polish.backend).to_string();
-        let assistant = fono_core::providers::llm_backend_str(&cfg.assistant.backend).to_string();
+        let assistant = if cfg.assistant.enabled {
+            fono_core::providers::llm_backend_str(&cfg.assistant.backend).to_string()
+        } else {
+            "none".to_string()
+        };
         let tts = fono_core::providers::tts_backend_str(&cfg.tts.backend).to_string();
         (stt, polish, assistant, tts)
     }
@@ -1826,13 +2020,26 @@ impl SessionOrchestrator {
         // `audio.auto_stop_silence_ms = 0` (disabled by the user)
         // the user owns the boundary by keypress; surfacing
         // "PONDERING" under their finger only confuses things.
-        // Skip spawning the watch entirely so it costs nothing.
-        if auto_stop_ms == 0 {
+        // Dictation skips the watch entirely then. An assistant turn
+        // keeps it for the two limits below, which are about nobody
+        // being there rather than about pauses.
+        let auto_stop_on = auto_stop_ms > 0;
+        if !auto_stop_on && !matches!(flavor, SilenceWatchFlavor::Assistant { .. }) {
             return None;
         }
         let envelope_cfg = EnvelopeConfig { sample_rate, ..EnvelopeConfig::default() };
+        // An assistant turn nobody is holding a key for must end by itself:
+        // the wake word can open one with nobody there to close it.
+        let (no_speech_timeout_ms, max_total_ms) = match flavor {
+            SilenceWatchFlavor::Assistant { auto_stop_commit: true } => {
+                (Some(ASSISTANT_NO_SPEECH_MS), Some(ASSISTANT_MAX_REQUEST_MS))
+            }
+            _ => (None, None),
+        };
         let watch_cfg = SilenceWatchConfig {
-            auto_stop_silence_ms: Some(auto_stop_ms),
+            auto_stop_silence_ms: auto_stop_on.then_some(auto_stop_ms),
+            no_speech_timeout_ms,
+            max_total_ms,
             ..SilenceWatchConfig::default()
         };
         let pondering_visual_ms = watch_cfg.pondering_visual_ms;
@@ -1935,12 +2142,12 @@ impl SessionOrchestrator {
                         let snap = envelope.snapshot();
                         let event = watch.push(snap, frame_ms);
                         match event {
-                            SilenceEvent::EnteredPondering => {
+                            SilenceEvent::EnteredPondering if auto_stop_on => {
                                 in_pondering = true;
                                 last_walk_progress = 0;
                                 overlay.set_state(make_pondering_state(0));
                             }
-                            SilenceEvent::ResumedFromPondering => {
+                            SilenceEvent::ResumedFromPondering if auto_stop_on => {
                                 in_pondering = false;
                                 last_walk_progress = 0;
                                 overlay.set_state(recording_state);
@@ -1959,13 +2166,22 @@ impl SessionOrchestrator {
                                 if let Some(action) = commit_action {
                                     tracing::info!(
                                         target: "fono::auto_stop",
-                                        "auto-stop committed after {} ms of silence (flavor={:?})",
-                                        watch_cfg.auto_stop_silence_ms.unwrap_or(0),
-                                        flavor,
+                                        "auto-stop committed (silence limit {:?} ms, total limit \
+                                         {:?} ms, flavor={flavor:?})",
+                                        watch_cfg.auto_stop_silence_ms,
+                                        watch_cfg.max_total_ms,
                                     );
                                     let _ = action_tx.send(action);
                                     return;
                                 }
+                            }
+                            SilenceEvent::NoSpeech => {
+                                tracing::info!(
+                                    target: "fono::auto_stop",
+                                    "nobody spoke; closing the recording (flavor={flavor:?})",
+                                );
+                                let _ = action_tx.send(HotkeyAction::CancelPressed);
+                                return;
                             }
                             _ => {}
                         }
@@ -2663,6 +2879,7 @@ impl SessionOrchestrator {
             paths: None,
             action_tx,
             injector,
+            last_typed: Arc::new(StdMutex::new(None)),
             focus,
             held_flags: fono_hotkey::KeyHeldFlags::default(),
         }
@@ -2812,6 +3029,8 @@ impl SessionOrchestrator {
             self.capture_cfg.target_sample_rate,
         );
 
+        spawn_mic_check(&buffer, self.action_tx.clone());
+
         // Silence-watch: drives the Recording ↔ Pondering overlay
         // transition + walking-letter highlight. Toggle-mode dictation
         // only; hold-to-talk owns its own boundary.
@@ -2839,6 +3058,7 @@ impl SessionOrchestrator {
     }
 
     /// Stop recording and spawn the pipeline task. Returns immediately.
+    #[allow(clippy::too_many_lines)]
     pub async fn on_stop_recording(&self) {
         let taken = self.capture.lock().await.take();
         let Some(session) = taken else {
@@ -2893,6 +3113,7 @@ impl SessionOrchestrator {
         // consuming the session in the blocking stop/drain below.
         let focus_info = session.focus_info.clone();
         let trace = session.trace.clone();
+        let recording_started = session.started_at;
         let (samples, elapsed) =
             tokio::task::spawn_blocking(move || session.stop_and_drain()).await.unwrap_or_default();
         let capture_ms = elapsed.as_millis() as u64;
@@ -2912,10 +3133,15 @@ impl SessionOrchestrator {
             );
         }
 
-        if elapsed < MIN_RECORDING || samples.is_empty() {
-            warn!("recording too short ({capture_ms} ms); skipping STT");
+        // Without speech in it a recording must not reach the model: Whisper
+        // answers silence and key clicks with a sentence of its own, and that
+        // would be typed into the user's document.
+        let too_short = elapsed < MIN_RECORDING;
+        if too_short || !fono_audio::has_speech(&samples, self.capture_cfg.target_sample_rate) {
+            info!("no speech in the recording ({capture_ms} ms); nothing to type");
+            notify_nothing_heard(&samples, elapsed);
             if let Some(t) = &trace {
-                t.finish(json!({ "path": "dictation", "aborted": true, "reason": "too_short", "summary": t.cache_scoreboard() }));
+                t.finish(json!({ "path": "dictation", "aborted": true, "reason": if too_short { "too_short" } else { "no_speech" }, "summary": t.cache_scoreboard() }));
             }
             #[cfg(feature = "interactive")]
             {
@@ -2954,6 +3180,7 @@ impl SessionOrchestrator {
             polish_label_anim,
             polish_waveform_anim,
             focus_info,
+            recording_started,
             trace,
         );
     }
@@ -3048,6 +3275,10 @@ impl SessionOrchestrator {
     #[allow(clippy::significant_drop_tightening)]
     #[allow(clippy::too_many_lines)]
     pub async fn on_assistant_hold_press(&self) -> Result<()> {
+        // One failure notification per question. Without this a question
+        // asked soon after a failed dictation fails without a word.
+        fono_stt::rate_limit_notify::reset_session_flag();
+        fono_core::critical_notify::reset_session_flag();
         let trigger = if crate::wake::take_assistant_by_wake() {
             crate::access::Trigger::WakeWord
         } else {
@@ -3204,6 +3435,7 @@ impl SessionOrchestrator {
             &buffer,
             self.capture_cfg.target_sample_rate,
         );
+        spawn_mic_check(&buffer, self.action_tx.clone());
         // Pondering parity with dictation: drive the silence-watch
         // state machine so the assistant overlay flips
         // `AssistantRecording → AssistantPondering` on long pauses.
@@ -3314,8 +3546,8 @@ impl SessionOrchestrator {
                     }
                 };
                 let raw = transcript.committed.trim().to_string();
-                if raw.is_empty() {
-                    info!("assistant streaming: empty transcript; skipping");
+                if live_nothing_heard(&session.heard, captured_for) || raw.is_empty() {
+                    info!("assistant streaming: nothing to answer; skipping");
                     self.hide_assistant_overlay();
                     let _ = self.action_tx.send(HotkeyAction::ProcessingDone);
                     return;
@@ -3355,8 +3587,13 @@ impl SessionOrchestrator {
                 }
             }
         };
-        if pre_transcribed.is_none() && (elapsed < MIN_RECORDING || pcm.is_empty()) {
-            info!("assistant recording too short ({}ms); skipping", elapsed.as_millis());
+        // Same rule as dictation: silence must not become a question.
+        if pre_transcribed.is_none()
+            && (elapsed < MIN_RECORDING
+                || !fono_audio::has_speech(&pcm, self.capture_cfg.target_sample_rate))
+        {
+            info!("no speech in the assistant recording ({}ms); skipping", elapsed.as_millis());
+            notify_nothing_heard(&pcm, elapsed);
             self.hide_assistant_overlay();
             let _ = self.action_tx.send(HotkeyAction::ProcessingDone);
             return;
@@ -3444,14 +3681,7 @@ impl SessionOrchestrator {
                  (assistant.enabled={}). Run `fono doctor` to see which factory failed.",
                 cfg.assistant.enabled,
             );
-            fono_core::notify::send(
-                "Fono — assistant backend missing",
-                "The assistant factory failed at startup (likely a missing API key). \
-                 Run `fono doctor` to see which backend errored.",
-                "dialog-information",
-                6_000,
-                fono_core::notify::Urgency::Normal,
-            );
+            notify_assistant_not_ready();
             self.hide_assistant_overlay();
             let _ = self.action_tx.send(HotkeyAction::ProcessingDone);
             return;
@@ -3754,6 +3984,17 @@ impl SessionOrchestrator {
             s.log.close_thread();
         }
         info!("assistant history cleared");
+    }
+
+    /// Whether an assistant turn has something to answer it. `false` when
+    /// the assistant is off, or on without a working key or model.
+    #[must_use]
+    pub fn assistant_ready(&self) -> bool {
+        #[cfg(feature = "realtime")]
+        if self.current_realtime().is_some() {
+            return true;
+        }
+        self.current_assistant().is_some()
     }
 
     fn current_assistant(&self) -> Option<Arc<dyn Assistant>> {
@@ -4149,6 +4390,14 @@ impl SessionOrchestrator {
         }
     }
 
+    /// The injector for a dictation recorded from `recording_started` into
+    /// the window `focus`; see [`JoiningInjector`].
+    fn joining_injector(&self, focus: &FocusInfo, recording_started: Instant) -> JoiningInjector {
+        let last = self.last_typed.lock().ok().and_then(|mut l| l.take());
+        JoiningInjector::new(Arc::clone(&self.injector), last.as_ref(), focus, recording_started)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn spawn_pipeline(
         &self,
         pcm: Vec<f32>,
@@ -4156,6 +4405,7 @@ impl SessionOrchestrator {
         polish_label_anim: Option<tokio::task::AbortHandle>,
         polish_waveform_anim: Option<tokio::task::AbortHandle>,
         focus_info: FocusInfo,
+        recording_started: Instant,
         trace: Option<TurnTrace>,
     ) {
         let stt = self.current_stt();
@@ -4165,7 +4415,8 @@ impl SessionOrchestrator {
         let in_flight = Arc::clone(&self.pipeline_in_flight);
         let config = self.current_config();
         let vocabulary = self.load_vocabulary();
-        let injector = Arc::clone(&self.injector);
+        let injector = self.joining_injector(&focus_info, recording_started);
+        let last_typed = Arc::clone(&self.last_typed);
         let sample_rate = self.capture_cfg.target_sample_rate;
         let speaker_verify = self.speaker_verify(&config);
         // Standalone-waveform overlay: clone the handle so the pipeline
@@ -4203,6 +4454,7 @@ impl SessionOrchestrator {
             // events recorded by the lower-level crates land on it.
             let _trace_guard = trace.as_ref().map(TurnTrace::make_current);
             let mut polish_label_anim = polish_label_anim;
+            let typed_into = focus_info.clone();
             // H.1: focus_info was captured at hotkey-press time in
             // `on_start_recording` and threaded through `CaptureSession`.
             // We deliberately do NOT re-probe here — by the time we
@@ -4218,7 +4470,7 @@ impl SessionOrchestrator {
                 &history,
                 &config,
                 &vocabulary,
-                injector.as_ref(),
+                &injector,
                 focus_info,
                 overlay.as_ref(),
                 &mut polish_label_anim,
@@ -4226,6 +4478,9 @@ impl SessionOrchestrator {
                 speaker_verify,
             )
             .await;
+            if let Ok(mut last) = last_typed.lock() {
+                *last = injector.typed(&typed_into);
+            }
             match &outcome {
                 PipelineOutcome::Completed { metrics, .. } => {
                     info!("{}", format_pipeline_summary(metrics));
@@ -4463,13 +4718,10 @@ impl SessionOrchestrator {
         // overlay panel during F7. The assistant path uses the same
         // tap so the same VU indicator works for both surfaces.
         // Shadow PCM buffer fed by the drain task in lockstep with
-        // the pump. Used by `spawn_silence_watch_task_for` to read
-        // recent samples for the envelope follower. Only allocated
-        // when a silence flavour is requested — the live-dictation
-        // path passes `None` to keep memory flat.
-        let shadow_buffer: Option<Arc<StdMutex<RecordingBuffer>>> =
-            silence_flavor.map(|_| Arc::new(StdMutex::new(RecordingBuffer::default())));
-        let drain_shadow = shadow_buffer.clone();
+        // the pump: the silence watch and the microphone check read it
+        // while recording, and the stop path asks it whether anyone spoke.
+        let shadow_buffer = Arc::new(StdMutex::new(RecordingBuffer::default()));
+        let drain_shadow = Arc::clone(&shadow_buffer);
         let shadow_cap_samples =
             (fono_audio::capture::HARD_CAP.as_secs() as usize) * (sample_rate as usize);
         let vu_overlay = if cfg.overlay.volume_bar.is_on() { overlay.clone() } else { None };
@@ -4479,10 +4731,8 @@ impl SessionOrchestrator {
                 if let Some(o) = vu_overlay.as_ref() {
                     o.push_level(normalised_rms(&chunk));
                 }
-                if let Some(sb) = drain_shadow.as_ref() {
-                    if let Ok(mut b) = sb.lock() {
-                        b.push_slice(&chunk, shadow_cap_samples);
-                    }
+                if let Ok(mut b) = drain_shadow.lock() {
+                    b.push_slice(&chunk, shadow_cap_samples);
                 }
                 pump.push(&chunk);
             }
@@ -4490,12 +4740,11 @@ impl SessionOrchestrator {
             drop(pump);
         });
 
-        // Drive the silence-watch task off the shadow buffer (the
-        // assistant streaming path; live dictation passes `None`).
-        let silence_task = match (silence_flavor, shadow_buffer.as_ref()) {
-            (Some(flavor), Some(sb)) => self.spawn_silence_watch_task_for(&cfg, sb, flavor),
-            _ => None,
-        };
+        spawn_mic_check(&shadow_buffer, self.action_tx.clone());
+        // Drive the silence-watch task off the shadow buffer. Hold-to-talk
+        // dictation passes no flavour.
+        let silence_task = silence_flavor
+            .and_then(|flavor| self.spawn_silence_watch_task_for(&cfg, &shadow_buffer, flavor));
 
         Ok(LiveCaptureSession {
             focus_info,
@@ -4504,6 +4753,7 @@ impl SessionOrchestrator {
             bridge_join: Some(bridge_join),
             drain_join,
             run_join,
+            heard: shadow_buffer,
             silence_task,
             overlay,
             started_at: Instant::now(),
@@ -4625,6 +4875,7 @@ impl SessionOrchestrator {
             fono_audio::mute::set_default_sink_mute(false);
         }
         let elapsed = session.started_at.elapsed();
+        let injector = Arc::new(self.joining_injector(&session.focus_info, session.started_at));
         let capture_ms = elapsed.as_millis() as u64;
 
         // Realtime push teardown order:
@@ -4689,6 +4940,15 @@ impl SessionOrchestrator {
                 return;
             }
         };
+
+        if live_nothing_heard(&session.heard, elapsed) {
+            if let Some(o) = session.overlay.as_ref() {
+                o.set_state(fono_overlay::OverlayState::Hidden);
+            }
+            self.pipeline_in_flight.store(false, Ordering::SeqCst);
+            let _ = self.action_tx.send(HotkeyAction::ProcessingDone);
+            return;
+        }
 
         // Personal vocabulary (ADR 0037): same deterministic correction as
         // the batch path, applied to the committed transcript before polish
@@ -4776,15 +5036,11 @@ impl SessionOrchestrator {
                 // types incrementally.
                 let stream_eligible = cfg.polish.stream_injection
                     && polish.is_local()
-                    && self.injector.supports_streaming();
+                    && injector.supports_streaming();
                 if stream_eligible {
-                    let outcome = stream_cleanup_and_inject(
-                        polish.as_ref(),
-                        &raw,
-                        &ctx,
-                        self.injector.as_ref(),
-                    )
-                    .await;
+                    let outcome =
+                        stream_cleanup_and_inject(polish.as_ref(), &raw, &ctx, injector.as_ref())
+                            .await;
                     llm_ms = outcome.elapsed_ms;
                     if outcome.injected {
                         live_stream_injected = true;
@@ -4882,10 +5138,10 @@ impl SessionOrchestrator {
             (live_stream_clip, live_stream_backend.clone(), live_stream_inject_ms)
         } else {
             let inject_started = Instant::now();
-            let injector = Arc::clone(&self.injector);
+            let typing = Arc::clone(&injector);
             let final_for_inject = final_text.clone();
             let (clip, backend) =
-                tokio::task::spawn_blocking(move || injector.inject(&final_for_inject))
+                tokio::task::spawn_blocking(move || typing.inject(&final_for_inject))
                     .await
                     .ok()
                     .and_then(std::result::Result::ok)
@@ -4896,6 +5152,9 @@ impl SessionOrchestrator {
             if let Err(e) = fono_inject::copy_to_clipboard(&final_text) {
                 warn!("live-dictation: clipboard copy failed: {e:#}");
             }
+        }
+        if let Ok(mut last) = self.last_typed.lock() {
+            *last = injector.typed(&session.focus_info);
         }
         let _ = live_ttfi_ms;
 
@@ -6948,5 +7207,72 @@ mod tests {
         assert!(!outcome.injected, "translated prefix must not inject");
         assert!(outcome.cleaned.is_none());
         assert!(seq.is_empty(), "translated output must not leak to the injector: {seq:?}");
+    }
+}
+
+#[cfg(test)]
+mod joining_tests {
+    use super::*;
+
+    /// Types into a string, or stands for a clipboard-only desktop.
+    struct Typist {
+        text: StdMutex<String>,
+        types: bool,
+    }
+
+    impl Injector for Typist {
+        fn inject(&self, text: &str) -> Result<(bool, String)> {
+            self.text.lock().unwrap().push_str(text);
+            Ok((!self.types, "test".into()))
+        }
+        fn supports_streaming(&self) -> bool {
+            self.types
+        }
+    }
+
+    fn window(class: Option<&str>) -> FocusInfo {
+        FocusInfo { window_class: class.map(Into::into), window_pid: Some(7), ..Default::default() }
+    }
+
+    /// Dictate `first` into `from`, then `second` into `to` after `pause`.
+    fn dictate(
+        types: bool,
+        (from, first): (&FocusInfo, &str),
+        pause: Duration,
+        (to, second): (&FocusInfo, &[&str]),
+    ) -> String {
+        let typist = Arc::new(Typist { text: StdMutex::default(), types });
+        let inner: Arc<dyn Injector> = typist.clone();
+        let one = JoiningInjector::new(Arc::clone(&inner), None, from, Instant::now());
+        one.inject(first).unwrap();
+        let last = one.typed(from);
+        let start = Instant::now() + pause;
+        let two = JoiningInjector::new(inner, last.as_ref(), to, start);
+        for part in second {
+            two.inject(part).unwrap();
+        }
+        let text = typist.text.lock().unwrap().clone();
+        text
+    }
+
+    #[test]
+    fn a_dictation_that_continues_the_last_one_gets_one_space() {
+        let w = window(Some("kate"));
+        let soon = Duration::from_secs(3);
+        assert_eq!(dictate(true, (&w, "One."), soon, (&w, &["Two", " three."])), "One. Two three.");
+        assert_eq!(dictate(true, (&w, "One,"), soon, (&w, &[", two"])), "One,, two");
+        assert_eq!(dictate(true, (&w, "One.\n"), soon, (&w, &["Two."])), "One.\nTwo.");
+    }
+
+    #[test]
+    fn no_space_where_the_texts_may_not_touch() {
+        let (w, soon) = (window(Some("kate")), Duration::from_secs(3));
+        let other = window(Some("firefox"));
+        let unknown = window(None);
+        assert_eq!(dictate(true, (&w, "One."), soon, (&other, &["Two."])), "One.Two.");
+        assert_eq!(dictate(true, (&unknown, "One."), soon, (&unknown, &["Two."])), "One.Two.");
+        let late = JOIN_WINDOW + Duration::from_secs(1);
+        assert_eq!(dictate(true, (&w, "One."), late, (&w, &["Two."])), "One.Two.");
+        assert_eq!(dictate(false, (&w, "One."), soon, (&w, &["Two."])), "One.Two.", "clipboard");
     }
 }

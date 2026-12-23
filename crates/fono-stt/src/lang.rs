@@ -125,7 +125,7 @@ impl LanguageSelection {
         match override_code.map(str::trim) {
             None | Some("") => self,
             Some("auto") => Self::Auto,
-            Some(code) => Self::Forced(code.to_ascii_lowercase()),
+            Some(code) => Self::Forced(bare_code(code)),
         }
     }
 }
@@ -140,12 +140,18 @@ impl fmt::Display for LanguageSelection {
     }
 }
 
+/// `" pt-BR "` → `"pt"`. The region picks an accent for the voice; speech
+/// models know languages only, and some refuse the longer code.
+fn bare_code(code: &str) -> String {
+    code.trim().split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase()
+}
+
 /// Trim, lowercase, drop empties + the `"auto"` alias, deduplicate
 /// while preserving first-seen order.
 fn normalise_codes(codes: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(codes.len());
     for raw in codes {
-        let lc = raw.trim().to_ascii_lowercase();
+        let lc = bare_code(raw);
         if lc.is_empty() || lc == "auto" {
             continue;
         }
@@ -440,6 +446,14 @@ mod tests {
             LanguageSelection::AllowList(v) => assert_eq!(v, vec!["en", "ro", "fr"]),
             other => panic!("expected AllowList, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_region_is_for_the_voice_not_for_speech_recognition() {
+        let codes = ["pt-BR".to_string(), "pt".to_string(), "en_GB".to_string()];
+        assert_eq!(LanguageSelection::from_config(&codes).codes(), ["pt", "en"]);
+        let forced = LanguageSelection::Auto.with_override(Some("pt-BR"));
+        assert_eq!(forced.fallback_hint(), Some("pt"));
     }
 
     #[test]

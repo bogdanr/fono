@@ -393,6 +393,67 @@ function autoBackend(base) {
   const saved = LLM_AUTOSELECT_ORDER.find((p) => meta && meta.secrets && meta.secrets[ENV[p]]);
   return saved || 'local';
 }
+// What the assistant still needs before the assistant key gets an answer:
+// [state, text] per part, state being ok, warn or fail.
+function hasKey(env) {
+  return !!(meta && ((meta.secrets && meta.secrets[env]) || (meta.env_keys || []).includes(env)));
+}
+function assistantParts() {
+  const parts = [gv('assistant.enabled', false) ? ['ok', 'Turned on'] : ['fail', 'Turned off. Switch on \u201cEnable assistant\u201d below.']];
+  let s = assistantSeg(), b = gv('assistant.backend', 'none');
+  // Switching it on with nothing chosen picks this one.
+  if (b === 'none') {
+    b = autoBackend('assistant');
+    s = b === 'local' || b === 'network' ? b : 'cloud';
+  }
+  if (s === 'local') {
+    const ids = (meta && meta.llm_local && meta.llm_local.models) || [];
+    const id = gv('assistant.local.model', '') || (ids[0] && ids[0].id);
+    const m = ids.find((x) => x.id === id);
+    if (!m) parts.push(['ok', 'Answers come from ' + (id || 'a model') + ' on this computer']);
+    else if (m.installed) parts.push(['ok', 'Answers come from ' + m.id + ' on this computer']);
+    else {
+      const size = (m.approx_mb / 1024).toFixed(1) + ' GB';
+      parts.push(['warn', meta.downloading ? m.id + ' (' + size + ') is downloading. Fono tells you when it is ready.'
+        : m.id + ' is not on this computer yet. Saving downloads it: ' + size + '.']);
+    }
+  } else if (s === 'network') {
+    parts.push(gv('assistant.network.url', '').trim() ? ['ok', 'Answers come from ' + netSummary('assistant').replace('Network \u00b7 ', '')]
+      : ['fail', 'No server address yet. Enter it below.']);
+  } else {
+    const name = pname(ASSISTANT_CLOUD_PROVIDERS, b);
+    parts.push(hasKey(ENV[b]) ? ['ok', 'Answers come from ' + name]
+      : ['fail', name + ' has no key yet. Set it below, or <a href="#/welcome">connect a service</a>.']);
+  }
+  const t = ttsSeg(), v = gv('tts.backend', 'none');
+  if (t === 'none') parts.push(['warn', 'No voice: answers appear as text. Choose one under Voice.']);
+  else if (t === 'cloud' && !hasKey(ENV[v])) parts.push(['warn', pname(TTS_PROVIDERS, v) + ' has no key for the voice. Set it under Voice.']);
+  else parts.push(['ok', 'Answers are spoken']);
+  return parts;
+}
+function assistantSetupHtml() {
+  const parts = assistantParts(), saved = !dirtyPaths().length;
+  const missing = parts.some((p) => p[0] === 'fail') || !(meta && meta.assistant_ready);
+  // Off by choice needs no list, unless the assistant key brought us here.
+  if (location.hash !== '#/settings/assistant' && (!missing || !gv('assistant.enabled', false))) return '';
+  const key = esc(gv('hotkeys.assistant', 'F8'));
+  const lead = !missing && saved ? 'The assistant is ready. Press ' + key + ' and ask something.'
+    : parts.some((p) => p[0] === 'fail') ? 'The assistant is not ready yet. This is what it needs:'
+      : saved ? 'The assistant is not ready yet:' : 'Almost there: save the changes.';
+  return '<div class="setup"><div class="lbl">' + lead + '</div>'
+    + parts.map((p) => '<div class="setup-part">' + sevDot(p[0]) + '<span>' + p[1] + '</span></div>').join('') + '</div>';
+}
+function refreshAssistantSetup() {
+  const el = document.getElementById('assistant-setup');
+  if (el) el.innerHTML = assistantSetupHtml();
+}
+// While a model downloads the list above changes without anyone touching
+// the page.
+setInterval(async () => {
+  if (!meta || !meta.downloading || document.hidden) return;
+  try { meta = await api('/api/meta'); } catch (e) { return; }
+  refreshAssistantSetup();
+}, 5000);
 // One-line description of a role's network target for section summaries.
 function netSummary(base) {
   const url = gv(base + '.network.url', '');
@@ -560,6 +621,15 @@ function myVoiceLangs() {
     if (c && codes.indexOf(c) < 0) codes.push(c);
   });
   return codes.filter((c) => c !== 'en').concat(codes.filter((c) => c === 'en'));
+}
+// The code of a typed language, tidied (`PT_br` -> `pt-BR`), or '' when it
+// is not one the browser knows.
+function langCode(typed) {
+  const m = /^([a-z]{2,3})(?:[-_]([a-z]{2}))?$/i.exec(typed.trim());
+  if (!m) return '';
+  const lang = m[1].toLowerCase();
+  if (langName(lang) === lang) return '';
+  return lang + (m[2] ? '-' + m[2].toUpperCase() : '');
 }
 function langName(code) {
   try {
@@ -818,7 +888,7 @@ const FONO_SECTIONS = [
         + (gv('general.startup_autostart', false) ? ' \u00b7 starts on login' : '');
     },
     html() {
-      return row('Languages', 'Language codes to transcribe (e.g. en, sv). Empty = auto-detect all languages.',
+      return row('Languages', 'The languages you speak, as codes: ro, en, pt-BR. A region such as BR also picks the accent of some voices. Empty = detect any language.',
         tags('general.languages', 'Add language\u2026'))
         + row('Start on login', 'Launch Fono in the background when you sign in.', toggle('general.startup_autostart', false))
         + row('Also copy result to clipboard', 'In addition to typing the transcript at the cursor.', toggle('general.also_copy_to_clipboard', false))
@@ -987,7 +1057,8 @@ const FONO_SECTIONS = [
           + row('Model', 'Empty = provider default.', txt('assistant.cloud.model', { mono: true, w: 220, ph: pdef(ASSISTANT_PROVIDERS, b) }))
           + keyRow(ENV[b]) + '</div>';
       }
-      return row('Enable assistant', 'Voice Q&A \u2014 ask a question, hear or read the answer.',
+      return '<div id="assistant-setup">' + assistantSetupHtml() + '</div>'
+        + row('Enable assistant', 'Voice Q&A \u2014 ask a question, hear or read the answer.',
         toggle('assistant.enabled', false, 'assistant'), 'master')
         + '<div' + (on ? '' : ' class="section-off"') + '>'
         + row('Where it runs', 'On this machine, through a cloud provider, or on your own server.',
@@ -1053,7 +1124,8 @@ const FONO_SECTIONS = [
     html() {
       const on = gv('overlay.waveform', true);
       const a = astopSeg();
-      return row('Show overlay while recording', '', toggle('overlay.waveform', true, 'overlay'), 'master')
+      return '<div id="mic-row">' + micHtml() + '</div>'
+        + row('Show overlay while recording', '', toggle('overlay.waveform', true, 'overlay'), 'master')
         + '<div' + (on ? '' : ' class="section-off"') + '>'
         + '<div class="subhead">Style</div>' + ovgrid(gv('overlay.style', 'fft'))
         + '</div>'
@@ -1081,16 +1153,6 @@ const FONO_SECTIONS = [
         + row('New conversation after', 'Silence this long starts a fresh conversation instead of continuing the last one.', num('conversations.idle_timeout_minutes', 5, 'min'))
         + '<p class="privacy-note">Audio never leaves this machine unless you pick a cloud provider. Browse or delete everything saved here on the <a href="#/history">History page</a>.</p>';
     },
-  },
-  {
-    id: 'apikeys', title: 'API Keys',
-    summary() {
-      if (apiKeysErr) return 'unavailable';
-      if (!apiKeys) return 'loading\u2026';
-      const active = apiKeys.filter((k) => !k.revoked).length;
-      return active ? active + (active === 1 ? ' key' : ' keys') : 'none yet';
-    },
-    html() { return apiKeysHtml(); },
   },
   {
     id: 'speakers', title: 'Speakers (voice ID)',
@@ -1124,6 +1186,16 @@ const FONO_SECTIONS = [
       return n ? n + (n === 1 ? ' agent' : ' agents') + ' can be handed work' : 'off';
     },
     html() { return agentsHtml(); },
+  },
+  {
+    id: 'apikeys', title: 'Access for other apps',
+    summary() {
+      if (apiKeysErr) return 'unavailable';
+      if (!apiKeys) return 'loading\u2026';
+      const active = apiKeys.filter((k) => !k.revoked).length;
+      return active ? active + (active === 1 ? ' key' : ' keys') : 'none yet';
+    },
+    html() { return apiKeysHtml(); },
   },
   {
     id: 'servers', title: 'Servers & Advanced',
@@ -1223,10 +1295,10 @@ function keyExpiryCell(k) {
   return '<span' + (soon ? ' class="key-exp-warn"' : '') + '>' + fmtDate(k.expires_at) + '</span>';
 }
 function apiKeysHtml() {
-  let out = '<p class="hint">These keys authenticate callers to the local LLM, speech-to-text and '
-    + 'text-to-speech API, and to this settings page, whenever authentication is on '
-    + '(see Servers &amp; Advanced). The secret is shown once at creation and stored only as a '
-    + 'hash \u2014 it can never be shown again.</p>';
+  let out = '<p class="hint">Keys you give to other apps and devices, so they can use Fono\u2019s servers and '
+    + 'this page while \u201cRequire API key\u201d is on (see Servers &amp; Advanced). A key is shown once, '
+    + 'when you create it.</p>'
+    + '<p class="hint">Looking for your Groq or OpenAI key? <a href="#/welcome">Connect a service</a>.</p>';
   if (newKeySecret) {
     out += '<div class="key-reveal"><div class="lbl">New key \u2014 copied to your clipboard. It won\u2019t be shown again.</div>'
       + '<div class="key-reveal-row"><code class="mono">' + esc(newKeySecret) + '</code></div></div>';
@@ -1240,10 +1312,10 @@ function apiKeysHtml() {
     + '<option value="90">Expires in 90 days</option>'
     + '<option value="365">Expires in 1 year</option>'
     + '</select>'
-    + '<button class="btn primary" type="button" data-key-new>Create API Key</button></div>';
+    + '<button class="btn primary" type="button" data-key-new>Create key</button></div>';
   if (apiKeysErr) return out + '<p class="privacy-note">Could not load keys: ' + esc(apiKeysErr) + '</p>';
   if (!apiKeys) return out + '<p class="hint">Loading\u2026</p>';
-  if (!apiKeys.length) return out + '<p class="hint">No API keys yet.</p>';
+  if (!apiKeys.length) return out + '<p class="hint">No keys yet.</p>';
   const rows = apiKeys.map((k) =>
     '<tr' + (k.revoked ? ' class="key-revoked"' : '') + '>'
     + '<td>' + esc(k.name) + (k.revoked ? ' <span class="hint">(revoked)</span>' : '') + '</td>'
@@ -1794,6 +1866,84 @@ async function checkAgents() {
 }
 document.addEventListener('toggle', (e) => {
   if (e.target && e.target.id === 'd-agents' && e.target.open) checkAgents();
+}, true);
+
+// ---------- microphone ----------
+// The microphones the daemon sees (GET /api/mic) and a test that shows how
+// loud the one in use is. The system has one current microphone and Fono
+// records from it, so there is nothing to save here.
+let mics = null, micErr = '';
+const MIC_TEST_MS = 20000;
+let micTestEnds = 0, micTestStart = 0, micHeard = 0, micBusy = false;
+function micHtml() {
+  let pick, desc = 'The one your system uses now. Choosing another changes it for other apps too.';
+  if (micErr) { pick = ''; desc = esc(micErr); }
+  else if (!mics) { pick = '<span class="hint">Loading\u2026</span>'; }
+  else if (!mics.length) { pick = ''; desc = 'No microphone found. Connect one, then open this section again.'; }
+  else if (mics.length === 1 || mics.some((m) => !m.id)) {
+    pick = '<span>' + esc((mics.find((m) => m.current) || mics[0]).name) + '</span>';
+    desc = 'The one your system uses now.';
+  } else {
+    pick = '<select class="select" data-mic aria-label="Microphone">'
+      + (mics.some((m) => m.current) ? '' : '<option value="" selected>Choose\u2026</option>')
+      + mics.map((m) => '<option value="' + esc(m.id) + '"' + (m.current ? ' selected' : '') + '>'
+        + esc(m.name) + '</option>').join('') + '</select>';
+  }
+  const testing = Date.now() < micTestEnds;
+  return row('Microphone', desc, pick)
+    + row('Microphone level', '<span id="mic-said">' + (testing ? 'Say something\u2026' : 'See whether Fono hears you. Nothing is recorded.') + '</span>',
+      '<div class="wmeter mic-meter"><div class="wm-fill" id="mic-fill"></div></div>'
+      + '<button class="btn" type="button" data-mic-test>' + (testing ? 'Stop' : 'Test') + '</button>');
+}
+function renderMic() {
+  const el = document.getElementById('mic-row');
+  if (el) el.innerHTML = micHtml();
+}
+async function loadMics() {
+  try { mics = (await api('/api/mic')).devices || []; micErr = ''; } catch (e) { micErr = e.message; }
+  renderMic();
+}
+async function useMic(id) {
+  try {
+    mics = (await api('/api/mic', { method: 'PUT', body: JSON.stringify({ id }) })).devices || [];
+    micHeard = 0; micTestStart = Date.now();
+    toast('Microphone changed');
+    renderMic();
+  } catch (e) { toast('Could not change the microphone: ' + e.message, true); loadMics(); }
+}
+function micTest() {
+  const on = Date.now() >= micTestEnds;
+  micTestStart = Date.now(); micHeard = 0;
+  micTestEnds = on ? micTestStart + MIC_TEST_MS : 0;
+  renderMic();
+}
+setInterval(async () => {
+  if (!micTestEnds || micBusy) return;
+  const d = document.getElementById('d-overlay');
+  if (Date.now() >= micTestEnds || document.hidden || currentView() !== 'settings' || !d || !d.open) {
+    micTestEnds = 0;
+    renderMic();
+    return;
+  }
+  micBusy = true;
+  let level = 0, err = '';
+  try { level = (await api('/api/mic/level')).level; } catch (e) { err = e.message; }
+  micBusy = false;
+  if (!micTestEnds) return;
+  micHeard = Math.max(micHeard, level);
+  const fill = document.getElementById('mic-fill'), said = document.getElementById('mic-said');
+  if (!fill || !said) return;
+  fill.style.width = (100 * level).toFixed(0) + '%';
+  fill.classList.toggle('over', level >= 0.4);
+  if (err) { micTestEnds = 0; renderMic(); document.getElementById('mic-said').textContent = 'Could not listen: ' + err; return; }
+  const waited = Date.now() - micTestStart;
+  said.textContent = micHeard >= 0.4 ? 'Fono hears you.'
+    : micHeard === 0 && waited > 2000 ? 'No sound at all. The microphone is probably muted.'
+      : waited > 5000 ? 'Very quiet. Speak up, come closer or choose another microphone.'
+        : 'Say something\u2026';
+}, 120);
+document.addEventListener('toggle', (e) => {
+  if (e.target && e.target.id === 'd-overlay' && e.target.open) loadMics();
 }, true);
 
 // ---------- wake-word models ----------
@@ -2486,6 +2636,7 @@ function afterChange(el, rerenderSection) {
   updateBar();
 }
 function updateBar() {
+  refreshAssistantSetup();
   const n = dirtyPaths().length + (vocabDirty() ? 1 : 0);
   const bar = document.getElementById('unsaved');
   bar.hidden = n === 0;
@@ -2570,6 +2721,10 @@ document.addEventListener('change', (e) => {
     renderSection(sectionOf(el));
     return;
   }
+  if (el.dataset && el.dataset.mic !== undefined) {
+    if (el.value) useMic(el.value);
+    return;
+  }
   if (el.dataset && el.dataset.speakOnVolume !== undefined) {
     if (el.value) set(cfg, 'tts.speak_on_volume', +el.value);
     else if (cfg.tts) delete cfg.tts.speak_on_volume;
@@ -2634,11 +2789,12 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-voice-play],[data-voice-pick],[data-seg],[data-pick],[data-tts-test],[data-tag-rm],[data-wake-rm],[data-wake-add],[data-vocab-rm],[data-vocab-add],[data-keycap],[data-reset],[data-key-edit],[data-key-clear],[data-key-save],[data-key-cancel],[data-key-new],[data-key-rename],[data-key-revoke],[data-key-restore],[data-key-delete],[data-spk-rename],[data-spk-delete],[data-spk-record],[data-spk-submit],[data-spk-discard],[data-spk-cal-record],[data-spk-cal-run],[data-spk-cal-clear],[data-spk-cal-apply],[data-spk-manage],[data-spk-manage-close],[data-spk-utt-del],[data-spk-prune],[data-tool-discover],[data-tool-try],[data-tool-srv-add],[data-tool-srv-rm],[data-llm-probe],[data-agent-add],[data-agent-rm]');
+  const t = e.target.closest('[data-mic-test],[data-voice-play],[data-voice-pick],[data-seg],[data-pick],[data-tts-test],[data-tag-rm],[data-wake-rm],[data-wake-add],[data-vocab-rm],[data-vocab-add],[data-keycap],[data-reset],[data-key-edit],[data-key-clear],[data-key-save],[data-key-cancel],[data-key-new],[data-key-rename],[data-key-revoke],[data-key-restore],[data-key-delete],[data-spk-rename],[data-spk-delete],[data-spk-record],[data-spk-submit],[data-spk-discard],[data-spk-cal-record],[data-spk-cal-run],[data-spk-cal-clear],[data-spk-cal-apply],[data-spk-manage],[data-spk-manage-close],[data-spk-utt-del],[data-spk-prune],[data-tool-discover],[data-tool-try],[data-tool-srv-add],[data-tool-srv-rm],[data-llm-probe],[data-agent-add],[data-agent-rm]');
   if (!t) return;
   const secEl = t.closest('details.sec');
   const sec = secEl ? FONO_SECTIONS.find((s) => 'd-' + s.id === secEl.id) : null;
 
+  if (t.dataset.micTest !== undefined) { micTest(); return; }
   if (t.dataset.toolDiscover !== undefined) { discoverTools(); return; }
   if (t.dataset.voicePlay !== undefined) {
     const text = ttsSample.trim() || 'The quick brown fox jumps over the lazy dog.';
@@ -2783,9 +2939,13 @@ document.addEventListener('keydown', (e) => {
   if (el.classList && el.classList.contains('ghost') && el.closest('.tags')) {
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
-      const v = el.value.trim().replace(/,+$/, '');
+      let v = el.value.trim().replace(/,+$/, '');
       if (!v) return;
       const box = el.closest('.tags');
+      if (box.dataset.tags === 'general.languages') {
+        v = langCode(v);
+        if (!v) { toast('Use a language code: ro, en, pt-BR.', true); return; }
+      }
       const arr = gv(box.dataset.tags, []).slice();
       if (!arr.includes(v)) arr.push(v);
       set(cfg, box.dataset.tags, arr);
@@ -2843,12 +3003,13 @@ async function putSecret(env, value, sec) {
     if (!meta.secrets) meta.secrets = {};
     meta.secrets[env] = !!value;
     toast(value ? env + ' saved' : env + ' cleared');
-    // An ESPHome key adds its device to, or removes it from, "Speak on".
-    if (env.startsWith('ESPHOME_')) { try { meta = await api('/api/meta'); } catch (_) { /* keep the old list */ } }
   } catch (err) {
     toast('Could not save key: ' + err.message, true);
   }
+  // A saved key is used at once, so what is ready may have changed.
+  try { meta = await api('/api/meta'); } catch (_) { /* keep the old state */ }
   if (sec) renderSection(sec);
+  refreshAssistantSetup();
 }
 
 // ---------- save / discard ----------
@@ -2859,6 +3020,9 @@ async function saveAll() {
       const res = await api('/api/config', { method: 'PUT', body: JSON.stringify(cfg) });
       orig = clone(cfg);
       summary = res.summary || 'Saved';
+      // What is ready, downloading or missing changed with the settings.
+      try { meta = await api('/api/meta'); } catch (_) { /* keep the old state */ }
+      refreshAssistantSetup();
       // The tools payload is derived from the config the daemon just wrote —
       // the master switch, which servers exist, and the
       // exact words the assistant is given. Re-read it so the summary here
@@ -2866,9 +3030,8 @@ async function saveAll() {
       loadTools();
     }
     if (vocabDirty()) {
-      const res = await api('/api/vocabulary', { method: 'PUT', body: JSON.stringify(vocab) });
+      await api('/api/vocabulary', { method: 'PUT', body: JSON.stringify(vocab) });
       vocabOrig = clone(vocab);
-      summary += (summary ? ' · ' : '') + ('vocabulary: ' + (res.summary || 'saved'));
     }
     updateBar();
     toast(summary || 'Saved');
@@ -2926,6 +3089,7 @@ function showView() {
     loadCache();
   }
   if (v === 'history') openHistory();
+  if (v === 'settings') openLinkedSection();
   if (v === 'actions') {
     // Render what we already have so the page never flashes empty, then
     // always re-fetch. Arriving here is exactly when a stale copy hurts: the
@@ -2937,6 +3101,18 @@ function showView() {
   }
 }
 window.addEventListener('hashchange', showView);
+// `#/settings/<section>` opens that section and scrolls to it. The assistant
+// key uses it when there is no assistant to talk to.
+function openLinkedSection() {
+  const id = (/^#\/settings\/([a-z]+)$/.exec(location.hash) || [])[1];
+  const d = id && document.getElementById('d-' + id);
+  if (!d) return;
+  const q = document.getElementById('q');
+  if (q.value) { q.value = ''; applyFilter(''); }
+  d.open = true;
+  refreshAssistantSetup();
+  d.scrollIntoView({ block: 'start' });
+}
 // The page title names the view, with the version beside it, and the header
 // link for the view is marked as the current page.
 const VIEW_TITLE = {
@@ -3005,7 +3181,8 @@ function renderDoctor() {
   } else if (!doctor) {
     body = '<p class="hint">Running checks\u2026</p>';
   } else {
-    body = doctor.sections.map((s) => {
+    const sum = doctor.summary ? '<p class="doctor-sum">' + esc(doctor.summary) + '</p>' : '';
+    body = sum + doctor.sections.map((s) => {
       const worst = s.checks.some((c) => c.severity === 'fail') ? 'fail'
         : s.checks.some((c) => c.severity === 'warn') ? 'warn' : 'ok';
       const rows = s.checks.map((c) =>
@@ -4868,14 +5045,46 @@ document.addEventListener('paste', (e) => {
 });
 
 // ---------- search + theme ----------
+// Words people search for that a section does not show: other names for the
+// same thing, and options hidden behind a choice not made yet.
+const names = (list) => list.map((p) => p[1]).join(' ');
+const SEARCH_WORDS = {
+  general: 'language autostart startup boot clipboard paste music',
+  hotkeys: 'shortcut keyboard shortcuts keybinding key binding push to talk ptt hold trigger hey jarvis activation',
+  stt: 'speech recognition transcription dictation transcribe asr whisper provider model api key cloud local offline wyoming ' + names(STT_PROVIDERS),
+  cleanup: 'polish punctuation grammar filler correct llm provider api key prompt ollama ' + names(POLISH_CLOUD_PROVIDERS),
+  vocabulary: 'dictionary spelling words replace names',
+  assistant: 'ai chat chatbot ask question answer llm provider api key ollama vision screen screenshot web search memory ' + names(ASSISTANT_CLOUD_PROVIDERS),
+  voice: 'text to speech tts sound audio speaker volume loud speed output provider api key cast nest ' + names(TTS_PROVIDERS),
+  overlay: 'microphone mic input device sound audio level volume waveform visualisation visualization indicator window silence auto stop',
+  history: 'privacy data delete retention log conversations',
+  apikeys: 'api keys token access password authentication remote',
+  speakers: 'voice id identification who enroll recognize',
+  tools: 'home assistant mcp smart home lights actions integrations',
+  agents: 'claude code opencode codex mcp delegate',
+  servers: 'network lan port wyoming api ollama openai compatible update updates mcp injection typing advanced threads',
+};
+// Things that are not on this page, with where they are.
+const SEARCH_ELSEWHERE = [
+  [['theme', 'dark', 'light mode', 'appearance', 'color', 'colour'], 'Light or dark: the sun button at the top of the page.'],
+  [['gpu', 'vulkan', 'acceleration', 'graphics', 'cuda'], 'GPU use is shown in <a href="#/doctor">System health</a>. To switch to the GPU version, use the tray menu or run <span class="mono">fono update</span>.'],
+  [['diagnostic', 'doctor', 'health', 'error', 'log'], 'See <a href="#/doctor">System health</a>.'],
+];
 function applyFilter(q) {
-  q = (q || '').trim().toLowerCase();
+  q = (q || '').trim().toLowerCase().replace(/[-\s]+/g, ' ');
+  let hits = 0;
   // Scoped to the settings view — doctor sections are not searchable.
   document.querySelectorAll('#view-settings details.sec').forEach((d) => {
-    const hit = !q || d.textContent.toLowerCase().includes(q);
+    const words = d.textContent + ' ' + (SEARCH_WORDS[d.id.slice(2)] || '');
+    const hit = !q || words.toLowerCase().replace(/[-\s]+/g, ' ').includes(q);
     d.style.display = hit ? '' : 'none';
+    if (hit) hits += 1;
     if (q && hit) d.open = true;
   });
+  const other = q.length < 3 ? [] : SEARCH_ELSEWHERE.filter((e) => e[0].some((w) => w.startsWith(q) || q.startsWith(w)));
+  const note = document.getElementById('qnote');
+  note.innerHTML = other.map((e) => e[1]).join('<br>') || (hits ? '' : 'No setting matches. Try another word.');
+  note.hidden = !note.innerHTML;
 }
 
 // ---------- init ----------
@@ -4903,6 +5112,7 @@ async function init() {
     paintTitle(currentView());
     document.getElementById('cfgpath').textContent = meta.config_path || '';
     renderAll();
+    openLinkedSection();
     loadApiKeys(); // fire-and-forget: fills the API Keys section
     loadSpeakers(); // fire-and-forget: fills the Speakers section
     loadTools(); // fire-and-forget: fills the Tools section

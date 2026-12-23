@@ -1,5 +1,31 @@
 # Fono — Project Status
-Last updated: 2026-12-21
+Last updated: 2026-12-23
+
+## 2026-12-23 — UX audit: 13 of 27 findings fixed
+
+Fixed: 1, 5, 7, 8, 12, 16, 17, 18, 20, 21, 22, 23, 25 of the audit in
+`tmp/ux-audit-2026-12-23/report.html` (not in git). What changed for the user
+is in CHANGELOG, Unreleased. Where it lives:
+
+- `fono_audio::has_speech` gates batch and live dictation and the assistant;
+  live capture keeps its PCM for it (about 19 MB at the 5 minute cap).
+- `spawn_mic_check` looks at the recording 2 s in. `JoiningInjector` adds the
+  space; Fono cannot see an Enter pressed between two dictations, hence the
+  15 s limit.
+- `spawn_model_downloads` serves both startup and `PUT /api/config`.
+- `/api/mic`, `/api/mic/level` (`mic_meter.rs`): the daemon's own capture,
+  closed 1.5 s after the last request.
+- `LanguageSelection` drops the region of a language code.
+
+Checked by hand on X11 with a virtual microphone and Groq: silence, room
+noise, a tap, a voice 34 dB down, consecutive dictations, no microphone, a
+muted one, F8 while off and right after saving, the 8 s and 60 s limits with
+auto-stop off, a dead key, a local speech model picked in the page, the live
+transcript, the tray menu. Not checked: Wayland, macOS, Windows, a real
+microphone, the download of a local assistant model.
+
+`tests/check.sh` stops at its cpal check: `cargo tree -i` now exits 0 when it
+finds nothing. The fmt, clippy and test gate was run by itself.
 
 ## 2026-12-21 — Release 0.24.0 prepared
 

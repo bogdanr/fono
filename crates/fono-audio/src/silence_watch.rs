@@ -53,6 +53,15 @@ pub struct SilenceWatchConfig {
     /// Must be ≥ `pondering_visual_ms` for the visual + commit
     /// timing to make sense.
     pub auto_stop_silence_ms: Option<u32>,
+    /// Give up with [`SilenceEvent::NoSpeech`] when nobody has started
+    /// speaking this long after the watch began. `None` waits forever.
+    pub no_speech_timeout_ms: Option<u32>,
+    /// Fire [`SilenceEvent::Committed`] once the watch has run this long,
+    /// whether or not the room went quiet. The silence test is relative to
+    /// the loudest recent sound, so steady background sound (a television,
+    /// other people talking) never reads as silence; this bounds the
+    /// recording anyway. `None` leaves it unbounded.
+    pub max_total_ms: Option<u32>,
 }
 
 impl Default for SilenceWatchConfig {
@@ -63,6 +72,8 @@ impl Default for SilenceWatchConfig {
             pondering_visual_ms: DEFAULT_PONDERING_VISUAL_MS,
             silence_gap_db: DEFAULT_SILENCE_GAP_DB,
             auto_stop_silence_ms: None,
+            no_speech_timeout_ms: None,
+            max_total_ms: None,
         }
     }
 }
@@ -90,8 +101,11 @@ pub enum SilenceEvent {
     ResumedFromPondering,
     /// Total silence in the current `Speaking → Pondering` run has
     /// reached `auto_stop_silence_ms`. The state machine resets to
-    /// `Armed` so the watch is single-shot per recording session.
+    /// `Armed` so the watch is single-shot per recording session. Also
+    /// fired when the watch reaches `max_total_ms`.
     Committed,
+    /// Nobody started speaking within `no_speech_timeout_ms`. Fired once.
+    NoSpeech,
 }
 
 pub struct SilenceWatch {
@@ -111,6 +125,12 @@ pub struct SilenceWatch {
     /// 0 on any silent frame. Resume fires only when this clears
     /// `speech_confirm_resume_ms`.
     resume_voiced_ms: f32,
+    /// Time pushed through the watch since it was created.
+    total_ms: f32,
+    /// Whether `Speaking` was ever entered.
+    spoke: bool,
+    /// Set once `NoSpeech` or the `max_total_ms` commit has fired.
+    expired: bool,
 }
 
 impl SilenceWatch {
@@ -123,6 +143,9 @@ impl SilenceWatch {
             silence_ms: 0.0,
             pondering_ms: 0.0,
             resume_voiced_ms: 0.0,
+            total_ms: 0.0,
+            spoke: false,
+            expired: false,
         }
     }
 
@@ -157,6 +180,27 @@ impl SilenceWatch {
     /// envelope follower. `frame_ms` is the elapsed wall-clock time
     /// covered by this push (typically 20 ms).
     pub fn push(&mut self, snap: EnvelopeSnapshot, frame_ms: f32) -> SilenceEvent {
+        let event = self.step(snap, frame_ms);
+        self.total_ms += frame_ms;
+        if event == SilenceEvent::EnteredSpeaking {
+            self.spoke = true;
+        }
+        if self.expired || event == SilenceEvent::Committed {
+            return event;
+        }
+        if self.cfg.max_total_ms.is_some_and(|ms| self.total_ms >= ms as f32) {
+            self.expired = true;
+            return SilenceEvent::Committed;
+        }
+        if !self.spoke && self.cfg.no_speech_timeout_ms.is_some_and(|ms| self.total_ms >= ms as f32)
+        {
+            self.expired = true;
+            return SilenceEvent::NoSpeech;
+        }
+        event
+    }
+
+    fn step(&mut self, snap: EnvelopeSnapshot, frame_ms: f32) -> SilenceEvent {
         let voiced_dbfs = rms_to_dbfs(snap.voiced_rms);
         let inst_dbfs = rms_to_dbfs(snap.inst_rms);
         // Only meaningful once voiced_rms has actually been
@@ -246,6 +290,62 @@ mod tests {
             assert_eq!(ev, SilenceEvent::None);
         }
         assert_eq!(w.state(), SilenceState::Armed);
+    }
+
+    #[test]
+    fn no_speech_times_out_once() {
+        let cfg = SilenceWatchConfig {
+            no_speech_timeout_ms: Some(1_000),
+            ..SilenceWatchConfig::default()
+        };
+        let mut w = SilenceWatch::new(cfg);
+        let events: Vec<_> = (0..200).map(|_| w.push(snap(-80.0, 0.0, 0), 20.0)).collect();
+        assert_eq!(events.iter().filter(|e| **e == SilenceEvent::NoSpeech).count(), 1);
+        assert_eq!(events[49], SilenceEvent::NoSpeech);
+    }
+
+    #[test]
+    fn speech_before_the_timeout_prevents_no_speech() {
+        let cfg = SilenceWatchConfig {
+            no_speech_timeout_ms: Some(1_000),
+            ..SilenceWatchConfig::default()
+        };
+        let mut w = SilenceWatch::new(cfg);
+        for _ in 0..10 {
+            w.push(snap(-20.0, -20.0, 100), 20.0);
+        }
+        for _ in 0..200 {
+            assert_ne!(w.push(snap(-50.0, -20.0, 100), 20.0), SilenceEvent::NoSpeech);
+        }
+    }
+
+    #[test]
+    fn both_limits_hold_with_auto_stop_off() {
+        let cfg = SilenceWatchConfig {
+            auto_stop_silence_ms: None,
+            no_speech_timeout_ms: Some(1_000),
+            max_total_ms: Some(2_000),
+            ..SilenceWatchConfig::default()
+        };
+        let mut silent = SilenceWatch::new(cfg);
+        assert!((0..60).any(|_| silent.push(snap(-80.0, 0.0, 0), 20.0) == SilenceEvent::NoSpeech));
+        let mut talking = SilenceWatch::new(cfg);
+        let first = (0..300)
+            .position(|_| talking.push(snap(-20.0, -20.0, 100), 20.0) == SilenceEvent::Committed);
+        assert_eq!(first, Some(99));
+    }
+
+    #[test]
+    fn unbroken_sound_commits_at_the_total_limit() {
+        let cfg = SilenceWatchConfig {
+            auto_stop_silence_ms: Some(3_000),
+            max_total_ms: Some(2_000),
+            ..SilenceWatchConfig::default()
+        };
+        let mut w = SilenceWatch::new(cfg);
+        let events: Vec<_> = (0..300).map(|_| w.push(snap(-20.0, -20.0, 100), 20.0)).collect();
+        assert_eq!(events.iter().filter(|e| **e == SilenceEvent::Committed).count(), 1);
+        assert_eq!(events[99], SilenceEvent::Committed);
     }
 
     #[test]

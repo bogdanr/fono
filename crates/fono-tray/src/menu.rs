@@ -192,12 +192,13 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
     items.push(MenuNode::info(status_label(t.state, !t.mcp.jobs.is_empty())));
     items.push(MenuNode::Separator);
 
-    items.push(MenuNode::item("Toggle recording  (F7)", TrayAction::ToggleRecording));
-    // Assistant controls. The dedicated "Stop assistant" entry was
-    // removed when `fono cancel` became the unified cancel surface;
-    // "Forget conversation" stays (distinct operation, no playback to
-    // stop).
-    items.push(MenuNode::item("Forget conversation", TrayAction::AssistantForget));
+    items.push(MenuNode::item("Dictate  (F7)", TrayAction::ToggleRecording));
+    // Listed with the assistant off too: choosing it then opens the
+    // settings page where it is turned on.
+    items.push(MenuNode::item("Ask the assistant  (F8)", TrayAction::ToggleAssistant));
+    if t.active.assistant != u8::MAX {
+        items.push(MenuNode::item("Forget conversation", TrayAction::AssistantForget));
+    }
     items.push(MenuNode::Separator);
 
     // Recent transcriptions submenu. Conditional inclusion of children
@@ -217,8 +218,13 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
         }
     }
     items.push(MenuNode::menu("Recent transcriptions", recent_items));
+    items.push(MenuNode::item("History…", TrayAction::OpenHistory));
 
-    // STT backend submenu. Static provider-family rows come first;
+    // The services Fono uses, under the names the settings page has for
+    // them, one submenu each.
+    let mut services: Vec<MenuNode> = Vec::new();
+
+    // Speech recognition submenu. Static provider-family rows come first;
     // remote Wyoming servers discovered over mDNS are appended below a
     // separator so users can choose either the generic backend or a
     // concrete LAN host from the same menu.
@@ -244,13 +250,13 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
         // blank popup (some tray hosts handle truly-empty submenus
         // poorly on layout-update churn). Disabled so accidental
         // clicks no-op.
-        stt_items.push(MenuNode::info("(no backends configured — `fono keys add …`)"));
+        stt_items.push(MenuNode::info("(none yet: choose Connect a service…)"));
     }
     // Discovered Wyoming peers — conditional inclusion. See the Recent
     // submenu comment above for why we don't pre-allocate hidden slots.
     if !t.discovered_stt.is_empty() {
         stt_items.push(MenuNode::Separator);
-        stt_items.push(MenuNode::info("Discovered Wyoming servers"));
+        stt_items.push(MenuNode::info("On your network"));
         for (i, label) in t.discovered_stt.iter().enumerate() {
             let idx_u8 = u8::try_from(i).unwrap_or(u8::MAX);
             stt_items.push(MenuNode::item(
@@ -259,9 +265,9 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
             ));
         }
     }
-    items.push(MenuNode::menu("STT backend", stt_items));
+    services.push(MenuNode::menu("Speech recognition", stt_items));
 
-    // Polish backend submenu.
+    // Cleanup submenu — `[polish].backend`.
     if t.polish_labels.is_empty() {
         tracing::warn!(
             "tray: polish_labels is empty during menu build — \
@@ -280,32 +286,33 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
         })
         .collect();
     if polish_items.is_empty() {
-        polish_items.push(MenuNode::info("(no backends configured — `fono keys add …`)"));
+        polish_items.push(MenuNode::info("(none yet: choose Connect a service…)"));
     }
-    items.push(MenuNode::menu("Polish backend", polish_items));
+    services.push(MenuNode::menu("Cleanup", polish_items));
 
-    // Assistant backend submenu. Independent of the polish pipeline —
+    // Assistant submenu. Independent of the polish pipeline —
     // this drives `[assistant].backend`.
-    items.push(MenuNode::menu(
-        "Assistant backend",
+    services.push(MenuNode::menu(
+        "Assistant",
         indexed_items(
             t.assistant_labels,
             t.active.assistant,
-            "(assistant disabled — `fono use assistant …` to enable)",
+            "(off: turn it on in Settings)",
             TrayAction::UseAssistant,
         ),
     ));
 
-    // TTS backend submenu — `[tts].backend`.
-    items.push(MenuNode::menu(
-        "TTS backend",
+    // Voice submenu — `[tts].backend`.
+    services.push(MenuNode::menu(
+        "Voice",
         indexed_items(
             t.tts_labels,
             t.active.tts,
-            "(tts disabled — `fono use tts …` to enable)",
+            "(off: turn it on in Settings)",
             TrayAction::UseTts,
         ),
     ));
+    items.push(MenuNode::menu("Services", services));
 
     // Coding agents submenu — per agent, how much voice it gets and whether
     // the assistant may hand it work; then the jobs running. Hidden until
@@ -391,19 +398,13 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
 
     // Unified "Servers" submenu — groups everything Fono can *expose*
     // (MCP for coding agents, Wyoming STT host for the LAN, the local
-    // LLM API) so the tray UX mirrors the role-based STT / TTS /
-    // Polish submenus above (which group what Fono *consumes*).
-    //
-    // Network MCP is reserved as a disabled placeholder so the entry
-    // can light up the day the transport ships without a tray-layout
-    // churn.
+    // LLM API), as "Services" above groups what Fono *consumes*.
     let server_items = vec![
         MenuNode::check(
             "MCP (local) — lets apps use Fono",
             t.mcp.enabled,
             TrayAction::ToggleMcpServer,
         ),
-        MenuNode::info("  MCP (network) — coming soon"),
         MenuNode::check(
             "Wyoming server (STT + TTS + wake) — shares Fono on the LAN",
             t.wyoming_server_enabled,
@@ -414,8 +415,6 @@ pub fn build(t: &MenuInputs<'_>) -> Vec<MenuNode> {
             t.llm_server_enabled,
             TrayAction::ToggleLlmServer,
         ),
-        MenuNode::Separator,
-        MenuNode::info("See docs/coding-agents.md and docs/providers.md"),
     ];
     items.push(MenuNode::menu("Servers", server_items));
 
@@ -470,11 +469,7 @@ fn preferences_submenu(p: &PreferencesSnapshot) -> MenuNode {
         p.startup_autostart,
         TrayAction::SetStartupAutostart,
     ));
-    items.push(prefs_check(
-        "Voice-activity detection (auto-trim silence)",
-        p.vad_enabled,
-        TrayAction::SetVadEnabled,
-    ));
+    items.push(prefs_check("Trim silence", p.vad_enabled, TrayAction::SetVadEnabled));
     items.push(prefs_check(
         "Wake-word activation (always listening)",
         p.wakeword_enabled,
@@ -774,14 +769,12 @@ mod tests {
             vec![
                 "Fono — idle",
                 "---",
-                "Toggle recording  (F7)",
-                "Forget conversation",
+                "Dictate  (F7)",
+                "Ask the assistant  (F8)",
                 "---",
                 "Recent transcriptions >",
-                "STT backend >",
-                "Polish backend >",
-                "Assistant backend >",
-                "TTS backend >",
+                "History…",
+                "Services >",
                 "Microphone >",
                 "Preferences >",
                 "Servers >",
@@ -979,12 +972,12 @@ mod tests {
         render(&tree, 0, &mut out);
         // Spot-pin the load-bearing details across the tree.
         for needle in [
-            "* Toggle recording  (F7)\n",
+            "* Dictate  (F7)\n",
             "> Recent transcriptions\n  * 1. hello world\n",
             "* ● Local (whisper)\n", // active STT marker
             "*   Local (whisper)\n", // polish active is index 1
             "* ● Groq\n",            // …so Groq carries the polish marker
-            "- Discovered Wyoming servers\n",
+            "- On your network\n",
             "-     \"Hey Fono\" → Assistant\n",
             "- ● Auto (system default)\n",
             "[x] MCP (local) — lets apps use Fono\n",
@@ -1026,9 +1019,9 @@ mod tests {
         render(&tree, 0, &mut out);
         assert!(out.contains("- Fono — recording\n"));
         assert!(out.contains("- (no transcriptions yet)\n"));
-        assert!(out.contains("- (no backends configured — `fono keys add …`)\n"));
-        assert!(out.contains("- (assistant disabled — `fono use assistant …` to enable)\n"));
-        assert!(out.contains("- (tts disabled — `fono use tts …` to enable)\n"));
+        assert!(out.contains("- (none yet: choose Connect a service…)\n"));
+        assert_eq!(out.matches("- (off: turn it on in Settings)\n").count(), 2, "{out}");
+        assert!(out.contains("* Ask the assistant") && !out.contains("Forget conversation"));
         // No mic submenu when the device list is empty; no update rows.
         assert!(!out.contains("> Microphone\n"));
         assert!(!out.contains("Update"));

@@ -271,18 +271,7 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
     };
 
     if downloading {
-        let (paths, config, orch) = (paths.clone(), Arc::clone(&config), orchestrator.clone());
-        tokio::spawn(async move {
-            if let Err(e) = crate::models::ensure_models(&paths, &config).await {
-                warn!("model download failed: {e:#}");
-            }
-            if let Some(orch) = orch {
-                match orch.reload().await {
-                    Ok(summary) => info!("models ready: {summary}"),
-                    Err(e) => warn!("reload after model download failed: {e:#}"),
-                }
-            }
-        });
+        spawn_model_downloads(paths, orchestrator.as_ref(), None);
     }
 
     // ---------------------------------------------------------------
@@ -708,6 +697,7 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
             let assistant_idx = assistant_backends
                 .iter()
                 .position(|b| fono_core::providers::llm_backend_str(b) == assistant_str)
+                .filter(|_| assistant_str != "none")
                 .and_then(|i| u8::try_from(i).ok())
                 .unwrap_or(u8::MAX);
             let tts_idx = tts_backends
@@ -881,9 +871,27 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
         let action_tx_ev = action_tx.clone();
         let orch = orchestrator.clone();
         let cancel_ctrl_ev = cancel_ctrl.clone();
+        let tray_actions_ev = ipc_tray_tx.clone();
         tokio::spawn(async move {
+            let mut setup_opened: Option<std::time::Instant> = None;
             while let Some(e) = fsm_events.recv().await {
                 debug!("fsm event: {e:?}");
+                // Nothing can answer: say so before the question, not after.
+                if matches!(e, HotkeyEvent::StartAssistant)
+                    && orch.as_ref().is_some_and(|o| !o.assistant_ready())
+                {
+                    let _ = action_tx_ev.send(HotkeyAction::ProcessingDone);
+                    // Only a key press opens a browser. The wake word can be
+                    // a television, with nobody at the screen.
+                    if crate::wake::take_assistant_by_wake() {
+                        crate::session::notify_assistant_not_ready();
+                    } else if setup_opened.is_none_or(|t| t.elapsed() >= SETUP_REOPEN_AFTER) {
+                        setup_opened = Some(std::time::Instant::now());
+                        info!("assistant key pressed with no assistant set up; opening settings");
+                        let _ = tray_actions_ev.send(TrayAction::OpenAssistantSettings);
+                    }
+                    continue;
+                }
                 if let Some(ctrl) = cancel_ctrl_ev.as_ref() {
                     match e {
                         HotkeyEvent::StartRecording(_)
@@ -1057,6 +1065,7 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                     HotkeyEvent::StartAssistant => {
                         if let Err(err) = o.on_assistant_hold_press().await {
                             warn!("assistant start failed: {err:#}");
+                            notify_recording_failure(&err);
                             if let Some(t) = tray.as_ref().as_ref() {
                                 t.set_state(TrayState::Idle);
                             }
@@ -1283,6 +1292,9 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                 match ta {
                     TrayAction::ToggleRecording => {
                         let _ = action_tx.send(HotkeyAction::TogglePressed);
+                    }
+                    TrayAction::ToggleAssistant => {
+                        let _ = action_tx.send(HotkeyAction::AssistantPressed);
                     }
                     TrayAction::Quit => {
                         let _ = shutdown_tx.send("quit from the tray");
@@ -1543,9 +1555,16 @@ pub async fn run(paths: &Paths, verbosity: Verbosity) -> Result<()> {
                     TrayAction::OpenSettingsTui => {
                         open_settings_tui();
                     }
-                    TrayAction::OpenSettingsWeb | TrayAction::OpenWelcome => {
-                        let fragment =
-                            if matches!(ta, TrayAction::OpenWelcome) { "#/welcome" } else { "" };
+                    TrayAction::OpenSettingsWeb
+                    | TrayAction::OpenWelcome
+                    | TrayAction::OpenHistory
+                    | TrayAction::OpenAssistantSettings => {
+                        let fragment = match ta {
+                            TrayAction::OpenWelcome => "#/welcome",
+                            TrayAction::OpenHistory => "#/history",
+                            TrayAction::OpenAssistantSettings => "#/settings/assistant",
+                            _ => "",
+                        };
                         // Box the future for the same large_stack_frames
                         // reason as the server toggles below.
                         Box::pin(open_settings_web_via_tray(
@@ -3169,48 +3188,37 @@ async fn switch_input_device_via_tray(
     orch: Option<&Arc<crate::session::SessionOrchestrator>>,
     idx: u8,
 ) {
-    use fono_audio::devices::{list_input_devices, InputBackend};
-    let devices: Vec<_> = list_input_devices()
-        .into_iter()
-        .filter(|d| matches!(d.backend, InputBackend::Pulse { .. }))
-        .collect();
+    let devices = crate::mic_meter::switchable_inputs();
     let Some(dev) = devices.get(idx as usize) else {
         warn!("tray SetInputDevice({idx}): out of range (max={})", devices.len());
         return;
     };
-    let InputBackend::Pulse { pa_name } = &dev.backend else {
-        // Filter above guarantees Pulse, but be defensive.
-        warn!("tray SetInputDevice({idx}): not a Pulse source");
-        return;
-    };
-    let display_name = dev.display_name.clone();
-    match fono_audio::pulse::set_default_pulse_source(pa_name) {
-        Ok(()) => {
-            info!("tray: switched default Pulse source to {display_name} ({pa_name})");
-            if let Some(o) = orch {
-                if let Err(e) = o.reload().await {
-                    warn!("tray: input device reload failed: {e:#}");
-                    fono_core::notify::send(
-                        "Fono — microphone reload failed",
-                        &format!("{e}"),
-                        "dialog-error",
-                        5_000,
-                        fono_core::notify::Urgency::Critical,
-                    );
-                }
-            }
-        }
-        Err(e) => {
-            warn!("tray: pactl set-default-source failed: {e:#}");
-            fono_core::notify::send(
-                "Fono — microphone switch failed",
-                &format!("{e}"),
-                "dialog-error",
-                5_000,
-                fono_core::notify::Urgency::Critical,
-            );
-        }
+    if let Err(e) = use_input_device(orch, dev).await {
+        warn!("tray: microphone switch failed: {e:#}");
+        fono_core::notify::send(
+            "Fono — microphone switch failed",
+            &format!("{e}"),
+            "dialog-error",
+            5_000,
+            fono_core::notify::Urgency::Critical,
+        );
     }
+}
+
+/// Make `dev` the system's microphone, which is the one Fono records from.
+async fn use_input_device(
+    orch: Option<&Arc<crate::session::SessionOrchestrator>>,
+    dev: &fono_audio::devices::InputDevice,
+) -> Result<()> {
+    let fono_audio::devices::InputBackend::Pulse { pa_name } = &dev.backend else {
+        anyhow::bail!("choose the microphone in the system's sound settings");
+    };
+    fono_audio::pulse::set_default_pulse_source(pa_name)?;
+    info!("switched the default microphone to {} ({pa_name})", dev.display_name);
+    if let Some(o) = orch {
+        o.reload().await.context("reload after the microphone switch")?;
+    }
+    Ok(())
 }
 
 /// Make the saved "Start Fono on login" preference and the session's
@@ -4814,6 +4822,10 @@ async fn open_settings_web_via_tray(
     }
 }
 
+/// How long further presses of the assistant key leave the settings page
+/// they opened alone, so impatient presses don't pile up tabs.
+const SETUP_REOPEN_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Browser URL for a web-settings listener address. Unspecified binds
 /// (`0.0.0.0` / `::`) aren't browsable — substitute loopback.
 fn web_settings_url(addr: &std::net::SocketAddr) -> String {
@@ -4983,11 +4995,164 @@ fn wake_models_hook(paths: &Paths) -> fono_net::web_settings::WakeModelsFn {
     })
 }
 
+/// Whether [`spawn_model_downloads`] is fetching something.
+static MODELS_DOWNLOADING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Download the models the saved config needs and does not have, then load
+/// them. A second call while one runs does nothing: the running one looks at
+/// the config again before it ends.
+fn spawn_model_downloads(
+    paths: &Paths,
+    orchestrator: Option<&Arc<SessionOrchestrator>>,
+    wake: Option<&crate::wake::WakeHandle>,
+) {
+    use std::sync::atomic::Ordering;
+    if MODELS_DOWNLOADING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (paths, orch, wake) = (paths.clone(), orchestrator.map(Arc::clone), wake.cloned());
+    tokio::spawn(async move {
+        // The settings of the last try, and whether it left a model missing.
+        let mut last = String::new();
+        let mut failed = false;
+        while let Ok(config) = Config::load(&paths.config_file()) {
+            let settings = serde_json::to_string(&config).unwrap_or_default();
+            let missing = crate::models::downloads_pending(&paths, &config);
+            failed = missing && settings == last;
+            if !missing || failed {
+                break;
+            }
+            if let Err(e) = Box::pin(crate::models::ensure_models(&paths, &config)).await {
+                warn!("model download failed: {e:#}");
+            }
+            last = settings;
+        }
+        MODELS_DOWNLOADING.store(false, Ordering::SeqCst);
+        if failed {
+            fono_core::notify::send(
+                "Fono — a model could not be downloaded",
+                "Check the internet connection and the free disk space, then save the settings \
+                 again.",
+                "dialog-error",
+                8_000,
+                fono_core::notify::Urgency::Critical,
+            );
+        }
+        if let Some(orch) = orch {
+            match orch.reload().await {
+                Ok(summary) => info!("models ready: {summary}"),
+                Err(e) => warn!("reload after model download failed: {e:#}"),
+            }
+        }
+        if let Some(wake) = wake {
+            wake.reload();
+        }
+    });
+}
+
+/// `/api/mic`: list the microphones, switch between them, read the level.
+fn microphone_hook(
+    orchestrator: Option<&Arc<SessionOrchestrator>>,
+) -> fono_net::web_settings::MicrophoneFn {
+    use fono_net::web_settings::MicrophoneRequest;
+    let orch = orchestrator.map(Arc::clone);
+    Arc::new(move |request| {
+        let orch = orch.clone();
+        Box::pin(async move {
+            // All of these run a sound-server tool or open the microphone.
+            let blocking = |f: fn() -> std::result::Result<serde_json::Value, String>| async move {
+                tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
+            };
+            match request {
+                MicrophoneRequest::List => blocking(|| Ok(crate::mic_meter::list())).await,
+                MicrophoneRequest::Level => blocking(crate::mic_meter::level).await,
+                MicrophoneRequest::Use(id) => {
+                    let devices = tokio::task::spawn_blocking(crate::mic_meter::switchable_inputs)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let is_it = |d: &&fono_audio::devices::InputDevice| {
+                        matches!(&d.backend,
+                            fono_audio::devices::InputBackend::Pulse { pa_name } if *pa_name == id)
+                    };
+                    let dev = devices
+                        .iter()
+                        .find(is_it)
+                        .ok_or_else(|| "that microphone is no longer connected".to_string())?;
+                    use_input_device(orch.as_ref(), dev).await.map_err(|e| format!("{e:#}"))?;
+                    blocking(|| {
+                        crate::mic_meter::stop();
+                        Ok(crate::mic_meter::list())
+                    })
+                    .await
+                }
+            }
+        })
+    })
+}
+
 /// `GET /api/config`: the config as it is on disk.
 fn get_config_hook(config_path: std::path::PathBuf) -> fono_net::web_settings::GetConfigFn {
     Arc::new(move || {
         let cfg = Config::load(&config_path).map_err(|e| format!("load config: {e}"))?;
         serde_json::to_value(&cfg).map_err(|e| format!("serialize config: {e}"))
+    })
+}
+
+/// `PUT /api/config`: save the settings and put them to use.
+fn put_config_hook(
+    paths: &Paths,
+    orchestrator: Option<&Arc<SessionOrchestrator>>,
+    wake: &crate::wake::WakeHandle,
+    llm_ctl: &LlmControl,
+    wyoming_ctl: &WyomingControl,
+) -> fono_net::web_settings::PutConfigFn {
+    let cp = paths.config_file();
+    let orch = orchestrator.map(Arc::clone);
+    let wake_put = wake.clone();
+    let put_paths = paths.clone();
+    let llm_ctl_put = llm_ctl.clone();
+    let wyoming_ctl_put = wyoming_ctl.clone();
+    Arc::new(move |value| {
+        let cp = cp.clone();
+        let orch = orch.clone();
+        let wake = wake_put.clone();
+        let put_paths = put_paths.clone();
+        let llm_ctl = llm_ctl_put.clone();
+        let wyoming_ctl = wyoming_ctl_put.clone();
+        Box::pin(async move {
+            let mut new_cfg: Config =
+                serde_json::from_value(value).map_err(|e| format!("invalid config: {e}"))?;
+            new_cfg.migrate().map_err(|e| format!("config migration: {e}"))?;
+            new_cfg.save(&cp).map_err(|e| format!("save config: {e}"))?;
+            info!("web settings: config saved via browser UI");
+            // Start/stop the LAN listeners in place so toggling
+            // `[server.llm]` / `[server.wyoming]` from the browser takes
+            // effect immediately, exactly like the tray toggles do — no
+            // daemon restart. (The web server can't reconcile itself from
+            // inside its own request handler; that still needs a restart.)
+            llm_ctl.reconcile(&new_cfg, orch.as_ref()).await;
+            wyoming_ctl.reconcile(&new_cfg, &put_paths, orch.as_ref()).await;
+            let downloading = crate::models::downloads_pending(&put_paths, &new_cfg);
+            match orch.as_ref() {
+                Some(o) => match o.reload().await {
+                    Ok(_) => {
+                        wake.reload();
+                        if downloading {
+                            spawn_model_downloads(&put_paths, orch.as_ref(), Some(&wake));
+                            return Ok("Saved. The model is downloading now; Fono switches to it \
+                                       when it is ready."
+                                .to_string());
+                        }
+                        Ok("Saved".to_string())
+                    }
+                    Err(e) => {
+                        Ok(format!("saved, but hot-reload failed: {e:#} (restart the daemon)"))
+                    }
+                },
+                None => Ok("saved; daemon is in degraded mode (restart to apply)".to_string()),
+            }
+        })
     })
 }
 
@@ -5008,47 +5173,7 @@ fn web_settings_hooks(
 
     let get_config = get_config_hook(config_path.clone());
 
-    let cp = config_path.clone();
-    let orch = orchestrator.map(Arc::clone);
-    let wake_put = wake.clone();
-    let put_paths = paths.clone();
-    let llm_ctl_put = llm_ctl.clone();
-    let wyoming_ctl_put = wyoming_ctl.clone();
-    let put_config: fono_net::web_settings::PutConfigFn = Arc::new(move |value| {
-        let cp = cp.clone();
-        let orch = orch.clone();
-        let wake = wake_put.clone();
-        let put_paths = put_paths.clone();
-        let llm_ctl = llm_ctl_put.clone();
-        let wyoming_ctl = wyoming_ctl_put.clone();
-        Box::pin(async move {
-            let mut new_cfg: Config =
-                serde_json::from_value(value).map_err(|e| format!("invalid config: {e}"))?;
-            new_cfg.migrate().map_err(|e| format!("config migration: {e}"))?;
-            new_cfg.save(&cp).map_err(|e| format!("save config: {e}"))?;
-            info!("web settings: config saved via browser UI");
-            // Start/stop the LAN listeners in place so toggling
-            // `[server.llm]` / `[server.wyoming]` from the browser takes
-            // effect immediately, exactly like the tray toggles do — no
-            // daemon restart. (The web server can't reconcile itself from
-            // inside its own request handler; that still needs a restart.)
-            llm_ctl.reconcile(&new_cfg, orch.as_ref()).await;
-            wyoming_ctl.reconcile(&new_cfg, &put_paths, orch.as_ref()).await;
-            match orch.as_ref() {
-                Some(o) => match o.reload().await {
-                    Ok(summary) => {
-                        wake.reload();
-                        Ok(summary)
-                    }
-                    Err(e) => {
-                        Ok(format!("saved, but hot-reload failed: {e:#} (restart the daemon)"))
-                    }
-                },
-                None => Ok("saved; daemon is in degraded mode (restart to apply)".to_string()),
-            }
-        })
-    });
-
+    let put_config = put_config_hook(paths, orchestrator, wake, llm_ctl, wyoming_ctl);
     let set_secret = set_secret_hook(secrets_path.clone(), orchestrator, wake);
 
     let (get_vocabulary, put_vocabulary) = vocabulary_hooks(paths);
@@ -5062,6 +5187,7 @@ fn web_settings_hooks(
         secrets_path,
         paths.polish_models_dir(),
         wyoming_ctl.registry.clone(),
+        orchestrator.map(Arc::clone),
     );
     let doctor = doctor_hook(paths, orchestrator);
     let prompt_cache = prompt_cache_hook(orchestrator);
@@ -5081,6 +5207,7 @@ fn web_settings_hooks(
         meta,
         wake_meter: Arc::new(crate::wake::meter::snapshot),
         wake_models: wake_models_hook(paths),
+        microphone: microphone_hook(orchestrator),
         doctor,
         prompt_cache,
         speak,
@@ -5989,6 +6116,7 @@ fn meta_hook(
     secrets_path: std::path::PathBuf,
     llm_models_dir: std::path::PathBuf,
     registry: Option<fono_net::discovery::Registry>,
+    orchestrator: Option<Arc<SessionOrchestrator>>,
 ) -> fono_net::web_settings::MetaFn {
     Arc::new(move || {
         use fono_core::providers as p;
@@ -6004,6 +6132,12 @@ fn meta_hook(
         }
         names.remove("");
         let secrets = Secrets::load(&secrets_path).unwrap_or_default();
+        // Keys that come from the environment work without being saved here.
+        let env_keys: Vec<&str> = names
+            .iter()
+            .copied()
+            .filter(|n| !secrets.has_in_file(n) && secrets.resolve(n).is_some())
+            .collect();
         // Inbound-auth toggle state so the UI can render the on/off switch
         // and warn when a server is exposed with auth off.
         let cfg = Config::load(&config_path).unwrap_or_default();
@@ -6049,6 +6183,9 @@ fn meta_hook(
             "version": env!("CARGO_PKG_VERSION"),
             "config_path": config_path.display().to_string(),
             "secrets": statuses,
+            "env_keys": env_keys,
+            "assistant_ready": orchestrator.as_ref().is_some_and(|o| o.assistant_ready()),
+            "downloading": MODELS_DOWNLOADING.load(std::sync::atomic::Ordering::SeqCst),
             "esphome": esphome,
             "auth": {
                 "llm": cfg.server.llm.auth,

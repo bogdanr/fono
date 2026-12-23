@@ -82,6 +82,8 @@ pub struct DoctorReport {
     /// Worst check severity: any `Fail` ⇒ `Fail`, else any `Warn` ⇒
     /// `Warn`, else `Ok`. `Info` never counts.
     pub aggregate: Severity,
+    /// One sentence on whether dictation and the assistant work.
+    pub summary: String,
     pub sections: Vec<DoctorSection>,
     /// The human text report (ANSI-colored iff stdout is a TTY).
     #[serde(skip)]
@@ -108,6 +110,48 @@ fn aggregate(sections: &[DoctorSection]) -> Severity {
         }
     }
     worst
+}
+
+/// How one role stands: the worst of its line under "Backends" and its
+/// active row in the provider list `providers`.
+fn role_state(sections: &[DoctorSection], role: &str, providers: &str) -> Severity {
+    let used = |s: &&DoctorSection| s.title == "Backends" || s.title == providers;
+    let checks = sections.iter().filter(used).map(|s| DoctorSection {
+        title: s.title.clone(),
+        checks: s
+            .checks
+            .iter()
+            .filter(|c| {
+                if s.title == providers {
+                    c.detail.starts_with("(active) ")
+                } else {
+                    c.label == role
+                }
+            })
+            .cloned()
+            .collect(),
+    });
+    aggregate(&checks.collect::<Vec<_>>())
+}
+
+/// The sentence at the top of the report. `assistant` is `None` while the
+/// assistant is off.
+fn summary(dictation: Severity, assistant: Option<Severity>) -> String {
+    let say = |what: &str, state: Severity| match state {
+        Severity::Fail => format!("{what} is not working; see the red items below."),
+        Severity::Warn => format!("{what} is set up, but its service could not be checked."),
+        Severity::Ok | Severity::Info => format!("{what} is working."),
+    };
+    match assistant {
+        Some(a) if a == dictation && a == Severity::Ok => {
+            "Dictation and the assistant are working.".to_string()
+        }
+        Some(Severity::Fail) if dictation == Severity::Fail => {
+            "Neither dictation nor the assistant is working; see the red items below.".to_string()
+        }
+        Some(a) => format!("{} {}", say("Dictation", dictation), say("The assistant", a)),
+        None => format!("{} The assistant is off.", say("Dictation", dictation)),
+    }
 }
 
 /// Remove ANSI SGR escapes (`ESC [ … m`) — the only kind this module emits.
@@ -196,7 +240,11 @@ pub async fn probe_configured_keys(paths: &Paths) -> KeyProbes {
 /// available. Falls back to the presence-only "present / missing" line
 /// when `probes` has no entry for this key (probes skipped or the key
 /// carries no catalogue endpoint).
+///
+/// `in_use` is whether Fono calls this provider now. A bad key is a failure
+/// only then; a spare one is worth a warning, not an alarm.
 fn key_status(
+    in_use: bool,
     needs_key: bool,
     key_env: &str,
     secrets: &Secrets,
@@ -207,10 +255,17 @@ fn key_status(
         return (S::Info, dim("no key needed"));
     }
     if secrets.resolve(key_env).is_none() {
+        if in_use {
+            return (S::Fail, bad(&format!("{key_env} missing")));
+        }
         return (S::Info, dim(&format!("{key_env} missing")));
     }
     match probes.get(key_env) {
         Some(KeyReachability::Valid) => (S::Ok, ok(&format!("{key_env} works"))),
+        Some(KeyReachability::Rejected(code)) if !in_use => (
+            S::Warn,
+            warn(&format!("{key_env} rejected (HTTP {code} — expired or invalid); not in use")),
+        ),
         Some(KeyReachability::Rejected(code)) => {
             (S::Fail, bad(&format!("{key_env} REJECTED (HTTP {code} — expired or invalid)")))
         }
@@ -255,6 +310,10 @@ pub fn gather(
         variant.description(),
     )?;
     writeln!(out)?;
+    // The summary goes here once the checks below have run.
+    let summary_at = out.len();
+    let mut dictation = S::Fail;
+    let mut assistant = None;
 
     // ----------------------------------------------------------------
     // Hardware probe + tier (drives wizard recommendations + helps
@@ -387,14 +446,13 @@ pub fn gather(
                 S::Info,
                 "hint",
                 "this machine has Vulkan-capable GPU(s); the GPU release variant runs \
-                 inference faster on this hardware",
+                 inference faster on this hardware. Run `fono update` to switch to it",
             );
             writeln!(
                 out,
                 "  hint     : your machine has Vulkan-capable GPU(s); the GPU release \
-                 variant runs inference faster on this hardware. Download \
-                 `fono-gpu-vX.Y.Z-x86_64` from the Releases page (or upgrade in-place \
-                 once `fono update --variant gpu` lands)."
+                 variant runs inference faster on this hardware. Run `fono update` to \
+                 switch to it, or choose Update for GPU acceleration in the tray."
             )?;
         }
         writeln!(out)?;
@@ -774,7 +832,7 @@ pub fn gather(
             let name = fono_core::providers::stt_backend_str(&b);
             let needs_key = fono_core::providers::stt_requires_key(&b);
             let key_env = fono_core::providers::stt_key_env(&b);
-            let (sev, key_status) = key_status(needs_key, key_env, &secrets, &probes);
+            let (sev, key_status) = key_status(active, needs_key, key_env, &secrets, &probes);
             let model = if needs_key {
                 fono_stt::defaults::default_cloud_model(name).to_string()
             } else {
@@ -792,12 +850,12 @@ pub fn gather(
         writeln!(out, "{}", head("Providers (LLM):"))?;
         col.section("Providers (LLM)");
         for b in fono_core::providers::all_llm_backends() {
-            let active = b == c.polish.backend;
+            let active = c.polish.enabled && b == c.polish.backend;
             let mark = star(active);
             let name = fono_core::providers::llm_backend_str(&b);
             let needs_key = fono_core::providers::llm_requires_key(&b);
             let key_env = fono_core::providers::llm_key_env(&b);
-            let (sev, key_status) = key_status(needs_key, key_env, &secrets, &probes);
+            let (sev, key_status) = key_status(active, needs_key, key_env, &secrets, &probes);
             let model = match b {
                 fono_core::config::LlmBackend::None => "—".to_string(),
                 // The self-hosted server names its own model; show what
@@ -826,12 +884,12 @@ pub fn gather(
         writeln!(out, "{}", head("Providers (assistant):"))?;
         col.section("Providers (assistant)");
         for b in fono_core::providers::all_llm_backends() {
-            let active = b == c.assistant.backend;
+            let active = c.assistant.enabled && b == c.assistant.backend;
             let mark = star(active);
             let name = fono_core::providers::llm_backend_str(&b);
             let needs_key = fono_core::providers::llm_requires_key(&b);
             let key_env = fono_core::providers::llm_key_env(&b);
-            let (sev, key_status) = key_status(needs_key, key_env, &secrets, &probes);
+            let (sev, key_status) = key_status(active, needs_key, key_env, &secrets, &probes);
             // The two self-hosted rows say where they point / what they
             // load; the key status alone would be meaningless for them.
             let detail = match b {
@@ -879,7 +937,7 @@ pub fn gather(
                 | fono_core::config::TtsBackend::Fish
                 | fono_core::config::TtsBackend::Speechmatics
                 | fono_core::config::TtsBackend::Gemini => {
-                    let (s, status) = key_status(needs_key, key_env, &secrets, &probes);
+                    let (s, status) = key_status(active, needs_key, key_env, &secrets, &probes);
                     sev = s;
                     status
                 }
@@ -896,6 +954,18 @@ pub fn gather(
             col.push(sev, name, &format!("{}{extra}", if active { "(active) " } else { "" }));
         }
         writeln!(out)?;
+        dictation = role_state(&col.sections, "stt", "Providers (STT)");
+        assistant = c.assistant.enabled.then(|| {
+            let answers = role_state(&col.sections, "assistant", "Providers (assistant)");
+            // Unless its model takes audio, the assistant hears through the
+            // same speech recognition as dictation.
+            match (answers, dictation) {
+                (own, _) if assistant_realtime_only => own,
+                (S::Fail, _) | (_, S::Fail) => S::Fail,
+                (S::Warn, _) | (_, S::Warn) => S::Warn,
+                _ => S::Ok,
+            }
+        });
         writeln!(out, "(* = active. Switch with `fono use stt|polish|assistant|tts <backend>`.)")?;
         writeln!(out)?;
     }
@@ -946,6 +1016,9 @@ pub fn gather(
         };
         writeln!(out, "  {}", bad(hint))?;
         col.push(S::Fail, "input devices", hint);
+        // Neither works without a microphone.
+        dictation = S::Fail;
+        assistant = assistant.map(|_| S::Fail);
     } else {
         for d in &devices {
             let mark = star(d.is_default);
@@ -1718,6 +1791,8 @@ pub fn gather(
         }
     }
 
+    let summary = summary(dictation, assistant);
+    out.insert_str(summary_at, &format!("{summary}\n\n"));
     let generated_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -1726,6 +1801,7 @@ pub fn gather(
         variant: variant.label().to_string(),
         generated_at,
         aggregate: aggregate(&col.sections),
+        summary,
         sections: col.sections,
         text: out,
     })
@@ -1834,6 +1910,29 @@ mod tests {
             aggregate(&[sec(Severity::Warn), sec(Severity::Fail), sec(Severity::Ok)]),
             Severity::Fail
         );
+    }
+
+    /// A dead key turns red only where Fono would use it.
+    #[test]
+    fn only_a_key_in_use_can_fail() {
+        let env = "FONO_TEST_DOCTOR_KEY";
+        let mut secrets = Secrets::default();
+        assert_eq!(key_status(true, true, env, &secrets, &KeyProbes::new()).0, Severity::Fail);
+        assert_eq!(key_status(false, true, env, &secrets, &KeyProbes::new()).0, Severity::Info);
+        secrets.insert(env, "x");
+        let probes = KeyProbes::from([(env.to_string(), KeyReachability::Rejected(401))]);
+        assert_eq!(key_status(true, true, env, &secrets, &probes).0, Severity::Fail);
+        assert_eq!(key_status(false, true, env, &secrets, &probes).0, Severity::Warn);
+    }
+
+    #[test]
+    fn the_summary_says_what_works() {
+        use Severity as S;
+        assert_eq!(summary(S::Ok, Some(S::Ok)), "Dictation and the assistant are working.");
+        assert_eq!(summary(S::Ok, None), "Dictation is working. The assistant is off.");
+        assert!(summary(S::Ok, Some(S::Fail)).contains("The assistant is not working"));
+        assert!(summary(S::Fail, Some(S::Fail)).starts_with("Neither"));
+        assert!(summary(S::Warn, None).contains("could not be checked"));
     }
 
     /// SGR escapes are removed; plain text passes through untouched.

@@ -41,6 +41,7 @@ pub mod install;
 pub mod key_probe;
 pub mod marks;
 pub mod mcp_floor;
+pub(crate) mod mic_meter;
 pub mod models;
 pub mod session;
 pub mod speak_stream;
