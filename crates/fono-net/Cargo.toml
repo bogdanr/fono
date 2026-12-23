@@ -33,8 +33,8 @@ llm-server = ["dep:fono-assistant", "dep:hyper", "dep:hyper-util", "dep:http-bod
 # small JSON API (`GET/PUT /api/config`, `PUT /api/secret/{NAME}`).
 # Same raw-hyper stack as `llm-server` (ADR 0036): every crate is
 # already in the graph, so this feature adds no new dependency. The
-# embedded HTML/CSS/JS assets are a few tens of KB of `include_str!`.
-web-settings = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:bytes"]
+# embedded HTML/CSS/JS assets are gzipped by `build.rs`, about 95 KB.
+web-settings = ["dep:flate2", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:bytes"]
 # Speak through network speakers: Google Cast devices (Nest Hubs, Nest
 # speakers, groups) and UPnP media renderers. Fono is the Cast sender: a
 # TLS socket to the device plus a short-lived HTTP port the device fetches
@@ -105,6 +105,11 @@ base64 = { version = "0.22", optional = true }
 # (fono-core, fono-assistant, …), so this edge is net-zero on shipped binary
 # size (AGENTS size rule).
 sha2 = { workspace = true, optional = true }
+
+[build-dependencies]
+# Compresses the settings page for embedding. Runs at build time only and is
+# not linked into Fono.
+flate2 = { version = "1", optional = true }
 
 [dev-dependencies]
 # Integration test exercises the real Wyoming client (Slice 2) against

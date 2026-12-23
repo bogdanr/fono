@@ -1,8 +1,8 @@
 # Installing Fono
 
 Fono is a single binary that links only four glibc libraries: about
-24 MiB for x86_64, or about 59 MiB for the GPU-accelerated (Vulkan)
-version. macOS (Apple Silicon, about 17 MB) and Windows (about 72 MB)
+25 MiB for x86_64, or about 60 MiB for the GPU-accelerated (Vulkan)
+version. macOS (Apple Silicon, about 18 MB) and Windows (about 72 MB)
 builds also ship, both experimental — see the Platforms section below.
 
 There are three ways to install:

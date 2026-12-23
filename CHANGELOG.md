@@ -7,48 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- **The assistant key shows what is missing.** With no assistant set up, F8
-  opens the Assistant settings with a list of what it still needs (switched
-  on, a provider and its key or a local model, a voice). Before, it recorded
-  your question and then failed. After you save, F8 works without a restart.
-- **Microphone in the settings page**, under Overlay & Audio: choose one and
-  see whether Fono hears you.
-- **Fono says when it hears nothing**: a notification while you are still
-  recording if no microphone is connected or it is muted, and one afterwards
-  if the recording held no speech.
-- History and "Ask the assistant" in the tray menu.
-- One sentence at the top of System health and `fono doctor`: whether
-  dictation and the assistant work.
-
-### Changed
-
-- A dictation that starts within 15 seconds of the last one, in the same
-  window, gets a space in front of it.
-- The tray menu groups speech recognition, cleanup, assistant and voice
-  under **Services**.
-- **API Keys** in the settings is now **Access for other apps**, because it
-  is not where the key of your Groq or OpenAI account goes.
-- The settings search knows other names for things ("shortcut", "text to
-  speech", "microphone") and finds providers that are not selected.
-- Languages must be codes the browser knows, such as `ro` or `pt-BR`. The
-  region picks the accent of some voices; speech recognition ignores it.
-- A rejected key that Fono does not use is a warning, not a failure.
-
-### Fixed
-
-- Silence is no longer transcribed. Speech models answer silence with a
-  made-up sentence, which Fono typed or sent to the assistant.
-- An assistant question nobody asks (a wake word set off by the television)
-  closes after 8 seconds without speech and after 60 seconds in all, also
-  with auto-stop off.
-- A local model chosen in the settings page downloads right away, not at the
-  next start.
-- An assistant question that fails soon after a failed dictation shows its
-  own error.
-
-## [0.24.0] — 2026-12-21
+## [0.24.0] — 2026-12-23
 
 ### Added
 
@@ -124,6 +83,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Deepgram and Cartesia then use a voice for that language, and an
   English-only voice hands the line to the local one. Without it nothing
   changes.
+- **The assistant key shows what is missing.** With no assistant set up, F8
+  opens the Assistant settings with a list of what it still needs (switched
+  on, a provider and its key or a local model, a voice). Before, it recorded
+  your question and then failed. After you save, F8 works without a restart.
+- **Microphone in the settings page**, under Overlay & Audio: choose one and
+  see whether Fono hears you.
+- **Fono says when it hears nothing**: a notification while you are still
+  recording if no microphone is connected or it is muted, and one afterwards
+  if the recording held no speech.
+- History and "Ask the assistant" in the tray menu.
+- One sentence at the top of System health and `fono doctor`: whether
+  dictation and the assistant work.
 
 ### Changed
 
@@ -186,6 +157,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wakes, the opposite of what "sensitivity" says. A config that uses
   `sensitivity` still loads and is saved as `threshold`. The settings
   slider runs from 0.2 to 0.8.
+- A dictation that starts within 15 seconds of the last one, in the same
+  window, gets a space in front of it.
+- The tray menu groups speech recognition, cleanup, assistant and voice
+  under **Services**.
+- **API Keys** in the settings is now **Access for other apps**, because it
+  is not where the key of your Groq or OpenAI account goes.
+- The settings search knows other names for things ("shortcut", "text to
+  speech", "microphone") and finds providers that are not selected.
+- Languages must be codes the browser knows, such as `ro` or `pt-BR`. The
+  region picks the accent of some voices; speech recognition ignores it.
+- A rejected key that Fono does not use is a warning, not a failure.
 
 ### Fixed
 
@@ -251,6 +233,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when typed into a terminal redrawing a heavy program ("să și" arrived as
   "s i"). Fono now keeps the extra keys mapped until typing has been idle
   for 1.5 s, then puts your keymap back as it was.
+- Silence is no longer transcribed. Speech models answer silence with a
+  made-up sentence, which Fono typed or sent to the assistant.
+- An assistant question nobody asks (a wake word set off by the television)
+  closes after 8 seconds without speech and after 60 seconds in all, also
+  with auto-stop off.
+- A local model chosen in the settings page downloads right away, not at the
+  next start.
+- An assistant question that fails soon after a failed dictation shows its
+  own error.
 
 ## [0.23.0] — 2026-12-08
 

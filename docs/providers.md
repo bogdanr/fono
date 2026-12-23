@@ -623,8 +623,9 @@ for free. When the provider returns a banned (out-of-allow-list) detection
 Fono re-issues the same audio once with `language=<cached>` from a tiny
 in-memory per-backend cache of recently-correct detections — a self-healing
 rerun that recovers from one Turbo misfire per occurrence. Knob:
-`[stt.cloud].cloud_rerun_on_language_mismatch` (default `true`); tray
-submenu: **Languages** → checkbox per peer + "Clear language memory".
+`[stt.cloud].cloud_rerun_on_language_mismatch` (default `true`). The tray's
+*Preferences → Language* has a checkbox per language. A region in a
+language code (`pt-BR`) is not sent to speech recognition.
 
 Design rationale:
 [ADR 0017](decisions/0017-cloud-stt-language-stickiness.md); the

@@ -64,7 +64,8 @@ languages = ["en", "ro"]            # empty = unconstrained auto-detect
 Codes are BCP-47 (alpha-2 forms most-commonly used). Empty list = full
 Whisper auto-detect; one entry = constrained auto-detect (not a hard
 force — see ADR 0016); two or more entries ban every language outside
-the set. Order doesn't matter; the in-memory cache reflects what was
+the set. A region, as in `pt-BR`, picks the accent of some voices;
+speech recognition ignores it. Order doesn't matter; the in-memory cache reflects what was
 actually heard. See the *Multilingual STT and language stickiness*
 section of [providers.md](providers.md).
 
@@ -78,13 +79,20 @@ auto_stop_silence_ms = 3000         # 0 disables; tray presets: 0 / 3000 / 5000
 Only fires in toggle mode. Hold-to-talk and assistant-hold always honour
 the explicit release.
 
+Unless you are holding the key, a question to the assistant also closes
+after 8 seconds in which nobody speaks, and after 60 seconds in all, even
+with `auto_stop_silence_ms = 0`.
+A wake word set off by the television therefore does not keep the
+microphone open.
+
 ### Pick the microphone
 
 There is no config key for the input device: Fono records from the
 system's default source. On PulseAudio and PipeWire the tray's
-**Microphone** submenu lists the sources and switches the system
-default, which also affects other apps; `pactl set-default-source <name>`
-does the same from a terminal. `fono doctor` lists the detected default
+**Microphone** submenu and the settings page (**Overlay & Audio**) list
+the sources and switch the system default, which also affects other apps;
+`pactl set-default-source <name>` does the same from a terminal. **Test**
+on the settings page shows whether Fono hears you; nothing is recorded. `fono doctor` lists the detected default
 and the other inputs.
 
 ### Switch STT or polish
@@ -275,7 +283,7 @@ Two more views share the same page, reachable from the header icons:
 
 | View | URL | What it shows |
 |---|---|---|
-| Health | `#/doctor` | the same checks `fono doctor` prints |
+| Health | `#/doctor` | whether dictation and the assistant work, then the same checks `fono doctor` prints |
 | History | `#/history` | what Fono has saved — dictation transcripts (searchable) and assistant conversations (expand a thread to read its turns), each tagged with the detected speaker where verification made a match. Delete a single entry or clear a whole store from here. |
 
 > **Security note:** the page can rewrite your whole config and store
@@ -789,7 +797,8 @@ key names (`Space`, `Tab`, `Return`, `Pause`, `ScrollLock`, `Insert`,
 `F11`, `Pause`. The dictation key is a soft modal: a short tap (under
 ~1 s) toggles capture, a longer hold runs push-to-talk. The cancel key
 stops a recording in flight or shuts up an in-progress assistant reply.
-Leave `assistant` empty to disable the F8 hotkey.
+With no assistant set up, F8 opens the Assistant settings and lists what
+is missing. Leave `assistant` empty to disable the F8 hotkey.
 
 ## `[wakeword]` — always-on wake word
 

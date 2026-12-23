@@ -31,8 +31,8 @@
 //!
 //! Same rationale as `llm_server` (ADR 0036): the hyper stack is already in
 //! the shipped binary via reqwest, so this module adds **no new crate**. The
-//! HTML/CSS/JS assets are embedded with `include_str!` and the one font with
-//! `include_bytes!`: Fono Sans, a 32 KB Latin subset of Mona Sans under the
+//! HTML/CSS/JS assets are embedded gzipped (`build.rs`) and the one font as it
+//! is: Fono Sans, a 32 KB Latin subset of Mona Sans under the
 //! SIL Open Font License 1.1 (`assets/OFL-FonoSans.txt`). The page makes no
 //! external requests. The only image is the favicon, an inline-text SVG (a
 //! glyph, not a bitmap); icons are inline SVG in the markup.
@@ -82,10 +82,17 @@ const DEFAULT_HISTORY_LIMIT: usize = 50;
 /// to serialise the entire database into one response.
 const MAX_HISTORY_LIMIT: usize = 500;
 
-/// Embedded page assets for the search-first accordion layout.
-pub const INDEX_HTML: &str = include_str!("assets/index.html");
-pub const APP_CSS: &str = include_str!("assets/app.css");
-pub const APP_JS: &str = include_str!("assets/app.js");
+/// The page's own files, gzipped by `build.rs` and served that way.
+const INDEX_HTML_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/index.html.gz"));
+const APP_CSS_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.css.gz"));
+const APP_JS_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.js.gz"));
+/// Their sources, for the tests that read them.
+#[cfg(test)]
+const INDEX_HTML: &str = include_str!("assets/index.html");
+#[cfg(test)]
+const APP_CSS: &str = include_str!("assets/app.css");
+#[cfg(test)]
+const APP_JS: &str = include_str!("assets/app.js");
 /// Kept byte-identical to `fono-site/favicon.svg` so the settings page and
 /// the website show the same φ mark.
 pub const FAVICON_SVG: &str = include_str!("assets/favicon.svg");
@@ -690,10 +697,10 @@ async fn serve_conn(sock: TcpStream, peer: SocketAddr, ctx: ServerCtx) {
 fn static_asset(method: &Method, path: &str) -> Option<Response<ResBody>> {
     match (method, path) {
         (&Method::GET | &Method::HEAD, "/" | "/index.html") => {
-            Some(asset(INDEX_HTML, "text/html; charset=utf-8"))
+            Some(gzip_asset(INDEX_HTML_GZ, "text/html; charset=utf-8"))
         }
-        (&Method::GET, "/app.css") => Some(asset(APP_CSS, "text/css; charset=utf-8")),
-        (&Method::GET, "/app.js") => Some(asset(APP_JS, "text/javascript; charset=utf-8")),
+        (&Method::GET, "/app.css") => Some(gzip_asset(APP_CSS_GZ, "text/css; charset=utf-8")),
+        (&Method::GET, "/app.js") => Some(gzip_asset(APP_JS_GZ, "text/javascript; charset=utf-8")),
         (&Method::GET | &Method::HEAD, "/favicon.svg" | "/favicon.ico") => {
             Some(asset(FAVICON_SVG, "image/svg+xml"))
         }
@@ -1389,6 +1396,18 @@ fn asset(body: &'static str, content_type: &str) -> Response<ResBody> {
         .expect("static response builder")
 }
 
+/// A gzipped asset. Every browser accepts gzip, so there is no plain copy to
+/// fall back to; from a terminal, `curl --compressed` unpacks it.
+fn gzip_asset(body: &'static [u8], content_type: &str) -> Response<ResBody> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(hyper::header::CONTENT_TYPE, content_type)
+        .header(hyper::header::CONTENT_ENCODING, "gzip")
+        .header(hyper::header::CACHE_CONTROL, "no-cache")
+        .body(full(Bytes::from_static(body)))
+        .expect("static response builder")
+}
+
 /// The embedded font, cached for a year. Unlike the page's own files it never
 /// changes between releases, so a browser need not ask for it again; a
 /// different font must therefore ship under a different file name.
@@ -1485,6 +1504,23 @@ mod tests {
             for absolute in ["href=\"/", "src=\"/", "url(/", "url('/", "url(\"/"] {
                 assert!(!text.contains(absolute), "{name} asks for `{absolute}…`");
             }
+        }
+    }
+
+    /// The page's files are embedded gzipped, and the browser is told so.
+    #[test]
+    fn the_page_is_served_gzipped() {
+        for path in ["/", "/app.css", "/app.js"] {
+            let res = static_asset(&Method::GET, path).expect("the route exists");
+            assert_eq!(res.headers()[hyper::header::CONTENT_ENCODING], "gzip", "{path}");
+        }
+        for (gz, source) in
+            [(INDEX_HTML_GZ, INDEX_HTML), (APP_CSS_GZ, APP_CSS), (APP_JS_GZ, APP_JS)]
+        {
+            assert!(gz.starts_with(&[0x1f, 0x8b]), "gzip magic");
+            // The trailer holds the unpacked length.
+            let len = u32::from_le_bytes(gz[gz.len() - 4..].try_into().unwrap());
+            assert_eq!(len as usize, source.len(), "a stale copy is embedded");
         }
     }
 

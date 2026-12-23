@@ -24,7 +24,8 @@ The home page is [fono.page](https://fono.page).
 **[v0.24.0 — Pick any voice, and Fono installs itself on Windows](#shipped)**  
 Every voice your provider offers, by name, with a play button to hear it. Opening
 the Windows download installs Fono, and the assistant can look at the screen on
-macOS, Windows and Wayland too. *(2026-12-21)*
+macOS, Windows and Wayland too. Fono says when it cannot hear you, and F8 shows
+what the assistant still needs. *(2026-12-23)*
 
 **[v0.23.0 — The assistant hands work to coding agents](#shipped)**  
 Say "turn the volume up" or "ask OpenCode why the tests fail" and the assistant
@@ -210,7 +211,7 @@ assistant provider.
 
 Newest first.
 
-- ![v0.24.0](https://img.shields.io/badge/v0.24.0-2026--12--21-blue?style=flat-square)
+- ![v0.24.0](https://img.shields.io/badge/v0.24.0-2026--12--23-blue?style=flat-square)
   **Pick any voice, and Fono installs itself on Windows.** The settings page
   lists every voice your provider offers, with a play button, and `fono speak
   --voice Ioana` takes a name. Agents get voices in your language. Speech
@@ -221,7 +222,9 @@ Newest first.
   and it no longer needs the Visual C++ Redistributable. The assistant can
   look at the screen on macOS, Windows and Wayland, and, as an experiment,
   mark the control you ask about. The wake-word settings get a phrase list
-  and a meter.
+  and a meter. Fono no longer types made-up text when you say nothing, tells
+  you when the microphone is missing or muted, and F8 opens the settings with
+  a list of what the assistant still needs.
 
 - ![v0.23.0](https://img.shields.io/badge/v0.23.0-2026--12--08-blue?style=flat-square)
   **The assistant hands work to coding agents.** Ask for something that needs

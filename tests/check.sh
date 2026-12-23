@@ -82,15 +82,18 @@ run cargo fmt --all -- --check
 
 # ── Step 2: default release tree must not pull ALSA/cpal ──────────────
 step "dependency tree (no cpal/ALSA in default Linux build)"
-if cargo tree -p fono -i cpal >/dev/null 2>&1; then
+# `cargo tree -i` exits 0 whether or not the crate is in the tree, so look
+# at what it prints.
+in_tree() { [[ -n "$(cargo tree -p fono -i "$1" 2>/dev/null)" ]]; }
+if in_tree cpal; then
     red "FAIL: default fono dependency tree still includes cpal (and therefore ALSA/libasound)"
     exit 5
 fi
-if cargo tree -p fono -i alsa >/dev/null 2>&1; then
+if in_tree alsa; then
     red "FAIL: default fono dependency tree still includes alsa/libasound"
     exit 5
 fi
-if cargo tree -p fono -i alsa-sys >/dev/null 2>&1; then
+if in_tree alsa-sys; then
     red "FAIL: default fono dependency tree still includes alsa-sys/libasound"
     exit 5
 fi
@@ -218,8 +221,16 @@ if [[ "$SIZE_BUDGET" == true ]]; then
     printf '  size: %s bytes (%.2f MiB) — budget %s bytes (%.2f MiB)\n' \
         "$SIZE" "$(awk -v s="$SIZE" 'BEGIN{printf "%.2f", s/1048576}')" \
         "$BUDGET_BYTES" "$(awk -v b="$BUDGET_BYTES" 'BEGIN{printf "%.2f", b/1048576}')"
-    if (( SIZE > BUDGET_BYTES )); then
-        red "FAIL: ${TARGET} binary exceeds budget by $((SIZE - BUDGET_BYTES)) bytes"
+    # The Ubuntu 22.04 runners build the same source about 570 KB larger than
+    # a current GCC does (0.23.0: +560,040 B, 0.24.0: +583,640 B). Without
+    # this, a pass here can still fail there.
+    CI_EXTRA=0
+    if [[ "$ARCH" == x86_64 && -z "${CI:-}" ]]; then
+        CI_EXTRA=600000
+        printf '  expected on CI: about %s bytes\n' "$((SIZE + CI_EXTRA))"
+    fi
+    if (( SIZE + CI_EXTRA > BUDGET_BYTES )); then
+        red "FAIL: ${TARGET} binary exceeds budget by $((SIZE + CI_EXTRA - BUDGET_BYTES)) bytes (CI estimate)"
         exit 5
     fi
 

@@ -10,6 +10,11 @@ same diagnostics apply but the platform notes live in
 
 ## Dictation produces nothing
 
+If Fono says it didn't hear anything, or that no sound comes from the
+microphone, see
+[Recording is empty](#recording-is-empty--no-audio-captured). Fono types
+nothing when a recording holds no speech.
+
 ### Step 1 — confirm the daemon is running
 
 ```sh
@@ -70,7 +75,8 @@ nothing pasted".
 fono doctor
 ```
 
-Look for the Providers (STT) and Providers (Polish) sections. Each should
+The first line of the report says whether dictation and the assistant
+work. Look for the Providers (STT) and Providers (Polish) sections. Each should
 show `(active) reachable` next to your selected backend.
 
 ## Assistant (F8) turn diagnostics
@@ -290,9 +296,9 @@ What to do if a single utterance still injects the wrong language:
 - **Wait for the next utterance.** If your cache was empty (cold start
   with no OS-locale overlap), the first banned detection is accepted as
   the populating sample; the *second* utterance should self-heal.
-- **Tray → Languages → Clear language memory.** Useful when the cache
-  is stale (e.g. you switched topics from English to Romanian and the
-  rerun forced English on the first Romanian clip).
+- **Restart Fono** to clear the cache when it is stale (e.g. you switched
+  topics from English to Romanian and the rerun forced English on the
+  first Romanian clip).
 - **Edit `config.toml`** to remove a language from `general.languages`
   permanently. Order doesn't matter; English is just a wizard
   suggestion and can be removed freely.
@@ -422,6 +428,13 @@ fono &
 
 Report the issue with the last 50 lines of the daemon log.
 
+## Dictated text starts with a space
+
+A dictation that starts within 15 seconds of the last one, in the same
+window, gets a space in front of it so the two do not run together. Fono
+cannot see that you pressed Enter in between, so the new line then starts
+with that space.
+
 ## Tray icon doesn't appear
 
 ### KDE / sway / Hyprland with waybar / dwm
@@ -442,14 +455,18 @@ StatusNotifier watcher is registered.
 
 ## Recording is empty / "no audio captured"
 
-```sh
-fono doctor              # check the Audio section for the default input
-```
+Two seconds into a recording Fono shows a notification if no microphone is
+connected or if it delivers only silence, which usually means it is muted.
+If the recording ends with no speech in it, Fono says so and types nothing.
+
+Open **Settings… → Overlay & Audio → Microphone** and press **Test**: it
+shows whether Fono hears you. `fono doctor` lists the default input in its
+Audio section.
 
 Fono records from the system's default source. If that is the wrong one
 (a dock or HDMI capture endpoint that records silence, say), pick another
-in the tray's **Microphone** submenu, which switches the system default,
-or from a terminal:
+on that page or in the tray's **Microphone** submenu. Both switch the
+system default. From a terminal:
 
 ```sh
 pactl list short sources                 # PulseAudio / PipeWire
@@ -476,7 +493,9 @@ log around the switch.
 ## Voice assistant (F8) doesn't trigger
 
 The assistant pipeline is independent of dictation and needs an
-assistant chat backend selected before F8 will do anything useful. A
+assistant chat backend selected before F8 will do anything useful. If
+there is none, F8 opens the Assistant settings, which list what is
+missing; after you save, F8 works without a restart. A
 TTS backend is optional — without one the assistant shows the reply as
 an on-screen text panel instead of speaking it (see
 [providers.md → Text-only mode](providers.md#text-to-speech-assistant-audio-replies)).

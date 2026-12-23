@@ -77,7 +77,7 @@ While you speak, a small panel shows what the microphone hears. Pick its style i
 
 ## Why Fono
 
-- **Light.** One native program and a 24 MB download (about 60 MB with GPU support through Vulkan), with no browser engine, Python or Node inside. On Linux it links four system libraries from glibc and libgcc. Your memory and processor stay free for your work, and the local language model is loaded once and shared by cleanup and the assistant.
+- **Light.** One native program and a 25 MB download (about 60 MB with GPU support through Vulkan), with no browser engine, Python or Node inside. On Linux it links four system libraries from glibc and libgcc. Your memory and processor stay free for your work, and the local language model is loaded once and shared by cleanup and the assistant.
 - **Private by default.** With the default setup, audio and text never leave your computer. No telemetry, no account. [What leaves, when, and to whom](docs/privacy.md).
 - **Any cloud you like, part by part.** Switch only speech-to-text, or only the voice, to any of a dozen providers with one command, using your own key.
 - **Linux first.** Used every day on Linux, on GNOME, KDE Plasma, sway, Hyprland, COSMIC and X11. The macOS and Windows builds are newer.
@@ -95,7 +95,7 @@ While you speak, a small panel shows what the microphone hears. Pick its style i
 | Spoken answers | ✓ | – | – | Partly | – |
 | Voice for coding agents | ✓ | – | Partly | – | – |
 | Home Assistant voice | ✓ | – | – | – | – |
-| Download size | **24 MB** | 318 MB | 44 MB | 464 MB | 33 MB |
+| Download size | **25 MB** | 318 MB | 44 MB | 464 MB | 33 MB |
 
 <sub>Partly means with limits. Sizes are Linux downloads; Wispr Flow has no Linux version, so its macOS download is shown. Fono on macOS needs Apple silicon. Checked December 2026 against each project's own site. The <a href="https://fono.page/compare/">full comparison</a> adds Talon, more features and a source for every cell.</sub>
 
@@ -137,7 +137,7 @@ Audio stays on your network. A Docker image runs the same server for Home Assist
 
 ## Settings in your browser
 
-Pick **Settings…** in the tray and every option opens as a searchable page in your browser. Changes apply when you save, with no restart. The page is served by Fono itself, only to your own computer, and API keys are write-only: the page can set them but never read them back. [Try the demo](https://fono.page/setup-demo/).
+Pick **Settings…** in the tray and every option opens as a searchable page in your browser. There you can also pick the microphone and see whether Fono hears you. Changes apply when you save, with no restart. The page is served by Fono itself, only to your own computer, and API keys are write-only: the page can set them but never read them back. [Try the demo](https://fono.page/setup-demo/).
 
 ## Other ways to install
 

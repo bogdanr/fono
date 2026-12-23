@@ -1,6 +1,31 @@
 # Fono — Project Status
 Last updated: 2026-12-23
 
+## 2026-12-23 — Release 0.24.0 prepared again
+
+0.24.0 was committed and pushed on 2026-12-21 but never tagged: CI's size
+gate failed (26,276,872 B, 62,472 over), while the local gate had passed with
+520 KB to spare. The UX fixes below are now part of 0.24.0; its CHANGELOG
+section and ROADMAP entry are dated 2026-12-23.
+
+- **Size.** The Ubuntu 22.04 runners build the x86_64 `cpu` artefact 560,040 B
+  (0.23.0) and 583,640 B (0.24.0) larger than this machine. `check.sh
+  --size-budget` now adds 600,000 B outside CI.
+- `crates/fono-net/build.rs` gzips the settings page (`flate2`, already in
+  `Cargo.lock` through `png`; build time only). Local size 25,775,536 B before,
+  25,550,512 B after; about 26,150,000 B expected on CI, 64 KB under the
+  budget. The page was loaded in Chromium. Home Assistant's ingress unpacks
+  the response and drops the header (read in its source, not run).
+- `check.sh`'s cpal/ALSA check always failed, because `cargo tree -i` now exits
+  0 when it finds nothing. It looks at the output instead.
+- Docs brought up to date: README, install, configuration, providers,
+  troubleshooting, binary-size. The "Clear language memory" tray entry they
+  named does not exist.
+
+Not done: `fono.page` still says 24 MB (the download is 25 MB now) and its
+`setup-demo` shows the old settings page. cargo-deny is not installed here; CI
+runs it.
+
 ## 2026-12-23 — UX audit: 13 of 27 findings fixed
 
 Fixed: 1, 5, 7, 8, 12, 16, 17, 18, 20, 21, 22, 23, 25 of the audit in
@@ -24,8 +49,6 @@ auto-stop off, a dead key, a local speech model picked in the page, the live
 transcript, the tray menu. Not checked: Wayland, macOS, Windows, a real
 microphone, the download of a local assistant model.
 
-`tests/check.sh` stops at its cpal check: `cargo tree -i` now exits 0 when it
-finds nothing. The fmt, clippy and test gate was run by itself.
 
 ## 2026-12-21 — Release 0.24.0 prepared
 

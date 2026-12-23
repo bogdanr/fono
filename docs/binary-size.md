@@ -32,9 +32,13 @@ Everything below serves two non-negotiable invariants, enforced in CI
      (26 214 400 B) — see `.github/workflows/ci.yml`; the ~3 MiB gap to the
      hard cap is deliberate ceiling.
    - `gpu` (Vulkan): ADR 0022 sets **≤ 64 MiB**; the CI row enforces a
-     looser **72 MiB** (75 497 472 B) ceiling. The 0.22.0 x86_64 `gpu`
-     asset is 61,898,072 B (59 MiB); the `cpu` one is 25,516,504 B
-     (24.3 MiB).
+     looser **72 MiB** (75 497 472 B) ceiling. The 0.23.0 x86_64 `gpu`
+     asset is 62,183,256 B (59.3 MiB); the `cpu` one is 25,798,104 B
+     (24.6 MiB).
+
+   GitHub's Ubuntu 22.04 runners build the x86_64 `cpu` artefact about
+   570 KB larger than a current GCC does, so `check.sh --size-budget` adds
+   600,000 B to what it measures outside CI before it compares.
 2. **`NEEDED` allowlist.** `readelf -d` on the shipped binary must list
    **only** the universal glibc + libgcc ABI present on every desktop
    Linux since ~2018 — and nothing else:
@@ -74,6 +78,10 @@ statically" or "build only what we use," not "raise the cap."
   (ADR 0033). Per-language espeak **dicts** (en 106 KiB, ro 38 KiB; the
   Russian `ru_dict` is a 4.5 MiB outlier) download on demand with the
   voice; the stub must be regenerated if `VERSION_PHDATA` changes.
+- **The settings page is embedded gzipped.** `crates/fono-net/build.rs`
+  compresses the HTML, CSS and JS (318 KB to 93 KB) and the browser
+  unpacks them, so Fono needs no decompressor for it. `flate2` runs at
+  build time only.
 - **Capabilities ride shared runtimes.** Fono runs exactly **two**
   inference runtimes, split along the GPU boundary (see below). Adding a
   voice feature should mean *wiring another model into an existing
