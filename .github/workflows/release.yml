@@ -72,9 +72,11 @@ jobs:
             echo "GROQ_API_KEY secret not set — skipping cloud equivalence gate."
             exit 0
           fi
+          # Groq allows 10 requests a minute; there are 13 fixtures.
           cargo run --release -p fono-bench --features equivalence -- \
             equivalence \
               --stt groq \
+              --rate-limit-ms 8000 \
               --output cloud-bench.json \
               --baseline \
               --no-legend
